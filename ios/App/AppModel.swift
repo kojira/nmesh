@@ -53,7 +53,10 @@ final class AppModel: ObservableObject {
         }
         debugRun.onChange = { [weak self] in self?.reloadInfo() }
         forward.append(debugRun.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() })
-        if UserDefaults.standard.bool(forKey: "nmeshAuto") { tab = .debug }
+        // -nmeshAuto 1 では Debug タブを開く。-nmeshTab devices で端末の一覧を開く（スクリーンショット用）
+        if UserDefaults.standard.bool(forKey: "nmeshAuto") {
+            tab = UserDefaults.standard.string(forKey: "nmeshTab") == "devices" ? .devices : .debug
+        }
         #endif
         forward.append(tunnel.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() })
         do {

@@ -4,7 +4,6 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var tunnel: TunnelController
-    private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     var body: some View {
         NavigationView {
@@ -37,7 +36,7 @@ struct HomeView: View {
             }
             .listStyle(.insetGrouped)
             .refreshable { await model.refresh() }
-            .navigationTitle(Text(model.roster?.name.isEmpty == false ? model.roster!.name : "Devices"))
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if let d = model.roster?.domain { Text(d).font(.caption).foregroundColor(.secondary) }
@@ -45,8 +44,19 @@ struct HomeView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .task { await model.refresh() }
-        .onReceive(timer) { _ in Task { await model.refresh() } }
+        // 画面が出ている間、3秒ごとに状態を読み直す（画面を閉じると止まる）
+        .task {
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+    }
+
+    /// ネットワーク名。名前のないネットワーク（CLI で --name なし）なら「端末」。
+    private var title: Text {
+        if let n = model.roster?.name, !n.isEmpty { return Text(verbatim: n) }
+        return Text("Devices")
     }
 
     private var vpnCard: some View {

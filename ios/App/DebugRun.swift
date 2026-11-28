@@ -14,6 +14,7 @@ import SwiftUI
 ///   -nmeshPingSize <n>    ICMP のデータの大きさ（既定 56、最大 1200）
 ///   -nmeshPingInterval <秒> ping の間隔（既定 1、0.01 まで）
 ///   -nmeshPingBurst <n>   1回に送る数（既定 1。メモリを測るときに流す量を増やす）
+///   -nmeshTab devices     Debug タブではなく端末の一覧を開く（core はアプリの中で動かしたまま）
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
