@@ -203,6 +203,10 @@ type invite struct {
 	Gen    int      `json:"gen"`
 	T      int64    `json:"t"`
 	K      string   `json:"k"`
+	// 参加の確認の画面に出すだけ（検査には使わない）。前の版の招待にはない
+	Name   string `json:"name,omitempty"`
+	Domain string `json:"domain,omitempty"`
+	Device string `json:"device,omitempty"` // 管理者が付けた、この端末の名前
 }
 
 const invitePrefix = "nmesh-invite:"

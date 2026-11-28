@@ -1,10 +1,15 @@
 package core
 
 import (
+	"context"
+	"encoding/binary"
 	"errors"
+	"math/rand"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -22,6 +27,12 @@ type PacketTun struct {
 	writer  atomic.Pointer[func([]byte)]
 	filter  func([]byte) bool // true ならその場で処理済み（WireGuard へは渡さない）
 	dropped atomic.Uint64
+
+	// ping（Node.Ping）：自分で入れた ICMP エコーの応答は、OS へ渡さずここで受け取る
+	pingMu   sync.Mutex
+	pingID   uint16
+	pingSeq  uint16
+	pingWait map[uint16]chan struct{}
 }
 
 const (
@@ -35,7 +46,8 @@ var (
 )
 
 func NewPacketTun(mtu int) *PacketTun {
-	t := &PacketTun{mtu: mtu, in: make(chan []byte, packetTunQueue), events: make(chan tun.Event, 1), closed: make(chan struct{})}
+	t := &PacketTun{mtu: mtu, in: make(chan []byte, packetTunQueue), events: make(chan tun.Event, 1), closed: make(chan struct{}),
+		pingID: uint16(rand.Intn(1<<16-1) + 1), pingWait: map[uint16]chan struct{}{}}
 	t.events <- tun.EventUp
 	return t
 }
@@ -87,6 +99,93 @@ func (t *PacketTun) emit(pkt []byte) {
 	}
 }
 
+// ---- ping ----
+
+// Ping は src から dst へ ICMP エコーを1つ WireGuard へ入れ、応答までの時間を返す。
+func (t *PacketTun) Ping(ctx context.Context, src, dst netip.Addr) (time.Duration, error) {
+	if !src.Is4() || !dst.Is4() {
+		return 0, errors.New("IPv4 だけ")
+	}
+	ch := make(chan struct{}, 1)
+	t.pingMu.Lock()
+	t.pingSeq++
+	seq := t.pingSeq
+	t.pingWait[seq] = ch
+	t.pingMu.Unlock()
+	defer func() {
+		t.pingMu.Lock()
+		delete(t.pingWait, seq)
+		t.pingMu.Unlock()
+	}()
+	pkt := icmpEcho4(src.As4(), dst.As4(), t.pingID, seq, []byte("nmesh-ping"))
+	t0 := time.Now()
+	select {
+	case t.in <- pkt:
+	case <-t.closed:
+		return 0, errPacketTunClosed
+	default:
+		return 0, errors.New("送れません（待ちがあふれています）")
+	}
+	dl, ok := ctx.Deadline()
+	if !ok {
+		dl = t0.Add(3 * time.Second)
+	}
+	timer := time.NewTimer(time.Until(dl))
+	defer timer.Stop()
+	select {
+	case <-ch:
+		return time.Since(t0), nil
+	case <-timer.C:
+		return 0, errors.New("タイムアウト")
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-t.closed:
+		return 0, errPacketTunClosed
+	}
+}
+
+// takePingReply は、Ping が出したエコーへの応答なら受け取って true を返す。
+func (t *PacketTun) takePingReply(b []byte) bool {
+	if len(b) < 28 || b[0]>>4 != 4 || b[9] != 1 {
+		return false
+	}
+	ihl := int(b[0]&0x0f) * 4
+	if len(b) < ihl+8 || b[ihl] != 0 || binary.BigEndian.Uint16(b[ihl+4:]) != t.pingID {
+		return false
+	}
+	seq := binary.BigEndian.Uint16(b[ihl+6:])
+	t.pingMu.Lock()
+	ch := t.pingWait[seq]
+	t.pingMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	return true
+}
+
+// icmpEcho4 は IPv4 + ICMP エコー要求のパケットを作る。
+func icmpEcho4(src, dst [4]byte, id, seq uint16, data []byte) []byte {
+	n := 20 + 8 + len(data)
+	b := make([]byte, n)
+	b[0] = 0x45
+	binary.BigEndian.PutUint16(b[2:4], uint16(n))
+	b[8] = 64
+	b[9] = 1
+	copy(b[12:16], src[:])
+	copy(b[16:20], dst[:])
+	binary.BigEndian.PutUint16(b[10:12], ipChecksum(b[:20], 0))
+	ic := b[20:]
+	ic[0] = 8
+	binary.BigEndian.PutUint16(ic[4:6], id)
+	binary.BigEndian.PutUint16(ic[6:8], seq)
+	copy(ic[8:], data)
+	binary.BigEndian.PutUint16(ic[2:4], ipChecksum(ic, 0))
+	return b
+}
+
 // ---- tun.Device ----
 
 func (t *PacketTun) File() *os.File { return nil }
@@ -132,6 +231,9 @@ func (t *PacketTun) Write(bufs [][]byte, offset int) (int, error) {
 	default:
 	}
 	for _, b := range bufs {
+		if t.takePingReply(b[offset:]) {
+			continue
+		}
 		t.emit(b[offset:])
 	}
 	return len(bufs), nil

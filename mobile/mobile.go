@@ -6,7 +6,11 @@
 package nmesh
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"sync"
+	"time"
 
 	"github.com/kojira/nmesh/core"
 )
@@ -130,4 +134,87 @@ func NetworkChanged() {
 	if n != nil {
 		n.NetworkChanged()
 	}
+}
+
+// ---- アプリの画面向け（JSON で返す。形は core の型の json タグ）----
+
+func toJSON(v any, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+// Info はネットワークの要約（core.NetworkInfo）。起動していなくても読める。
+func Info(stateDir string) (string, error) { return toJSON(core.Info(stateDir)) }
+
+// ParseInvite は招待の要約（core.InviteSummary）。参加の確認の画面に出す。鍵は入らない。
+func ParseInvite(stateDir, invite string) (string, error) {
+	return toJSON(core.ParseInvite(stateDir, invite))
+}
+
+// Leave はネットワークから抜ける（この端末の鍵は残す）。起動していれば先に止める。
+func Leave(stateDir string) error {
+	Stop()
+	return core.Leave(stateDir)
+}
+
+// AdminCreate は新しいネットワークを作る（nmesh admin create）。結果は core.AdminResult。
+func AdminCreate(stateDir, deviceName, netName, domain string) (string, error) {
+	return toJSON(core.AdminCreate(stateDir, deviceName, netName, "", domain))
+}
+
+// AdminAdd は端末を名簿に足す（nmesh admin add）。結果の invite を相手に渡す。
+func AdminAdd(stateDir, pubkey, name string) (string, error) {
+	return toJSON(core.AdminAdd(stateDir, pubkey, name))
+}
+
+// AdminRemove は端末を名簿から外す（nmesh admin remove）。
+func AdminRemove(stateDir, name string) (string, error) {
+	return toJSON(core.AdminRemove(stateDir, name))
+}
+
+// AdminShow は管理者の名簿（nmesh admin show）。
+func AdminShow(stateDir string) (string, error) { return toJSON(core.AdminRoster(stateDir)) }
+
+// Reload は、管理の操作で変えた名簿と鍵を、起動中の nmesh に読み直させ、メンバーへ合図を送る。
+// 起動していなければ何もしない。数秒かかることがあるので、画面のスレッドでは呼ばない。
+func Reload() {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		n.Reload(ctx)
+	}
+}
+
+// Ping はメッシュ内の端末（名前か IP）へ ping し、往復の時間（ミリ秒）を返す。
+func Ping(to string) (float64, error) {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n == nil {
+		return 0, errors.New("起動していません")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, d, err := n.Ping(ctx, to)
+	if err != nil {
+		return 0, err
+	}
+	return float64(d.Microseconds()) / 1000, nil
+}
+
+// GenerateOwnerKey は本人の鍵（§17）を新しく作り、nsec を返す。保存は Keychain（Swift 側）。
+func GenerateOwnerKey() (string, error) { return core.GenerateOwnerKey() }
+
+// OwnerNpub は nsec の npub。
+func OwnerNpub(nsec string) (string, error) { return core.OwnerNpub(nsec) }
+
+// DefaultDomain は §17.1 の既定のドメイン（<ネットワーク名>.<持ち主の npub の先頭8文字>.nostr）。
+func DefaultDomain(netName, ownerNpub string) (string, error) {
+	return core.DefaultDomain(netName, ownerNpub)
 }
