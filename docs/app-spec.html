@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nmesh iOS アプリ 機能と画面（案）</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --sub:#9aa3b2; --accent:#7c5cff; --ok:#34c759; --warn:#ff9f0a; --bad:#ff453a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+  header { padding:28px 24px 8px; max-width:1200px; margin:auto; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  h2 { font-size:20px; margin:40px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:16px; margin:0 0 6px; }
+  main { max-width:1200px; margin:auto; padding:0 24px 60px; }
+  .lead { color:var(--sub); margin:0; }
+  .tag { display:inline-block; font-size:11px; padding:1px 8px; border-radius:10px; margin-right:4px; vertical-align:middle; }
+  .v1 { background:#1f3a2a; color:#7ee2a0; } .v2 { background:#3a331f; color:#f0c96b; } .later { background:#2a2f3a; color:#aab; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--sub); font-weight:600; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:14px; }
+  .flow span.s { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  .flow span.a { color:var(--sub); }
+  .screens { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:28px; }
+  .screen { display:flex; flex-direction:column; gap:10px; }
+  .note { font-size:13px; color:var(--sub); }
+  .note b { color:var(--text); }
+  /* phone */
+  .phone { width:290px; height:600px; border-radius:40px; background:#000; border:8px solid #2b2e36; position:relative; overflow:hidden; margin:0 auto; flex:none; box-shadow:0 10px 30px rgba(0,0,0,.4); }
+  .island { position:absolute; top:8px; left:50%; transform:translateX(-50%); width:90px; height:24px; border-radius:14px; background:#000; z-index:3; }
+  .sb { height:40px; display:flex; justify-content:space-between; align-items:flex-end; padding:0 22px 4px; font-size:12px; font-weight:600; }
+  .app { position:absolute; top:40px; bottom:0; left:0; right:0; background:#111318; display:flex; flex-direction:column; }
+  .nav { padding:8px 16px 6px; display:flex; align-items:center; gap:8px; }
+  .nav .t { font-size:22px; font-weight:700; flex:1; }
+  .nav .back { color:var(--accent); font-size:15px; }
+  .body { flex:1; overflow:hidden; padding:4px 14px; display:flex; flex-direction:column; gap:10px; }
+  .tabbar { height:58px; border-top:1px solid #22252d; display:flex; justify-content:space-around; align-items:center; font-size:10px; color:#8a90a0; padding-bottom:8px; }
+  .tabbar div { text-align:center; } .tabbar .on { color:var(--accent); }
+  .tabbar i { display:block; font-style:normal; font-size:18px; }
+  .card { background:#1b1e26; border-radius:14px; padding:12px; }
+  .big { display:flex; align-items:center; gap:12px; }
+  .switch { width:52px; height:31px; border-radius:16px; background:var(--ok); position:relative; flex:none; }
+  .switch::after { content:""; position:absolute; right:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff; }
+  .switch.off { background:#3a3d46; } .switch.off::after { left:2px; right:auto; }
+  .muted { color:#8a90a0; font-size:12px; }
+  .row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #22252d; font-size:13px; }
+  .row:last-child { border-bottom:none; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; }
+  .g { background:var(--ok); } .y { background:var(--warn); } .r { background:var(--bad); } .n { background:#555; }
+  .grow { flex:1; min-width:0; }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size:11px; }
+  .btn { background:var(--accent); color:#fff; border-radius:12px; text-align:center; padding:11px; font-weight:600; font-size:14px; }
+  .btn.sec { background:#262a34; color:var(--text); }
+  .btn.danger { background:#3a1f22; color:#ff7b72; }
+  .field { background:#0c0e12; border:1px solid #2a2f3a; border-radius:10px; padding:9px 10px; font-size:13px; color:#cfd3dc; }
+  .qr { width:150px; height:150px; margin:6px auto; background:
+      conic-gradient(#fff 25%, #000 0 50%, #fff 0 75%, #000 0) 0 0/18px 18px; border:10px solid #fff; border-radius:6px; }
+  .seg { display:flex; background:#262a34; border-radius:9px; padding:2px; font-size:12px; }
+  .seg div { flex:1; text-align:center; padding:5px; border-radius:7px; } .seg .on { background:#3a3f4c; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:#1d2029; border-radius:18px 18px 0 0; padding:14px; display:flex; flex-direction:column; gap:10px; box-shadow:0 -10px 30px rgba(0,0,0,.5); }
+  .dim { position:absolute; inset:0; background:rgba(0,0,0,.45); }
+  .kv { display:flex; justify-content:space-between; font-size:12px; padding:4px 0; } .kv span:first-child { color:#8a90a0; }
+  .pill { font-size:10px; padding:1px 7px; border-radius:8px; background:#262a34; color:#aab; }
+  .warnbox { background:#2e2614; color:#f0c96b; border-radius:10px; padding:8px 10px; font-size:12px; }
+  ul.q { margin:0; padding-left:20px; } ul.q li { margin:4px 0; }
+  .legend { font-size:13px; color:var(--sub); margin:8px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>nmesh iOS アプリ — 機能と画面（案）</h1>
+  <p class="lead">2026-11-28 版のたたき台。画面の文字・数字・npub はすべて見本です。DESIGN.md §15〜§17 に合わせています。</p>
+  <p class="legend"><span class="tag v1">最初の版</span><span class="tag v2">2番目の版</span><span class="tag later">将来</span> は、おすすめの区切りです（まだ決まっていません）。</p>
+</header>
+<main>
+
+<h2>1. 機能の一覧</h2>
+<table>
+  <tr><th style="width:22%">まとまり</th><th>機能</th><th style="width:14%">版</th></tr>
+  <tr><td><b>A. ふだん使う</b></td><td>VPN のオン・オフ（アプリ、設定 → VPN、コントロールセンター）</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>端末の一覧：名前、メッシュ IP、つながり具合（直接／つながらない／オフライン）、最後の通信、ping</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>端末の詳細：名前・IP のコピー、「Safari で開く」（ポートを選べる）</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>自分の情報：名前、IP、外から見えた住所、端末 ID（QR）</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>いくつかのネットワークの切り替え（家用・仕事用）</td><td><span class="tag v2">2番目</span></td></tr>
+  <tr><td><b>B. 参加</b></td><td>初めての起動で端末の鍵を作る。端末 ID を QR で見せる</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>招待で参加：QR を読む／貼り付け／リンク（<span class="mono">nmesh://invite/…</span>）</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td><b>本人の鍵（§17）</b></td><td>本人の鍵（nsec）を取り込む・新しく作る。Keychain に入れる</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>NIP-46 の署名役（最低限）：管理者の端末の証明書・取り消しに署名する。頼まれたら、その場で承認</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>NIP-46 の署名役（ふつうの Nostr クライアント向け）：許可するアプリと kind を先に決めておく</td><td><span class="tag later">将来</span></td></tr>
+  <tr><td><b>C. 管理者</b></td><td>ネットワークを作る（名前 → <span class="mono">home.abcd1234.nostr</span>）</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>端末を追加：相手の端末 ID の QR を読む → 名前 → 招待の QR</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>端末を外す、管理者の端末を足す・替える・取り消す</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td><b>D. そのほか</b></td><td>通知（つながった／切れた／名簿から外された／署名の依頼）</td><td><span class="tag v2">2番目</span></td></tr>
+  <tr><td></td><td>ウィジェット（オン・オフ、つながっている数）</td><td><span class="tag v2">2番目</span></td></tr>
+  <tr><td></td><td>ログを見る・共有する</td><td><span class="tag v1">最初</span></td></tr>
+  <tr><td></td><td>証明書（§9.1 メッシュの認証局）のプロファイルを入れる案内</td><td><span class="tag v2">2番目</span></td></tr>
+</table>
+
+<h2>2. 主な流れ</h2>
+<h3>はじめて使う人（招待されて参加）</h3>
+<div class="flow"><span class="s">① アプリを開く</span><span class="a">→</span><span class="s">② 端末の鍵が自動でできる</span><span class="a">→</span><span class="s">③ 端末 ID の QR を管理者に見せる</span><span class="a">→</span><span class="s">④ 管理者が招待 QR を出す</span><span class="a">→</span><span class="s">⑤ 招待 QR を読む</span><span class="a">→</span><span class="s">⑥ VPN の許可（iOS のダイアログ）</span><span class="a">→</span><span class="s">⑦ つながる</span></div>
+<h3 style="margin-top:14px">ネットワークを作る人（管理者）</h3>
+<div class="flow"><span class="s">① 本人の鍵を取り込む</span><span class="a">→</span><span class="s">② ネットワーク名を入れる</span><span class="a">→</span><span class="s">③ 本人の鍵で「この端末を管理者に」の証明書に署名（承認）</span><span class="a">→</span><span class="s">④ ネットワークができる</span><span class="a">→</span><span class="s">⑤ 端末を追加していく</span></div>
+<h3 style="margin-top:14px">Mac を管理者にしたいとき（本人の鍵は iPhone のまま）</h3>
+<div class="flow"><span class="s">Mac：<span class="mono">nmesh admin create home --owner-bunker …</span></span><span class="a">→</span><span class="s">iPhone に署名の依頼が届く（NIP-46）</span><span class="a">→</span><span class="s">iPhone で承認</span><span class="a">→</span><span class="s">Mac が管理者の端末になる</span></div>
+
+<h2>3. 画面</h2>
+<div class="screens">
+
+  <!-- 1 Home -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t">home</div><span class="pill">abcd1234.nostr</span></div>
+        <div class="body">
+          <div class="card big"><div class="grow"><div style="font-weight:700">VPN オン</div><div class="muted">3台中 2台とつながっています</div></div><div class="switch"></div></div>
+          <div class="card" style="padding:4px 12px">
+            <div class="row"><span class="dot g"></span><div class="grow"><b>mac-a</b><div class="muted mono">10.77.0.1 · 直接 · 12ms</div></div><span class="muted">›</span></div>
+            <div class="row"><span class="dot g"></span><div class="grow"><b>linux-box</b><div class="muted mono">10.77.0.3 · 直接 · 38ms</div></div><span class="muted">›</span></div>
+            <div class="row"><span class="dot y"></span><div class="grow"><b>ipad</b><div class="muted mono">10.77.0.5 · つながらない</div></div><span class="muted">›</span></div>
+            <div class="row"><span class="dot n"></span><div class="grow"><b>old-mac</b><div class="muted mono">10.77.0.6 · オフライン · 3日前</div></div><span class="muted">›</span></div>
+          </div>
+          <div class="muted">自分：iphone · 10.77.0.4</div>
+        </div>
+        <div class="tabbar"><div class="on"><i>◉</i>端末</div><div><i>⌘</i>管理</div><div><i>🔑</i>鍵</div><div><i>⚙︎</i>設定</div></div>
+      </div></div>
+    <div class="note"><b>① ホーム（端末の一覧）</b><br>上の大きなスイッチで VPN をオン・オフ。<br>色：緑＝直接つながっている、黄＝見えているが直接つながらない（中継はしない方針）、灰＝オフライン。<br>右上はネットワークのドメイン。タップで別のネットワークに切り替え（2番目の版）。</div>
+  </div>
+
+  <!-- 2 Detail -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><span class="back">‹ 端末</span><div class="t" style="font-size:18px;text-align:center">mac-a</div><span style="width:40px"></span></div>
+        <div class="body">
+          <div class="card">
+            <div class="kv"><span>名前</span><span class="mono">mac-a.home.abcd1234.nostr ⧉</span></div>
+            <div class="kv"><span>IP</span><span class="mono">10.77.0.1 ⧉</span></div>
+            <div class="kv"><span>状態</span><span>直接つながっている</span></div>
+            <div class="kv"><span>ping</span><span>12 ms</span></div>
+            <div class="kv"><span>最後の通信</span><span>たった今</span></div>
+            <div class="kv"><span>受信 / 送信</span><span>12.3 MB / 1.1 MB</span></div>
+          </div>
+          <div class="card">
+            <div class="muted" style="margin-bottom:6px">Safari で開く</div>
+            <div class="seg"><div>http</div><div class="on">https</div></div>
+            <div class="field" style="margin-top:8px">ポート 8443</div>
+            <div class="btn" style="margin-top:8px">Safari で開く</div>
+            <div class="muted" style="margin-top:6px">よく使う組み合わせは保存できる（例：Mac Window Remote）</div>
+          </div>
+          <div class="btn sec">ping をもう一度</div>
+        </div>
+        <div class="tabbar"><div class="on"><i>◉</i>端末</div><div><i>⌘</i>管理</div><div><i>🔑</i>鍵</div><div><i>⚙︎</i>設定</div></div>
+      </div></div>
+    <div class="note"><b>② 端末の詳細</b><br>名前と IP はタップでコピー。<br>「Safari で開く」で、メッシュ内の Web サービス（Mac Window Remote など）をすぐ開ける。https はメッシュの認証局（§9.1）か、ほかの証明書が必要。</div>
+  </div>
+
+  <!-- 3 First launch -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="body" style="padding-top:30px;gap:14px">
+          <div style="font-size:24px;font-weight:800;text-align:center">nmesh へようこそ</div>
+          <div class="muted" style="text-align:center">中央サーバーなしの、自分たちだけのネットワーク</div>
+          <div class="card"><b>この端末の鍵を作りました</b><div class="muted">名簿に載る、この iPhone だけの鍵です。</div></div>
+          <div class="btn">招待で参加する</div>
+          <div class="btn sec">新しいネットワークを作る</div>
+          <div class="muted" style="text-align:center">ネットワークを作るには、本人の鍵（Nostr の鍵）が必要です</div>
+        </div>
+      </div></div>
+    <div class="note"><b>③ 初めての起動</b><br>端末の鍵は自動で作る（ユーザーは意識しない）。<br>参加するだけの人は、本人の鍵がなくても使える。</div>
+  </div>
+
+  <!-- 4 Join -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><span class="back">‹ 戻る</span><div class="t" style="font-size:18px;text-align:center">招待で参加</div><span style="width:40px"></span></div>
+        <div class="body">
+          <div class="card" style="text-align:center">
+            <div class="muted">1. 管理者にこの QR を見せて、追加してもらう</div>
+            <div class="qr"></div>
+            <div class="mono muted">端末 ID：npub1q8…x7k2 ⧉</div>
+          </div>
+          <div class="card">
+            <div class="muted" style="margin-bottom:6px">2. 管理者からもらった招待を入れる</div>
+            <div style="display:flex;gap:8px"><div class="btn" style="flex:1">QR を読む</div><div class="btn sec" style="flex:1">貼り付け</div></div>
+          </div>
+        </div>
+      </div></div>
+    <div class="note"><b>④ 招待で参加</b><br>上：自分の端末 ID（管理者が読む）。下：管理者が出した招待を読む。<br>招待はリンク（<span class="mono">nmesh://invite/…</span>）でも開ける。招待は Nostr を通さずに渡す（§7）。</div>
+  </div>
+
+  <!-- 5 Join confirm -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t" style="font-size:18px">招待で参加</div></div>
+        <div class="body">
+          <div class="card">
+            <div class="kv"><span>ネットワーク</span><span>home</span></div>
+            <div class="kv"><span>ドメイン</span><span class="mono">home.abcd1234.nostr</span></div>
+            <div class="kv"><span>持ち主</span><span class="mono">npub1abcd1234…</span></div>
+            <div class="kv"><span>この端末の名前</span><span>iphone</span></div>
+          </div>
+          <div class="warnbox">持ち主の npub が、知っている相手か確かめてください。</div>
+        </div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div style="font-weight:700;text-align:center">“nmesh” が VPN 構成の追加を求めています</div>
+          <div class="muted" style="text-align:center">iOS のダイアログ（最初の1回だけ）</div>
+          <div class="btn">許可</div><div class="btn sec">許可しない</div>
+        </div>
+      </div></div>
+    <div class="note"><b>⑤ 参加の確認 → VPN の許可</b><br>持ち主の npub を見せて確かめてもらう（§17）。<br>「参加」を押すと、iOS の VPN 追加のダイアログが1回だけ出る。</div>
+  </div>
+
+  <!-- 6 Admin -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t">管理</div></div>
+        <div class="body">
+          <div class="card">
+            <div class="kv"><span>ネットワーク</span><span>home</span></div>
+            <div class="kv"><span>持ち主</span><span class="mono">npub1abcd1234…（あなた）</span></div>
+            <div class="kv"><span>名簿の版</span><span>v12 · 鍵の世代 3</span></div>
+          </div>
+          <div class="btn">＋ 端末を追加</div>
+          <div class="card" style="padding:4px 12px">
+            <div class="muted" style="padding-top:6px">管理者の端末</div>
+            <div class="row"><span class="dot g"></span><div class="grow"><b>iphone</b><div class="muted">この端末 · 期限 2027-11</div></div></div>
+            <div class="row"><span class="dot g"></span><div class="grow"><b>mac-a</b><div class="muted">期限 2027-11</div></div><span class="muted">›</span></div>
+          </div>
+          <div class="card" style="padding:4px 12px">
+            <div class="muted" style="padding-top:6px">メンバー（4）</div>
+            <div class="row"><div class="grow">linux-box</div><span style="color:#ff7b72;font-size:12px">外す</span></div>
+            <div class="row"><div class="grow">ipad</div><span style="color:#ff7b72;font-size:12px">外す</span></div>
+          </div>
+        </div>
+        <div class="tabbar"><div><i>◉</i>端末</div><div class="on"><i>⌘</i>管理</div><div><i>🔑</i>鍵</div><div><i>⚙︎</i>設定</div></div>
+      </div></div>
+    <div class="note"><b>⑥ 管理（管理者の端末だけに出る）</b><br>メンバーの追加・外す。管理者の端末の一覧と、足す・取り消す（§17.5）。<br>外すと、合図で全員にすぐ反映（今のコマンドと同じ）。</div>
+  </div>
+
+  <!-- 7 Add device -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><span class="back">‹ 管理</span><div class="t" style="font-size:18px;text-align:center">端末を追加</div><span style="width:40px"></span></div>
+        <div class="body">
+          <div class="card">
+            <div class="muted">1. 相手の端末 ID</div>
+            <div style="display:flex;gap:8px;margin-top:6px"><div class="btn" style="flex:1">QR を読む</div><div class="btn sec" style="flex:1">貼り付け</div></div>
+            <div class="field mono" style="margin-top:8px">npub1q8…x7k2</div>
+          </div>
+          <div class="card"><div class="muted">2. 名前</div><div class="field" style="margin-top:6px">ipad</div>
+            <div class="muted mono" style="margin-top:4px">→ ipad.home.abcd1234.nostr · 10.77.0.5</div></div>
+          <div class="card" style="text-align:center"><div class="muted">3. この招待を相手に読んでもらう</div><div class="qr" style="width:120px;height:120px"></div><div class="btn sec">招待を共有…</div></div>
+        </div>
+      </div></div>
+    <div class="note"><b>⑦ 端末を追加</b><br>今の <span class="mono">admin add</span> と同じ。IP は自動で割り当て。<br>招待は QR か、AirDrop・メッセージなどで共有（Nostr は通さない）。</div>
+  </div>
+
+  <!-- 8 Keys -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t">鍵</div></div>
+        <div class="body">
+          <div class="card">
+            <b>本人の鍵</b>
+            <div class="mono muted" style="margin-top:4px">npub1abcd1234…wq9z ⧉</div>
+            <div class="muted">Keychain に保存（この iPhone だけ）</div>
+            <div style="display:flex;gap:8px;margin-top:8px"><div class="btn sec" style="flex:1">nsec を取り込む</div><div class="btn sec" style="flex:1">新しく作る</div></div>
+          </div>
+          <div class="card">
+            <b>署名役（NIP-46）</b>
+            <div class="muted">ほかの端末からの署名の依頼を受ける</div>
+            <div class="kv" style="margin-top:6px"><span>接続用の文字列</span><span class="mono">bunker://… ⧉</span></div>
+            <div class="kv"><span>許可している端末</span><span>mac-a（管理者の証明書だけ）</span></div>
+          </div>
+          <div class="card"><b>この端末の鍵</b><div class="mono muted">npub1q8…x7k2</div><div class="muted">名簿に載る鍵。本人の鍵とは別。</div></div>
+        </div>
+        <div class="tabbar"><div><i>◉</i>端末</div><div><i>⌘</i>管理</div><div class="on"><i>🔑</i>鍵</div><div><i>⚙︎</i>設定</div></div>
+      </div></div>
+    <div class="note"><b>⑧ 鍵</b><br>本人の鍵（ネットワークの持ち主、§17）と、この端末の鍵を分けて見せる。<br>最初の版の署名役は、管理者の証明書と取り消しだけに署名する。</div>
+  </div>
+
+  <!-- 9 Sign request -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t">管理</div></div>
+        <div class="body"><div class="card" style="height:120px"></div><div class="card" style="height:160px"></div></div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div style="font-weight:700;text-align:center">署名の依頼</div>
+          <div class="card" style="background:#151820">
+            <div class="kv"><span>依頼した端末</span><span>mac-a</span></div>
+            <div class="kv"><span>内容</span><span>管理者の端末にする</span></div>
+            <div class="kv"><span>ネットワーク</span><span>home</span></div>
+            <div class="kv"><span>期限</span><span>1年（2027-11-28）</span></div>
+          </div>
+          <div class="muted">本人の鍵で署名します。知らない依頼なら拒否してください。</div>
+          <div class="btn">承認（Face ID）</div><div class="btn danger">拒否</div>
+        </div>
+      </div></div>
+    <div class="note"><b>⑨ 署名の依頼（NIP-46）</b><br>Mac で <span class="mono">admin create</span> などをしたときに届く。内容を人が読める形で見せ、Face ID で承認。<br>アプリが閉じているときは通知で知らせる（拡張から通知を出せるかは未確認、DESIGN §16）。</div>
+  </div>
+
+  <!-- 10 Settings -->
+  <div class="screen">
+    <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="app">
+        <div class="nav"><div class="t">設定</div></div>
+        <div class="body">
+          <div class="card" style="padding:4px 12px">
+            <div class="row"><div class="grow">つながったら通知</div><div class="switch off" style="transform:scale(.8)"></div></div>
+            <div class="row"><div class="grow">切れたら通知</div><div class="switch" style="transform:scale(.8)"></div></div>
+            <div class="row"><div class="grow">名簿から外されたら通知</div><div class="switch" style="transform:scale(.8)"></div></div>
+          </div>
+          <div class="card" style="padding:4px 12px">
+            <div class="row"><div class="grow">リレー</div><span class="muted">3 ›</span></div>
+            <div class="row"><div class="grow">証明書（メッシュの認証局）</div><span class="muted">›</span></div>
+            <div class="row"><div class="grow">ログ</div><span class="muted">›</span></div>
+            <div class="row"><div class="grow">ネットワークから抜ける</div><span style="color:#ff7b72">›</span></div>
+          </div>
+          <div class="muted">nmesh 0.1 · 外から見えた住所 2件</div>
+        </div>
+        <div class="tabbar"><div><i>◉</i>端末</div><div><i>⌘</i>管理</div><div><i>🔑</i>鍵</div><div class="on"><i>⚙︎</i>設定</div></div>
+      </div></div>
+    <div class="note"><b>⑩ 設定</b><br>通知（2番目の版）、リレーの一覧、証明書の案内（2番目の版）、ログ、抜ける。</div>
+  </div>
+
+</div>
+
+<h2>4. 決めたいこと</h2>
+<ul class="q">
+  <li><b>最初の版の範囲</b>：上の表の <span class="tag v1">最初</span> でよいか。</li>
+  <li><b>管理者の機能を iPhone でも</b>：⑥⑦ をアプリに入れるか（入れない場合、管理は Mac のコマンドだけ）。</li>
+  <li><b>アプリの言葉</b>：日本語／英語／両方。</li>
+  <li><b>タブの並び</b>：端末・管理・鍵・設定 の4つでよいか（管理は管理者のときだけ出す）。</li>
+  <li><b>「Safari で開く」に保存する組み合わせ</b>（例：Mac Window Remote = mac-a の https 8443）を入れるか。</li>
+</ul>
+</main>
+</body>
+</html>
