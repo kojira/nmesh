@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"context"
@@ -36,6 +36,7 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 				return nil, fmt.Errorf("expose %d: %w", e.Port, err)
 			}
 			m.logf("公開: メッシュ %s:%d → %s", ip, e.Port, e.To)
+			m.onStop(func() { l.Close() })
 			go func(l net.Listener, to string) {
 				for {
 					c, err := l.Accept()
