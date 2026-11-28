@@ -112,6 +112,11 @@ func (n *Node) Ping(ctx context.Context, to string) (netip.Addr, time.Duration, 
 	if !ok || !m.inMesh(ip) {
 		return netip.Addr{}, 0, errors.New("メッシュ内の端末ではありません")
 	}
+	select {
+	case <-m.ready:
+	default:
+		return ip, 0, errors.New("まだ起動していません（名簿を待っています）")
+	}
 	if m.pingFn == nil {
 		return ip, 0, errors.New("TUN モードでは OS の ping を使ってください")
 	}

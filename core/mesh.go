@@ -862,10 +862,13 @@ func (m *Mesh) bestConfirmedLocked(p *peer) netip.AddrPort {
 // ---- 状態 ----
 
 func (m *Mesh) refreshStats() {
-	if m.dev == nil {
+	m.mu.Lock()
+	dev := m.dev
+	m.mu.Unlock()
+	if dev == nil {
 		return
 	}
-	s, err := m.dev.IpcGet()
+	s, err := dev.IpcGet()
 	if err != nil {
 		return
 	}
@@ -1106,7 +1109,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			}
 		}
 	}
-	m.dev = device.NewDevice(td, m.bind, m.wgLogger())
+	dev := device.NewDevice(td, m.bind, m.wgLogger())
+	m.mu.Lock()
+	m.dev = dev // Node.Status は別のスレッドから読む
+	m.mu.Unlock()
 	if err := m.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", m.st.Keys.WgSK, cfg.ListenPort)); err != nil {
 		return fmt.Errorf("WireGuard 起動失敗（UDP %d が使用中？）: %w", cfg.ListenPort, err)
 	}
