@@ -22,7 +22,7 @@ var defaultStun = []string{"stun.l.google.com:19302", "stun.cloudflare.com:3478"
 
 type Expose struct {
 	Port int    `json:"port"` // メッシュ側で待ち受けるTCPポート
-	To   string `json:"to"`   // 転送先（例 127.0.0.1:8790）
+	To   string `json:"to"`   // 転送先（例 127.0.0.1:8080）
 }
 
 type Config struct {
