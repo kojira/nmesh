@@ -31,7 +31,7 @@ type Config struct {
 	Relays     []string `json:"relays"`
 	Stun       []string `json:"stun"`
 	ListenPort int      `json:"listen_port"`
-	Mode       string   `json:"mode"`        // "userspace" | "tun"
+	Mode       string   `json:"mode"`        // "userspace" | "tun" | "packetflow"（iOS。core.Node から使う）
 	Socks      string   `json:"socks"`       // userspace: SOCKS5 待ち受け（空なら無効）
 	Expose     []Expose `json:"expose"`      // userspace: メッシュから受ける転送
 	TunName    string   `json:"tun_name"`    // tun: Linux のインターフェース名

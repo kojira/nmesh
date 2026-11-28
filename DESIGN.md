@@ -295,3 +295,111 @@ kojira の条件：
 - `dns`（既定 127.0.0.1:53053）で、メッシュの名前だけに答える。UDP と TCP。名簿にない名前は NXDOMAIN、ドメイン外は REFUSED を返す。
 - dig で確認した：mini-b.mesh → 10.77.0.2、大文字小文字の違いは無視、存在しない名前は NXDOMAIN、example.com は REFUSED、TCP でも引ける。
 - 単体テストあり。
+
+## 16. iOS（下準備、2026-11-28）
+
+有料の Apple Developer Program がまだないので、実機では動かせない。署名なしでビルドできるところまで用意した（Issue #2）。
+
+**作り**
+- 公式の WireGuard アプリと同じく、NetworkExtension の Packet Tunnel Provider（拡張）の中で Go の core を動かす。gomobile bind で xcframework にする（Go 1.26 と今の依存で問題なく通った。c-archive は使わない）。
+- iOS では tun が packetFlow になる。SOCKS は使わない。
+- 経路は名簿の範囲（10.77.0.0/16）だけ。既定経路には触らない。
+- DNS は matchDomains で `mesh` だけをトンネルの DNS に聞く。
+- ネットワークの変化は NWPathMonitor で知らせる（今は5秒ごとに見回っている）。
+- 状態ディレクトリは App Group のコンテナに置く。
+- ctl.sock の代わりに sendProviderMessage を使う。
+
+**Go の分け方**
+- `core`：メッシュ本体。`core.Start(dir, 設定JSON, ログ関数)` で `*Node` を返し、`Stop()` / `Status()`（status.json と同じ形の JSON）/ `NetworkChanged()` / `SetPacketWriter()` / `WritePacket()` を持つ。
+  - core の中では os.Exit、シグナル、ctl.sock を使わない。止めると、リレー、WireGuard、DNS、expose の待ち受けを閉じる。
+- `main`：CLI。シグナルと ctl.sock（ping・reload）を持ち、`nmesh up` は core.Start を呼ぶだけ。動作（userspace / tun）は前と同じ。
+- `mobile`（別モジュール）：gomobile 向けの入口。golang.org/x/mobile を CLI の go.mod に入れないため、別のモジュールにした。
+
+**iOS 向けの API**（Swift からは `NmeshStart` などの名前で見える）
+
+| 関数 | 内容 |
+|---|---|
+| `Start(stateDir, configJSON) error` | config.json を configJSON で上書きして起動する。iOS では `{"mode":"packetflow","socks":"","dns":""}` を渡す |
+| `Stop()` | 止まるまで待つ |
+| `Status() string` | 状態の JSON。iOS の設定に使う `me.ip`、`cidr`、`domain`、`dns_ip` と、メモリの `mem` が入る |
+| `SetPacketWriter(cb)` | メッシュから OS へのパケットの受け取り先。拡張では packetFlow.writePackets へ渡す |
+| `WritePacket(bytes) error` | packetFlow.readPackets で受けたパケットをメッシュへ入れる |
+| `NetworkChanged()` | NWPathMonitor の変化。5秒の見回りを待たずに住所を確かめ、STUN も問い合わせ直す |
+| `SetLogger(cb)` | ログを1行ずつ受け取る |
+
+**packetflow モード**
+- `core.PacketTun` は、関数でパケットを受け渡す tun.Device。
+  - wireguard-go の一括の読み書きに対応し、1回で最大8個を読む。
+  - MTU（1280）を超えるパケットは捨てる。
+  - OS から来て WireGuard がまだ読んでいないパケットは256個まで持つ。それを超えたら、ふつうの NIC と同じく捨てる。
+- DNS：iOS では DNS サーバーのポートを選べない（53 固定）。そこで、範囲の最後のアドレス（10.77.0.0/16 なら 10.77.255.254）宛ての UDP 53 を、WireGuard に渡さず core がその場で答える。
+  - 拡張はこのアドレスを NEDNSSettings に入れ、matchDomains を `["mesh"]` にする。
+  - 対応は IPv4 の UDP だけ（TCP やフラグメントは扱わない）。
+  - nextIP は .255 を飛ばすが、.254 は飛ばさない。/16 では 65,000 台目まで当たらないが、狭い範囲では当たりうる。
+- 名簿に自分が載るまでは、WireGuard は起動せずパケットも流れない。拡張は Status の `me` と `dns_ip` が出るまで待ってから（最大60秒）、setTunnelNetworkSettings を呼ぶ。
+- 単体テスト：
+  - 一括の読み出し、MTU、あふれたときに捨てること、閉じたあとの動き。
+  - 2つの WireGuard をメモリ上の UDP（wireguard-go の bindtest）と PacketTun でつなぎ、片方に入れた IP パケットがもう片方の書き出し先にそのまま届くこと。
+  - トンネル内の DNS の答え（チェックサムを含む）。
+
+**ビルド**
+```sh
+go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest
+brew install xcodegen
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh          # シミュレータ用
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh device   # 実機用（署名なし）
+```
+- `ios/build-core.sh` で `ios/build/NmeshCore.xcframework`（ios-arm64 と ios-arm64-simulator）を作る。
+- `ios/project.yml`（XcodeGen）から `NMesh.xcodeproj` を作り、`CODE_SIGNING_ALLOWED=NO` でビルドする。
+- 出力したもの（build/、DerivedData/、.xcodeproj）は git に入れない。
+- 中身は、SwiftUI のアプリ（Start / Stop と状態の表示）と、Packet Tunnel の拡張。
+  - 拡張の設定：メッシュ IP の /32、経路は名簿の CIDR、MTU 1280、DNS（`dns_ip`、matchDomains は名簿のドメイン）。
+  - packetFlow と WritePacket / PacketWriter の間でパケットを受け渡す。
+- 枠組みの名前は NmeshCore にした。アプリの名前 NMesh と、大文字小文字だけ違う Nmesh は、Mac のファイルシステムでぶつかるため。
+- シミュレータ用は arm64 だけ（Apple Silicon の Mac 向け）。
+
+**大きさ（Xcode 26.4.1、Go 1.26.3、-ldflags=-w）**
+- xcframework：30MB。ios-arm64、ios-arm64-simulator とも 15MB（静的ライブラリ。gzip すると 5.4MB）。
+- リンクしたあとの拡張の実行ファイル（Release、実機用）：13MB。アプリ全体でも 13MB。
+
+**メモリ（2026-11-28、Mac 上で2台、既定の3リレーに接続）**
+
+拡張の上限は約 50MB。数字は Mac の Physical footprint（iOS が上限と比べる値に近い）、カッコ内は RSS、heap は runtime.MemStats の HeapAlloc。
+
+| 状況 | footprint | heap |
+|---|---|---|
+| つながって待っているとき（userspace、netstack あり） | 18MB（RSS 33MB） | 7〜11MB |
+| つながって待っているとき（packetflow、netstack なし） | 16〜17MB（RSS 29MB） | 8〜9MB |
+| packetflow、約 100Mbps で 60MB を送った直後 | 28MB（ピーク 30MB） | 11MB |
+| 同上、GOMEMLIMIT=30MiB | 27MB（ピーク 28MB） | 13MB |
+| packetflow、待たずに一気に 60MB を入れたとき | 212MB | 597MB に達した |
+| userspace、SOCKS 経由で 20MB を3回受けた側 | 112MB | 121MB |
+| 同上、GOMEMLIMIT=30MiB | 40MB（ピーク 83MB） | 17MB |
+
+- 待っているときと、ふつうの速さで流しているときは、上限の半分ほどに収まる。
+- 一気に流すと上限を大きく超える。Mac 用の wireguard-go は、送受信の待ち行列のバッファに上限がないため（`PreallocatedBuffersPerPool = 0`）。
+  - iOS 用にビルドすると（GOOS=ios）、wireguard-go は待ち行列を 1024 個までに抑える（`queueconstants_ios.go`）。公式の WireGuard アプリもこれで 50MB に収めている。
+  - そのうえで、拡張では `debug.SetMemoryLimit`（GOMEMLIMIT）を 30MB ほどにするのがよい。上の表では、これだけでピークが半分ほどになった。
+- Mac で `-tags ios` を付けて同じ測り方をしようとしたが、STUN の名前解決のところで止まり、測れなかった。iOS 用の作りを Mac の上で無理に動かしたためとみられる。実機で測り直す。
+
+**有料のアカウントが要ること（まだできていない）**
+- Network Extension（packet-tunnel-provider）と App Group の権限で署名すること。今の entitlements は、ファイルを置いてあるだけ。
+- 実機に入れること、VPN として起動すること。`saveToPreferences` から先は、署名がないと動かない。
+- 実機のメモリ（Xcode の Memory Report、jetsam の上限）。
+- packetFlow の実際の速さ。
+- NWPathMonitor で切り替えたあと、つながりが戻るか。
+
+**未決（決めること）**
+- **拡張からの通知**：つながった・切れた・名簿から外された、を知らせたい。
+  - 拡張から UNUserNotificationCenter を使えるか、アプリを通すか。
+  - アプリが閉じているときにどうするか。
+- **鍵の置き場所**：
+  - 今は App Group のコンテナにファイル（0600）で置く想定。
+  - Keychain（App Group の共有アクセスグループ）に移すかどうか。
+  - 移すなら、Go の core に鍵を外から渡す口を足す（keys.json を読まずに済むように）。
+  - netkeys.json は1分ごとに書き換えるので、ファイルのままのほうが楽。
+- **App Store の決まり**：VPN アプリは、個人ではなく組織のアカウントで出す必要がある（App Review Guidelines 5.4）。
+  - 個人のアカウントで作れるのは、自分で使う TestFlight や開発用のビルドまで、になりそう。
+  - どの形で配るかを決める。
+- **コマンドの置き換え**：管理者のコマンド（admin add など）と join を、アプリの画面でどう出すか。招待文字列の受け取り方（QR コードなど）も決める。
+- **packetflow のメモリの守り**：GOMEMLIMIT の値、wireguard-go の待ち行列の大きさ（iOS では var なので変えられる）。
