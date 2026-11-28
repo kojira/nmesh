@@ -191,6 +191,7 @@ struct CreateNetworkView: View {
             if let error { Section { ErrorText(title: "Couldn't create the network", detail: error) } }
         }
         .navigationTitle(Text("Create a new network"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var defaultDomain: String? {

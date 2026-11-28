@@ -89,11 +89,13 @@ struct JoinView: View {
             } footer: {
                 Text("Invites can also be opened as a link (nmesh://invite/…). They are passed by hand, not through Nostr.")
             }
+        }
+        .background(
             NavigationLink(destination: confirmView, isActive: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
                 EmptyView()
             }
             .hidden()
-        }
+        )
         .navigationTitle(Text("Join with an invite"))
         .sheet(isPresented: $scanning) { QRScannerSheet { open($0) } }
         .onAppear { takePending() }

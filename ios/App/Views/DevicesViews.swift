@@ -95,7 +95,7 @@ struct DeviceRowView: View {
                         Text("\(Int(ping.rounded())) ms")
                     } else if row.state != .direct, let seen = row.lastSeen {
                         Text("·")
-                        Text(seen, style: .relative)
+                        Text(relative(seen))
                     }
                 }
                 .font(.footnote).foregroundColor(.secondary).lineLimit(1)
@@ -131,7 +131,7 @@ struct DeviceDetailView: View {
                     HStack {
                         Text("Last seen").foregroundColor(.secondary)
                         Spacer()
-                        Text(seen, style: .relative)
+                        Text(relative(seen))
                     }
                 }
                 LabeledRow(title: "Received / Sent", value: "\(bytes(row.rx)) / \(bytes(row.tx))")
@@ -227,4 +227,12 @@ struct DeviceDetailView: View {
             pingResult = NSLocalizedString("No reply", comment: "") + " (" + error.localizedDescription + ")"
         }
     }
+}
+
+/// 「3日前」「3 days ago」（端末の言語で）。
+func relative(_ date: Date) -> String {
+    let f = RelativeDateTimeFormatter()
+    f.dateTimeStyle = .named // 「たった今」「now」
+    f.unitsStyle = .full
+    return f.localizedString(for: date, relativeTo: Date())
 }
