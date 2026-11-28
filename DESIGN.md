@@ -399,7 +399,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh device
   - `-nmeshPort`：WireGuard のポート（既定 41960）。
 - 2秒ごとに `debug-status.json` を書く。中身は core の Status、ping の数と RTT、プロセスの phys_footprint。Go のログは `debug.log` に書く。
 - Go の側には `Init` / `ID` / `Join` を足した（`nmesh init`・`id`・`join` と同じ処理。CLI の表示は変えていない）。
-- Release ビルドのアプリは、core を参照しない（実行ファイル 160KB。Go の記号は入らない）。
+- Release ビルドのアプリは、core を参照しない（実行ファイル 160KB。Go の記号は入らない）。※アプリ v1 からは参照する（下の「アプリ v1」）。
 
 **試験の手順**：`ios/sim-test.sh`
 ```sh
@@ -487,6 +487,34 @@ LOAD=1 ios/sim-test.sh      # 最後に ping を多めに流してメモリも�
   - どの形で配るかを決める。
 - **コマンドの置き換え**：管理者のコマンド（admin add など）と join を、アプリの画面でどう出すか。招待文字列の受け取り方（QR コードなど）も決める。
 - **packetflow のメモリの守り**：GOMEMLIMIT の値、wireguard-go の待ち行列の大きさ（iOS では var なので変えられる）。
+
+### アプリ v1（2026-11-29、Issue #7）
+
+docs/app-spec.html の「最初」の画面を SwiftUI で作った。日本語と英語（`ios/App/Localizable.xcstrings`、端末の言語に合わせる）。
+
+**画面**
+- タブ：端末・管理（管理者の端末のときだけ）・鍵・設定（Debug ビルドだけ、デバッグのタブも）。
+- 初めての起動：端末の鍵を自動で作る（`Init`）。「招待で参加する」「新しいネットワークを作る」。
+- 招待で参加：端末 ID の QR（CoreImage）とコピー。招待は QR（AVFoundation）、貼り付け、リンク（`nmesh://invite/<本体>`、URL スキームを登録）で読む。確認（ネットワーク、ドメイン、持ち主の npub、この端末の名前）は `ParseInvite` で出す。
+- ホーム：VPN のスイッチ、端末の一覧（名前、IP、状態の色、最後の通信、ping）。引っぱって更新、出ている間は3秒ごと。
+- 端末の詳細：名前・IP のコピー、Safari で開く（http/https とポート）、ping、保存した組み合わせ（UserDefaults）。
+- 管理：ネットワークを作る（既定のドメインは §17.1）、端末を追加（招待の QR と共有）、外す、管理者の端末の一覧（見るだけ）。
+- 鍵：本人の鍵（nsec を取り込む・新しく作る。Keychain、`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、共有のアクセスグループ。署名なしではアプリだけのグループ）。この端末の鍵。NIP-46 の署名役は「準備中」。
+- 設定：リレー（見るだけ）、ログ（見る・共有）、抜ける（`Leave`。端末の鍵は残す）。通知と証明書は「次の版」として出すだけ。
+
+**Go の側**
+- `core/admin.go`：`AdminCreate` / `AdminAdd`（招待を返す）/ `AdminRemove` / `AdminRoster`。CLI の `admin` はこれを呼ぶだけで、表示は前と同じ。
+- `core/app.go`：`Info`（参加しているネットワークと手元の名簿）、`ParseInvite`、`Leave`、`GenerateOwnerKey`、`OwnerNpub`、`DefaultDomain`（§17.1）、`InviteLink` / `InviteFromLink`。
+- 招待に、表示だけに使う `name`・`domain`・`device` を足した（省略可。前の招待もそのまま読める）。
+- 状態の `peers[].state_code`（direct / no_direct / trying / waiting）。画面はこれを見る（`state` の文言は前と同じ）。
+- packetflow の ping（`PacketTun.Ping`）。応答は OS へ渡さずに受け取る。拡張は `handleAppMessage` の `ping <宛先>` と `reload` で使う。
+- `mobile`：上を JSON で返す入口（`Info`、`ParseInvite`、`Leave`、`AdminCreate` / `AdminAdd` / `AdminRemove` / `AdminShow`、`Reload`、`Ping` など）。
+
+**決めたこと・まだのこと**
+- 状態ディレクトリは `ios/Shared/StateDirectory.swift` の1か所だけ。今はプロセスごとのコンテナの Application Support。実機で拡張と共有するには、ここを App Group のコンテナに変える。
+- §17 の証明書は core にまだないので、「ネットワークを作る」は今までの admin create に §17.1 のドメインを渡すだけ（本人の鍵は名前を決めるのにだけ使う）。
+- アプリも core を参照するようになった（鍵・招待・管理の操作のため）。Release のアプリの実行ファイルは約 14MB（前は 160KB）。
+- Debug だけ：`-nmeshDemo <画面>`（見本のデータで画面を開く。別のディレクトリに、Go の API で使い捨ての鍵から作る）、`-nmeshTab devices`、`-nmeshOpenURL <リンク>`。
 
 ## 17. 本人の鍵と名前（2026-11-28 kojira 決定、設計のみ）
 
