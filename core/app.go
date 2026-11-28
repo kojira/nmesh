@@ -15,19 +15,20 @@ import (
 
 // InviteSummary は参加の確認の画面に出す、招待の中身（鍵は入れない）。
 type InviteSummary struct {
-	Network    string   `json:"network"`     // ネットワークID
-	Name       string   `json:"name"`        // ネットワーク名（前の版の招待では空）
-	Domain     string   `json:"domain"`      // 前の版の招待では空
-	Device     string   `json:"device"`      // 管理者が付けた、この端末の名前（前の版の招待では空）
-	Admin      string   `json:"admin_npub"`  // 招待を出した管理者
-	For        string   `json:"for_npub"`    // 招待の宛先の端末（空なら誰でも）
+	Network    string   `json:"network"`    // ネットワークID
+	Name       string   `json:"name"`       // ネットワーク名（前の版の招待では空）
+	Domain     string   `json:"domain"`     // 前の版の招待では空
+	Device     string   `json:"device"`     // 管理者が付けた、この端末の名前（前の版の招待では空）
+	Admin      string   `json:"admin_npub"` // 招待を出した管理者
+	For        string   `json:"for_npub"`   // 招待の宛先の端末（空なら誰でも）
 	Relays     []string `json:"relays"`
 	ForThisDev bool     `json:"for_this_device"` // dir の鍵と宛先が合っているか（dir が空なら false）
 }
 
 // ParseInvite は招待文字列を読み、確認用の要約を返す。dir（空でもよい）の鍵と宛先を比べる。
+// リンクの形（nmesh://invite/…）でもよい。
 func ParseInvite(dir, s string) (*InviteSummary, error) {
-	iv, err := parseInvite(s)
+	iv, err := parseInvite(InviteFromLink(s))
 	if err != nil {
 		return nil, err
 	}
@@ -136,4 +137,24 @@ func DefaultDomain(netName, ownerNpub string) (string, error) {
 		return "", errors.New("ネットワーク名は空でなく、. や空白を含まない名前にしてください")
 	}
 	return n + "." + ownerNpub[5:13] + ".nostr", nil
+}
+
+// InviteLinkPrefix は招待のリンク（nmesh://invite/<招待の本体>）。アプリの URL スキームで開く。
+const InviteLinkPrefix = "nmesh://invite/"
+
+// InviteLink は招待文字列をリンクの形にする。
+func InviteLink(inviteStr string) (string, error) {
+	if _, err := parseInvite(inviteStr); err != nil {
+		return "", err
+	}
+	return InviteLinkPrefix + strings.TrimPrefix(strings.TrimSpace(inviteStr), invitePrefix), nil
+}
+
+// InviteFromLink は、リンクの形（nmesh://invite/…）なら招待文字列に戻す。ほかはそのまま返す。
+func InviteFromLink(s string) string {
+	s = strings.TrimSpace(s)
+	if rest, ok := strings.CutPrefix(s, InviteLinkPrefix); ok {
+		return invitePrefix + rest
+	}
+	return s
 }

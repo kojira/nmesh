@@ -52,6 +52,13 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 	if s2, _ := ParseInvite(admin, add.Invite); s2.ForThisDev {
 		t.Fatal("別の端末向けを、この端末向けとした")
 	}
+	link, err := InviteLink(add.Invite)
+	if err != nil || !strings.HasPrefix(link, InviteLinkPrefix) || InviteFromLink(link) != add.Invite || InviteFromLink(add.Invite) != add.Invite {
+		t.Fatal(link, err)
+	}
+	if s3, err := ParseInvite(dev, link); err != nil || s3.Network != sum.Network {
+		t.Fatal("リンクの形", err)
+	}
 	if _, err := ParseInvite("", invitePrefix+"xx"); err == nil {
 		t.Fatal("壊れた招待")
 	}

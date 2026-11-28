@@ -154,6 +154,15 @@ func ParseInvite(stateDir, invite string) (string, error) {
 	return toJSON(core.ParseInvite(stateDir, invite))
 }
 
+// InviteLink は招待文字列をリンク（nmesh://invite/…）にする。共有するときに使う。
+func InviteLink(invite string) (string, error) { return core.InviteLink(invite) }
+
+// InviteFromLink はリンクの形なら招待文字列に戻す（Join の前に通す）。
+func InviteFromLink(s string) string { return core.InviteFromLink(s) }
+
+// Npub は hex の公開鍵を npub にする（名簿の pubkey を画面に出すとき）。
+func Npub(hex string) string { return core.Npub(hex) }
+
 // Leave はネットワークから抜ける（この端末の鍵は残す）。起動していれば先に止める。
 func Leave(stateDir string) error {
 	Stop()
