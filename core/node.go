@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync"
 	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -18,6 +19,10 @@ type Node struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error
+
+	mu     sync.Mutex
+	ptun   *PacketTun
+	writer func([]byte)
 }
 
 // Start は dir の鍵と config.json を読み、configJSON（空でもよい）の項目で上書きして起動する。
@@ -46,6 +51,8 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 		mk = userspaceMode(ctx)
 	case "tun":
 		mk = tunMode
+	case "packetflow":
+		mk = n.packetflowMode
 	default:
 		cancel()
 		return nil, fmt.Errorf("不明なモード: %s", st.Cfg.Mode)
@@ -113,3 +120,60 @@ func (n *Node) Ping(ctx context.Context, to string) (netip.Addr, time.Duration, 
 	return ip, d, nil
 }
 
+// ---- packetflow モード ----
+
+// SetPacketWriter は、メッシュから OS へ渡すパケットの受け取り先（packetflow モード）。
+// 渡すスライスは呼び出しの間だけ有効。
+func (n *Node) SetPacketWriter(w func([]byte)) {
+	n.mu.Lock()
+	n.writer = w
+	t := n.ptun
+	n.mu.Unlock()
+	if t != nil {
+		t.SetWriter(w)
+	}
+}
+
+// WritePacket は OS から来たパケットをメッシュへ入れる（packetflow モード）。
+func (n *Node) WritePacket(pkt []byte) error {
+	n.mu.Lock()
+	t := n.ptun
+	n.mu.Unlock()
+	if t == nil {
+		return errors.New("まだ起動していません（packetflow モードで、名簿を待っている間など）")
+	}
+	return t.Inject(pkt)
+}
+
+func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
+	m.mu.Lock()
+	cidr, domain := m.roster.CIDR, m.roster.Domain
+	m.mu.Unlock()
+	pfx, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return nil, err
+	}
+	t := NewPacketTun(m.st.Cfg.MTU)
+	// DNS は、トンネルの中の1つのアドレス（範囲の最後）で答える。WireGuard には渡さない
+	dnsIP := lastHost(pfx)
+	t.filter = func(pkt []byte) bool { return m.answerTunnelDNS(t, dnsIP, pkt) }
+	n.mu.Lock()
+	n.ptun = t
+	t.SetWriter(n.writer)
+	n.mu.Unlock()
+	m.mu.Lock()
+	m.dnsIP = dnsIP.String()
+	m.mu.Unlock()
+	m.pingFn = nil
+	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, dnsIP, domain)
+	return t, nil
+}
+
+// lastHost は IPv4 の範囲の、ブロードキャストの1つ前のアドレス（10.77.0.0/16 なら 10.77.255.254）。
+func lastHost(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().As4()
+	v := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+	v |= (1<<(32-p.Bits()) - 1)
+	v--
+	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
+}
