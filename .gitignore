@@ -1,2 +1,5 @@
 nmesh
 dist/
+ios/build/
+ios/*.xcodeproj/
+ios/DerivedData/

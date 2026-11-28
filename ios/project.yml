@@ -1,0 +1,45 @@
+# XcodeGen の設定。ios/ で `xcodegen generate` すると NMesh.xcodeproj ができる（git には入れない）。
+# 先に ./build-core.sh で build/NmeshCore.xcframework を作っておく。
+name: NMesh
+options:
+  bundleIdPrefix: io.github.kojira.nmesh
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    # core はシミュレータ用も arm64 だけ（Apple Silicon の Mac のシミュレータ）
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targets:
+  NMesh:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: PacketTunnel
+        embed: true
+      - sdk: NetworkExtension.framework
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources: [PacketTunnel]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh.tunnel
+        INFOPLIST_FILE: PacketTunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnel.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        # gomobile の静的ライブラリは C++ を使わないが、Go のランタイムに resolv が要る
+        OTHER_LDFLAGS: ["-lresolv"]
+    dependencies:
+      - framework: build/NmeshCore.xcframework
+        embed: false
+      - sdk: NetworkExtension.framework

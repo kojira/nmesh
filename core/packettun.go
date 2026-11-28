@@ -1,0 +1,153 @@
+package core
+
+import (
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+// PacketTun は、OS のインターフェースの代わりに、関数でパケットを受け渡す tun.Device。
+// iOS の NEPacketTunnelProvider.packetFlow とつなぐために使う（packetflow モード）。
+//   - WireGuard が復号したパケット（メッシュ → OS）は、SetWriter で渡した関数に1つずつ渡す。
+//   - OS から来たパケット（OS → メッシュ）は Inject で入れる。
+type PacketTun struct {
+	mtu     int
+	in      chan []byte
+	events  chan tun.Event
+	closed  chan struct{}
+	once    sync.Once
+	writer  atomic.Pointer[func([]byte)]
+	filter  func([]byte) bool // true ならその場で処理済み（WireGuard へは渡さない）
+	dropped atomic.Uint64
+}
+
+const (
+	packetTunBatch = 8   // 1回の Read で WireGuard に渡す最大数
+	packetTunQueue = 256 // OS から来て、まだ WireGuard が読んでいないパケットの上限。超えたら捨てる
+)
+
+var (
+	errPacketTunClosed = errors.New("packet tun は閉じています")
+	errPacketTooBig    = errors.New("パケットが MTU より大きい")
+)
+
+func NewPacketTun(mtu int) *PacketTun {
+	t := &PacketTun{mtu: mtu, in: make(chan []byte, packetTunQueue), events: make(chan tun.Event, 1), closed: make(chan struct{})}
+	t.events <- tun.EventUp
+	return t
+}
+
+// SetWriter は、メッシュから OS へ渡すパケットの受け取り先を決める。nil なら捨てる。
+// 渡すスライスは呼び出しの間だけ有効（WireGuard が使い回す）。
+func (t *PacketTun) SetWriter(w func([]byte)) {
+	if w == nil {
+		t.writer.Store(nil)
+		return
+	}
+	t.writer.Store(&w)
+}
+
+// Inject は OS から来たパケット（IP ヘッダから）を WireGuard へ渡す。中身はコピーする。
+// 待ちが packetTunQueue を超えたら、ふつうの NIC と同じように捨てる。
+func (t *PacketTun) Inject(pkt []byte) error {
+	if len(pkt) > t.mtu {
+		t.dropped.Add(1)
+		return errPacketTooBig
+	}
+	if len(pkt) == 0 {
+		return nil
+	}
+	select {
+	case <-t.closed:
+		return errPacketTunClosed
+	default:
+	}
+	if t.filter != nil && t.filter(pkt) {
+		return nil
+	}
+	b := append([]byte(nil), pkt...)
+	select {
+	case t.in <- b:
+	default:
+		t.dropped.Add(1)
+	}
+	return nil
+}
+
+// Dropped は、待ちがあふれたか MTU を超えたために捨てたパケットの数。
+func (t *PacketTun) Dropped() uint64 { return t.dropped.Load() }
+
+// emit はメッシュ側から OS へパケットを渡す（DNS の答えなど、WireGuard を通らないもの）。
+func (t *PacketTun) emit(pkt []byte) {
+	if w := t.writer.Load(); w != nil {
+		(*w)(pkt)
+	}
+}
+
+// ---- tun.Device ----
+
+func (t *PacketTun) File() *os.File { return nil }
+
+func (t *PacketTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+	var first []byte
+	select {
+	case <-t.closed:
+		return 0, os.ErrClosed
+	default:
+	}
+	select {
+	case first = <-t.in:
+	case <-t.closed:
+		return 0, os.ErrClosed
+	}
+	n := 0
+	put := func(p []byte) {
+		if len(p) > len(bufs[n])-offset {
+			t.dropped.Add(1)
+			return
+		}
+		sizes[n] = copy(bufs[n][offset:], p)
+		n++
+	}
+	put(first)
+	for n < len(bufs) {
+		select {
+		case p := <-t.in:
+			put(p)
+			continue
+		default:
+		}
+		break
+	}
+	return n, nil
+}
+
+func (t *PacketTun) Write(bufs [][]byte, offset int) (int, error) {
+	select {
+	case <-t.closed:
+		return 0, os.ErrClosed
+	default:
+	}
+	for _, b := range bufs {
+		t.emit(b[offset:])
+	}
+	return len(bufs), nil
+}
+
+func (t *PacketTun) MTU() (int, error)        { return t.mtu, nil }
+func (t *PacketTun) Name() (string, error)    { return "packetflow", nil }
+func (t *PacketTun) Events() <-chan tun.Event { return t.events }
+func (t *PacketTun) BatchSize() int           { return packetTunBatch }
+
+func (t *PacketTun) Close() error {
+	t.once.Do(func() {
+		close(t.closed)
+		close(t.events)
+	})
+	return nil
+}
+
+var _ tun.Device = (*PacketTun)(nil)

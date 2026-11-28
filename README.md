@@ -26,4 +26,6 @@ nmesh ping linux1
 curl --socks5-hostname 127.0.0.1:1080 http://linux1.mesh/
 ```
 
+iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署名なしでビルドできるところまで）は `ios/` にある。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。DESIGN.md §16 を参照。
+
 詳しくは [DESIGN.md](DESIGN.md)。状態：開発中（M1）。

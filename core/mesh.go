@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"bufio"
@@ -7,13 +7,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"log"
 	mrand "math/rand"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,15 +78,52 @@ type Mesh struct {
 	fins      map[string]*pendingFin // reHash(E_s2) ->
 	seen      map[string]time.Time   // 外側イベント ID
 	resub     chan struct{}
+	netCh     chan struct{}  // ネットワークが変わったという外からの知らせ（iOS の NWPathMonitor など）
+	ready     chan struct{}  // WireGuard が起動したら閉じる
+	logFn     func(string)   // nil なら log パッケージへ
+	closers   []func()       // Run の終わりに閉じるもの（待ち受けなど）
+	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
 	stats     struct{ outer, req, resp, fin, poke, sent int }
 }
 
 const punchMagic = "NMSHPNCH"
 
-func (m *Mesh) logf(format string, a ...any) { log.Printf(format, a...) }
+func (m *Mesh) logf(format string, a ...any) {
+	if m.logFn != nil {
+		m.logFn(fmt.Sprintf(format, a...))
+		return
+	}
+	log.Printf(format, a...)
+}
+
+// onStop は Run の終了時に呼ぶ後片付けを登録する。
+func (m *Mesh) onStop(f func()) {
+	m.mu.Lock()
+	m.closers = append(m.closers, f)
+	m.mu.Unlock()
+}
+
+func (m *Mesh) runClosers() {
+	m.mu.Lock()
+	cs := m.closers
+	m.closers = nil
+	m.mu.Unlock()
+	for i := len(cs) - 1; i >= 0; i-- {
+		cs[i]()
+	}
+}
+
+// wgLogger は WireGuard のログ。logFn があればそこへ、なければ従来どおり標準出力へ。
+func (m *Mesh) wgLogger() *device.Logger {
+	if m.logFn == nil {
+		return device.NewLogger(device.LogLevelError, "wg: ")
+	}
+	return &device.Logger{Verbosef: device.DiscardLogf, Errorf: func(format string, a ...any) { m.logf("wg: "+format, a...) }}
+}
 
 func newMesh(st *State) *Mesh {
 	m := &Mesh{st: st, peers: map[string]*peer{}, rosterCh: make(chan struct{}, 1), reqCh: make(chan string, 4), resub: make(chan struct{}, 1),
+		netCh: make(chan struct{}, 1), ready: make(chan struct{}),
 		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir}}
 	m.bind = &udpBind{}
 	m.stun = newStunClient(m.bind)
@@ -824,10 +862,13 @@ func (m *Mesh) bestConfirmedLocked(p *peer) netip.AddrPort {
 // ---- 状態 ----
 
 func (m *Mesh) refreshStats() {
-	if m.dev == nil {
+	m.mu.Lock()
+	dev := m.dev
+	m.mu.Unlock()
+	if dev == nil {
 		return
 	}
-	s, err := m.dev.IpcGet()
+	s, err := dev.IpcGet()
 	if err != nil {
 		return
 	}
@@ -871,7 +912,7 @@ func (m *Mesh) refreshStats() {
 	}
 }
 
-type peerStatus struct {
+type PeerStatus struct {
 	Name      string `json:"name"`
 	IP        string `json:"ip"`
 	Pubkey    string `json:"pubkey"`
@@ -884,7 +925,8 @@ type peerStatus struct {
 	Tx        int64  `json:"tx_bytes"`
 }
 
-type status struct {
+// Status は status.json と、ライブラリの Status() が返す JSON。
+type Status struct {
 	Updated  string       `json:"updated"`
 	Network  string       `json:"network"`
 	Roster   int64        `json:"roster_version"`
@@ -892,21 +934,50 @@ type status struct {
 	Mode     string       `json:"mode"`
 	Port     uint16       `json:"listen_port"`
 	External []string     `json:"external"`
-	Peers    []peerStatus `json:"peers"`
+	Peers    []PeerStatus `json:"peers"`
+	CIDR     string       `json:"cidr,omitempty"`   // 名簿のアドレス範囲（iOS の経路に使う）
+	Domain   string       `json:"domain,omitempty"` // 名前のドメイン（iOS の matchDomains に使う）
+	DNSIP    string       `json:"dns_ip,omitempty"` // packetflow: トンネル内で DNS に答えるアドレス
+	Mem      *MemStats    `json:"mem,omitempty"`    // Node.Status と、NMESH_DEBUG_MEM=1 のときの status.json
+}
+
+// MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
+type MemStats struct {
+	HeapAlloc  uint64 `json:"heap_alloc"`  // 使っているヒープ
+	HeapSys    uint64 `json:"heap_sys"`    // ヒープ用に OS から取った分
+	Sys        uint64 `json:"sys"`         // Go が OS から取った合計
+	Goroutines int    `json:"goroutines"`
+}
+
+func readMemStats() *MemStats {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return &MemStats{HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, Sys: ms.Sys, Goroutines: runtime.NumGoroutine()}
 }
 
 func (m *Mesh) writeStatus() {
+	s := m.snapshot()
+	if os.Getenv("NMESH_DEBUG_MEM") == "1" {
+		s.Mem = readMemStats()
+	}
+	saveJSON(filepath.Join(m.st.Dir, "status.json"), s, 0644)
+}
+
+// snapshot は今の状態（status.json と同じ形）。
+func (m *Mesh) snapshot() Status {
 	m.refreshStats()
 	m.mu.Lock()
-	s := status{Updated: time.Now().Format(time.RFC3339), Network: m.st.Cfg.Network, Me: m.me, Mode: m.st.Cfg.Mode, Port: m.port}
+	s := Status{Updated: time.Now().Format(time.RFC3339), Network: m.st.Cfg.Network, Me: m.me, Mode: m.st.Cfg.Mode, Port: m.port, DNSIP: m.dnsIP}
 	if m.roster != nil {
 		s.Roster = m.roster.Version
+		s.CIDR = m.roster.CIDR
+		s.Domain = m.roster.Domain
 	}
 	for _, e := range m.external {
 		s.External = append(s.External, e.String())
 	}
 	for _, p := range m.peers {
-		ps := peerStatus{Name: p.name, IP: p.ip.String(), Pubkey: p.pub, Rx: p.rx, Tx: p.tx, PunchRx: p.punchRx, Cands: len(p.cands)}
+		ps := PeerStatus{Name: p.name, IP: p.ip.String(), Pubkey: p.pub, Rx: p.rx, Tx: p.tx, PunchRx: p.punchRx, Cands: len(p.cands)}
 		switch {
 		case p.wgPub == "":
 			ps.State = "告知待ち"
@@ -927,7 +998,7 @@ func (m *Mesh) writeStatus() {
 	}
 	m.mu.Unlock()
 	sort.Slice(s.Peers, func(i, j int) bool { return s.Peers[i].Name < s.Peers[j].Name })
-	saveJSON(filepath.Join(m.st.Dir, "status.json"), s, 0644)
+	return s
 }
 
 
@@ -966,7 +1037,8 @@ func (m *Mesh) subscribe(ctx context.Context) {
 	}
 }
 
-func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device, error)) error {
+// check は起動の前提（ネットワークの設定と鍵）を確かめる。
+func (m *Mesh) check() error {
 	cfg := m.st.Cfg
 	if cfg.Network == "" || len(cfg.Admins) == 0 {
 		return fmt.Errorf("ネットワーク未設定（nmesh join か nmesh admin create を先に）")
@@ -977,6 +1049,14 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	if _, ok := m.kr.current(); !ok {
 		return fmt.Errorf("ネットワーク鍵がありません（招待文字列で join してください）")
 	}
+	return nil
+}
+
+// Run は check のあと、ctx が終わるまで動く。終わるときに WireGuard・リレー・待ち受けを閉じる。
+func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device, error)) error {
+	cfg := m.st.Cfg
+	defer m.pool.Close("stop")
+	defer m.runClosers()
 	m.mu.Lock()
 	m.port = uint16(cfg.ListenPort)
 	m.mu.Unlock()
@@ -984,7 +1064,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	go m.subscribe(ctx)
 
 	// 名簿に自分が載るまで、問い合わせを送って待つ
-	m.logf("名簿を待っています（自分=%s）", npub(m.st.Pub))
+	m.logf("名簿を待っています（自分=%s）", Npub(m.st.Pub))
 	backoff := []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 60 * time.Second}
 	for i := 0; ; i++ {
 		m.mu.Lock()
@@ -1029,7 +1109,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			}
 		}
 	}
-	m.dev = device.NewDevice(td, m.bind, device.NewLogger(device.LogLevelError, "wg: "))
+	dev := device.NewDevice(td, m.bind, m.wgLogger())
+	m.mu.Lock()
+	m.dev = dev // Node.Status は別のスレッドから読む
+	m.mu.Unlock()
 	if err := m.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", m.st.Keys.WgSK, cfg.ListenPort)); err != nil {
 		return fmt.Errorf("WireGuard 起動失敗（UDP %d が使用中？）: %w", cfg.ListenPort, err)
 	}
@@ -1044,6 +1127,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 	m.mu.Unlock()
 	m.logf("WireGuard 起動: UDP %d、メッシュIP %s", cfg.ListenPort, me.IP)
+	close(m.ready)
 	go m.punchLoop(ctx)
 
 	refreshExternal := func() {
@@ -1072,6 +1156,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	lastNetCheck, lastStun, lastStatus := time.Now(), time.Now(), time.Time{}
+	netHint := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -1079,6 +1164,9 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		case <-m.rosterCh:
 		case why := <-m.reqCh:
 			trigger(why)
+		case <-m.netCh:
+			// 5秒ごとの見回りを待たずに、すぐ住所を確かめる。外側の住所も問い合わせ直す
+			lastNetCheck, netHint = time.Time{}, true
 		case <-tick.C:
 		}
 		now := time.Now()
@@ -1110,7 +1198,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 				refreshExternal()
 				lastCands = strings.Join(m.candidates(), ",")
 				trigger("ネットワークの変化")
+			} else if netHint {
+				lastStun = time.Time{} // 手元の住所は同じでも、外側が変わったかもしれない
 			}
+			netHint = false
 		}
 		if now.Sub(lastStun) >= 5*time.Minute {
 			lastStun = now
@@ -1123,9 +1214,3 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 }
 
-var _ = json.Marshal
-var _ = bufio.NewScanner
-var _ = strconv.Itoa
-var _ = sort.Strings
-var _ = filepath.Join
-var _ = net.Interfaces

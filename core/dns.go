@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"fmt"
@@ -16,7 +16,9 @@ import (
 // メッシュ内の名前（<端末名>.<ドメイン>）だけに答える小さな DNS。
 // それ以外の名前には REFUSED を返す（他の DNS の邪魔をしない）。
 
-func (m *Mesh) dnsHandler(w dns.ResponseWriter, req *dns.Msg) {
+func (m *Mesh) dnsHandler(w dns.ResponseWriter, req *dns.Msg) { w.WriteMsg(m.dnsAnswer(req)) }
+
+func (m *Mesh) dnsAnswer(req *dns.Msg) *dns.Msg {
 	resp := new(dns.Msg)
 	resp.SetReply(req)
 	resp.Authoritative = true
@@ -25,22 +27,19 @@ func (m *Mesh) dnsHandler(w dns.ResponseWriter, req *dns.Msg) {
 	m.mu.Unlock()
 	if r == nil || len(req.Question) != 1 {
 		resp.Rcode = dns.RcodeServerFailure
-		w.WriteMsg(resp)
-		return
+		return resp
 	}
 	q := req.Question[0]
 	name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
 	suffix := "." + strings.ToLower(r.Domain)
 	if !strings.HasSuffix(name, suffix) && name != strings.ToLower(r.Domain) {
 		resp.Rcode = dns.RcodeRefused
-		w.WriteMsg(resp)
-		return
+		return resp
 	}
 	mem := r.byName(strings.TrimSuffix(name, suffix))
 	if mem == nil {
 		resp.Rcode = dns.RcodeNameError
-		w.WriteMsg(resp)
-		return
+		return resp
 	}
 	if q.Qtype == dns.TypeA || q.Qtype == dns.TypeANY {
 		ip, _ := netip.ParseAddr(mem.IP)
@@ -49,7 +48,7 @@ func (m *Mesh) dnsHandler(w dns.ResponseWriter, req *dns.Msg) {
 			A:   net.IP(ip.AsSlice()),
 		})
 	}
-	w.WriteMsg(resp)
+	return resp
 }
 
 // startDNS は addr（UDP と TCP）で待ち受ける。
@@ -64,8 +63,10 @@ func (m *Mesh) startDNS(addr string) error {
 		pc.Close()
 		return fmt.Errorf("DNS %s: %w", addr, err)
 	}
-	go (&dns.Server{PacketConn: pc, Handler: h}).ActivateAndServe()
-	go (&dns.Server{Listener: l, Handler: h}).ActivateAndServe()
+	us, ts := &dns.Server{PacketConn: pc, Handler: h}, &dns.Server{Listener: l, Handler: h}
+	go us.ActivateAndServe()
+	go ts.ActivateAndServe()
+	m.onStop(func() { us.Shutdown(); ts.Shutdown(); pc.Close(); l.Close() })
 	m.logf("DNS: %s（%s の名前だけに答えます）", addr, m.roster.Domain)
 	return nil
 }
