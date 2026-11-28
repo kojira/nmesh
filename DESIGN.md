@@ -380,7 +380,91 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh device
 - 一気に流すと上限を大きく超える。Mac 用の wireguard-go は、送受信の待ち行列のバッファに上限がないため（`PreallocatedBuffersPerPool = 0`）。
   - iOS 用にビルドすると（GOOS=ios）、wireguard-go は待ち行列を 1024 個までに抑える（`queueconstants_ios.go`）。公式の WireGuard アプリもこれで 50MB に収めている。
   - そのうえで、拡張では `debug.SetMemoryLimit`（GOMEMLIMIT）を 30MB ほどにするのがよい。上の表では、これだけでピークが半分ほどになった。
-- Mac で `-tags ios` を付けて同じ測り方をしようとしたが、STUN の名前解決のところで止まり、測れなかった。iOS 用の作りを Mac の上で無理に動かしたためとみられる。実機で測り直す。
+- Mac で `-tags ios` を付けて同じ測り方をしようとしたが、起動の途中で止まり、測れなかった。原因は下の「`-tags ios` で止まった原因」。シミュレータでの見積もりは下の「シミュレータで動かす」。
+
+### シミュレータで動かす（2026-11-28、Issue #4）
+
+有料のアカウントがなくても確かめられるように、Packet Tunnel を使わず、アプリのプロセスの中で core を動かす道を足した。
+
+**アプリの中のデバッグ用の実行**（`ios/App/DebugRun.swift`、Debug ビルドだけ）
+- 画面の「Debug」タブ：init（鍵を作り npub を表示）、招待文字列の欄と Join、Start / Stop、状態（名簿のメンバー、接続、候補の数、rx/tx、Go のメモリ、footprint）。
+- 状態ディレクトリは、アプリのコンテナの `Library/Application Support/nmesh`（App Group は使わない）。
+- packetflow モードで動かす。設定は拡張と同じ（SOCKS と 127.0.0.1 の DNS はなし）。
+  - 書き出し先（メッシュ → OS）は、OS へ渡さない。ICMP エコー応答だけ数え、ほかは捨てる。
+  - ping は、IPv4 と ICMP のパケットを Swift で組み立て、`NmeshWritePacket` でメッシュへ入れる。
+- 起動引数で、画面に触らずに動かせる。
+  - `-nmeshAuto 1`：鍵がなければ init して `npub.txt` を書く。コンテナに `invite.txt` があれば join して、そのファイルを消す。そのあと Start する。
+  - `-nmeshPing <IPv4>`：名簿を受け取ったら、その宛先へ ping を送り続ける。
+  - `-nmeshPingSize`、`-nmeshPingBurst`、`-nmeshPingInterval`：流す量を変える。
+  - `-nmeshPort`：WireGuard のポート（既定 41960）。
+- 2秒ごとに `debug-status.json` を書く。中身は core の Status、ping の数と RTT、プロセスの phys_footprint。Go のログは `debug.log` に書く。
+- Go の側には `Init` / `ID` / `Join` を足した（`nmesh init`・`id`・`join` と同じ処理。CLI の表示は変えていない）。
+- Release ビルドのアプリは、core を参照しない（実行ファイル 160KB。Go の記号は入らない）。
+
+**試験の手順**：`ios/sim-test.sh`
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/sim-test.sh "iPhone 17 Pro"
+LOAD=1 ios/sim-test.sh      # 最後に ping を多めに流してメモリも測る
+```
+1. Debug のアプリを作る。シミュレータを起動してアプリを入れる。
+2. `-nmeshAuto 1` で起動して鍵を作らせ、終了させる。
+3. 一時ディレクトリに、Mac 側のテスト用メッシュを作る。
+   - `admin create`、userspace モード。
+   - ポートは既定と違うもの（UDP 41950、SOCKS 41951、DNS なし）。シミュレータは Mac とポートの空間を共有するため。
+   - アプリの npub を `admin add` し、招待を `simctl get_app_container` で得たコンテナへ置く。
+4. アプリを起動し直す（join → Start）。Mac のメッシュ IP へ ping させる。
+5. `debug-status.json` を見て、つながり、ping が返ったら結果を表示する。
+6. core のテストを、シミュレータの SDK で GOOS=ios としてビルドし、`simctl spawn` でシミュレータの中で動かす。
+7. 最後に、アプリと Mac の nmesh を止め、自分で起動したシミュレータを終了し、一時ディレクトリを消す。
+
+**結果**（iPhone 17 Pro、iOS 26.4 のシミュレータ。Mac は userspace。リレーは既定の3つ）
+- 名簿：起動して1秒以内に、POKE → 問い合わせ → 名簿の適用、まで進んだ（招待のあと、Mac が名簿を更新した合図を受けた）。
+- 発見：実際のリレー経由で、Mac の住所の候補を9件受け取った。STUN で外から見えた住所も2件（IPv4 と IPv6）得た。
+- WireGuard：ハンドシェイクができ、起動から2〜4秒で「接続中」になった（2回試した）。同じ Mac の上なので、直接の経路で届いた。
+- 通信：ping（ICMP エコー）は、Mac の netstack が答えた。
+  - 1秒ごと：31/31 が返った。RTT は平均 1.0〜1.1ms。
+  - 1200バイト × 64個を 20ms ごと（約 3.5MB/秒）：約20秒で 57,536 個のうち 96〜99% が返った。rx/tx はそれぞれ約 70MB。
+- core のテスト（GOOS=ios、シミュレータの中）：すべて通った。
+
+**メモリ（シミュレータでの見積もり）**
+- Mac の上のシミュレータの値で、実機とは違う。上限（拡張で約 50MB）と比べるのは実機で測ってから。
+- footprint は、プロセスの phys_footprint（`footprint` コマンドと task_info で、ほぼ同じ値）。heap は HeapAlloc。
+- アプリはデバッグ用の画面つきの Debug ビルドで、拡張ではない。そのため、SwiftUI などの分が上に乗る。
+
+| 状況 | footprint | Go |
+|---|---|---|
+| アプリだけ（core を起動していない） | 24MB | - |
+| つながって待っているとき（ping 1秒ごと、30秒） | 37〜39MB | heap 6〜9MB、sys 25〜30MB、goroutine 77 |
+| ping 1200バイト × 64個 / 20ms を 20秒 | 35〜36MB（ピーク 41MB） | heap 3〜4MB、sys 22MB |
+
+- core の分は、差し引きで約 13〜15MB（流しているときのピークで約 17MB）。Mac で測った packetflow の値（16〜17MB）と近い。
+- GOOS=ios でビルドしているので、wireguard-go の待ち行列は 1024 個までに抑えられている。流している間も、Go の sys は 30MB を超えなかった。
+
+**`-tags ios` で止まった原因**
+- STUN の名前解決ではなかった。最初に WireGuard を作るところ（`device.NewDevice`）の前後で、GC が全体を止めたまま戻らなくなっていた。
+  - 起動の直後でメモリを多く取るため、GC がそこで走りやすい。前に止まった場所は、たまたまそこだった。
+  - 止まっている間、1つの goroutine が「running」のまま、ほかのスレッドは `preemptall` と待ちを繰り返していた。
+  - `GODEBUG=asyncpreemptoff=1` を付けると止まらない。
+- Mac で `go build -tags ios` すると、`runtime.GOOS` は "ios" になるが、ランタイムのアセンブリ（`sys_darwin_arm64.s` の `GOOS_ios`）は darwin のままになる。
+  - Go の側は iOS だと思って、シグナル用のスタック（sigaltstack）を用意しない。
+  - darwin の sigtramp は、自分でスタックを切り替えない。
+  - そのため、非同期の割り込み（SIGURG）が効かない。関数を呼ばないループを GC が止められず、stop-the-world が終わらない。
+- つまり、`-tags ios` を Mac の上で動かすこと自体が、正しくない組み合わせだった。nmesh の不具合ではない。
+  - gomobile や、シミュレータの SDK を使った GOOS=ios のビルドでは、同じ処理が止まらない。シミュレータのアプリで何度も起動し、core のテストも通った。
+  - 関数を呼ばない単純なループでも、Mac の `-tags ios` だけで同じように止まる。nmesh 以外でも起きる。
+- nmesh の側は直していない（直すところがない）。代わりに次のようにした。
+  - `core/preempt_test.go`：関数を呼ばないループが動いていても GC が終わること。子プロセスで動かし、15秒で止まらなければ失敗にする。
+    - ふつうの `go test` と、シミュレータの中（GOOS=ios）で通る。
+    - Mac で `-tags ios` を付けると、このテストが失敗する。
+  - iOS 用のメモリなどを測るときは、Mac で `-tags ios` を付けず、シミュレータで動かす（`ios/sim-test.sh`）。
+  - Mac の上で iOS 用の待ち行列の大きさを試したいときは、`device.QueueOutboundSize` などの var を書き換える。
+
+**シミュレータでは確かめられないこと（実機が要る）**
+- Packet Tunnel として動かすこと。packetFlow との受け渡し、経路、DNS の matchDomains、OS のパケットが本当に流れること。
+- 拡張のメモリの上限（約 50MB）と jetsam。シミュレータは上限で止めないし、数字も Mac のもの。
+- 別のネットワーク（モバイル回線など）からのホールパンチ。シミュレータは Mac と同じネットワークとポートの空間を使う。
+- Wi-Fi とモバイル回線の切り替え、スリープ、バックグラウンドでの動き。
+- Keychain と App Group（署名が要る）。
 
 **有料のアカウントが要ること（まだできていない）**
 - Network Extension（packet-tunnel-provider）と App Group の権限で署名すること。今の entitlements は、ファイルを置いてあるだけ。
