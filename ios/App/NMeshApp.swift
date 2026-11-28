@@ -11,8 +11,23 @@ struct NMeshApp: App {
 /// 最小限の画面：起動・停止のボタンと状態の表示。
 struct ContentView: View {
     @StateObject private var vpn = TunnelController()
+    #if DEBUG
+    // -nmeshAuto 1 で起動したら、デバッグの画面を開く（そこで自動実行する）
+    @State private var tab = UserDefaults.standard.bool(forKey: "nmeshAuto") ? 1 : 0
+    #endif
 
     var body: some View {
+        #if DEBUG
+        TabView(selection: $tab) {
+            tunnelView.tabItem { Text("VPN") }.tag(0)
+            DebugRunView().tabItem { Text("Debug") }.tag(1)
+        }
+        #else
+        tunnelView
+        #endif
+    }
+
+    private var tunnelView: some View {
         VStack(spacing: 16) {
             Text("nmesh").font(.largeTitle)
             HStack(spacing: 24) {
@@ -30,6 +45,42 @@ struct ContentView: View {
         .onAppear { vpn.load() }
     }
 }
+
+#if DEBUG
+/// Debug ビルドだけ：core をアプリの中で動かす画面（DebugRun.swift）。
+struct DebugRunView: View {
+    @StateObject private var run = DebugRunner()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("アプリ内で実行（デバッグ）").font(.headline)
+            if run.npub.isEmpty {
+                Button("init（鍵を作る）") { run.initKeys() }
+            } else {
+                Text(run.npub).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            TextField("招待文字列", text: $run.invite)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(.caption, design: .monospaced))
+            HStack(spacing: 16) {
+                Button("Join") { run.join() }.disabled(run.invite.isEmpty || run.running)
+                Button("Start") { run.start() }.disabled(run.running || run.npub.isEmpty)
+                Button("Stop") { run.stop() }.disabled(!run.running)
+            }
+            .buttonStyle(.bordered)
+            Text(run.message).font(.footnote)
+            ScrollView {
+                Text(run.summary)
+                    .font(.system(.footnote, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding()
+        .onAppear { run.autoRunIfRequested() }
+    }
+}
+#endif
 
 @MainActor
 final class TunnelController: ObservableObject {

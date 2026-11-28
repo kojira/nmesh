@@ -23,9 +23,14 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
         GENERATE_INFOPLIST_FILE: NO
+        # Debug ビルドだけ、core をアプリの中で動かす画面がある（App/DebugRun.swift）。
+        # Release では core の記号を参照しないので、静的ライブラリからは何もリンクされない
+        OTHER_LDFLAGS: ["-lresolv"]
     dependencies:
       - target: PacketTunnel
         embed: true
+      - framework: build/NmeshCore.xcframework
+        embed: false
       - sdk: NetworkExtension.framework
   PacketTunnel:
     type: app-extension
