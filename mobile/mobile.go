@@ -113,6 +113,15 @@ func WritePacket(pkt []byte) error {
 	return n.WritePacket(pkt)
 }
 
+// Init は stateDir に鍵と config.json を作り、この端末の npub を返す（nmesh init）。
+func Init(stateDir string) (string, error) { return core.Init(stateDir) }
+
+// ID は stateDir の鍵の npub（nmesh id）。鍵がなければエラー。
+func ID(stateDir string) (string, error) { return core.ID(stateDir) }
+
+// Join は招待文字列（admin add が出したもの）で参加の設定をする（nmesh join）。起動の前に呼ぶ。
+func Join(stateDir, invite string) error { return core.Join(stateDir, invite) }
+
 // NetworkChanged は NWPathMonitor の変化を知らせる。5秒ごとの見回りを待たずに住所を確かめ直す。
 func NetworkChanged() {
 	mu.Lock()

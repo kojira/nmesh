@@ -31,6 +31,53 @@ func decodePub(s string) (string, error) {
 // Npub は hex の公開鍵を npub にする。
 func Npub(hex string) string { s, _ := nip19.EncodePublicKey(hex); return s }
 
+// Init は dir に鍵と config.json を作り、この端末の npub を返す（nmesh init）。
+func Init(dir string) (string, error) {
+	st, err := initState(dir)
+	if err != nil {
+		return "", err
+	}
+	return Npub(st.Pub), nil
+}
+
+// ID は dir の鍵の npub（nmesh id）。
+func ID(dir string) (string, error) {
+	st, err := loadState(dir)
+	if err != nil {
+		return "", err
+	}
+	return Npub(st.Pub), nil
+}
+
+// Join は admin add が出した招待文字列で、ネットワークの設定と鍵を dir に保存する（nmesh join）。
+func Join(dir, inviteStr string) error {
+	st, err := loadState(dir)
+	if err != nil {
+		return err
+	}
+	iv, err := parseInvite(inviteStr)
+	if err != nil {
+		return err
+	}
+	if iv.For != "" && iv.For != st.Pub {
+		return errors.New("この招待は別の端末向けです")
+	}
+	st.Cfg.Network, st.Cfg.Admins = iv.Net, []string{iv.Admin}
+	if len(iv.Relays) > 0 {
+		st.Cfg.Relays = iv.Relays
+	}
+	kr := &keyring{dir: dir}
+	if err := kr.update(time.Now(), func(kf *keyFile) error {
+		if !addGen(kf, chainState{Gen: iv.Gen, T: iv.T, K: iv.K}, time.Now()) {
+			return errors.New("この招待より新しい鍵を既に持っています")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return st.saveConfig()
+}
+
 // ErrUnknownCommand は Command が扱わないコマンド。
 var ErrUnknownCommand = errors.New("不明なコマンド")
 
@@ -38,48 +85,24 @@ var ErrUnknownCommand = errors.New("不明なコマンド")
 func Command(dir string, args []string) error {
 	switch args[0] {
 	case "init":
-		st, err := initState(dir)
+		npub, err := Init(dir)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("鍵を作りました: %s\n公開鍵: %s\n", dir, Npub(st.Pub))
+		fmt.Printf("鍵を作りました: %s\n公開鍵: %s\n", dir, npub)
 		return nil
 	case "id":
-		st, err := loadState(dir)
+		npub, err := ID(dir)
 		if err != nil {
 			return err
 		}
-		fmt.Println(Npub(st.Pub))
+		fmt.Println(npub)
 		return nil
 	case "join":
 		if len(args) != 2 {
 			return errors.New("nmesh join <招待文字列>")
 		}
-		st, err := loadState(dir)
-		if err != nil {
-			return err
-		}
-		iv, err := parseInvite(args[1])
-		if err != nil {
-			return err
-		}
-		if iv.For != "" && iv.For != st.Pub {
-			return errors.New("この招待は別の端末向けです")
-		}
-		st.Cfg.Network, st.Cfg.Admins = iv.Net, []string{iv.Admin}
-		if len(iv.Relays) > 0 {
-			st.Cfg.Relays = iv.Relays
-		}
-		kr := &keyring{dir: dir}
-		if err := kr.update(time.Now(), func(kf *keyFile) error {
-			if !addGen(kf, chainState{Gen: iv.Gen, T: iv.T, K: iv.K}, time.Now()) {
-				return errors.New("この招待より新しい鍵を既に持っています")
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := st.saveConfig(); err != nil {
+		if err := Join(dir, args[1]); err != nil {
 			return err
 		}
 		fmt.Println("参加の設定をしました。nmesh up で起動してください。")
