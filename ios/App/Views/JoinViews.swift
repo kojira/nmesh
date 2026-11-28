@@ -90,26 +90,27 @@ struct JoinView: View {
                 Text("Invites can also be opened as a link (nmesh://invite/…). They are passed by hand, not through Nostr.")
             }
         }
-        .background(
-            NavigationLink(destination: confirmView, isActive: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
-                EmptyView()
-            }
-            .hidden()
-        )
         .navigationTitle(Text("Join with an invite"))
         .sheet(isPresented: $scanning) { QRScannerSheet { open($0) } }
+        // ⑤ 参加の確認はシートで出す
+        .sheet(item: Binding(get: { confirm.map { InviteItem(invite: $0) } }, set: { confirm = $0?.invite })) { item in
+            NavigationView {
+                JoinConfirmView(invite: item.invite)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { confirm = nil } }
+                    }
+            }
+            .environmentObject(model)
+        }
         .onAppear { takePending() }
         .onReceive(model.$pendingInvite) { _ in takePending() }
-    }
-
-    @ViewBuilder private var confirmView: some View {
-        if let confirm { JoinConfirmView(invite: confirm) }
     }
 
     private func takePending() {
         if let s = model.pendingInvite {
             model.pendingInvite = nil
-            open(s)
+            // この画面へ移る途中に次の画面へ移ろうとすると無視されるので、移り終わってから開く
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { open(s) }
         }
     }
 
@@ -124,6 +125,11 @@ struct JoinView: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+private struct InviteItem: Identifiable {
+    let invite: String
+    var id: String { invite }
 }
 
 /// ⑤ 参加の確認。持ち主（管理者）の npub を見せて確かめてもらう。

@@ -70,6 +70,8 @@ final class AppModel: ObservableObject {
         tunnel.load()
         #if DEBUG
         debugRun.autoRunIfRequested()
+        // -nmeshOpenURL <nmesh://invite/…>：リンクで開いたのと同じ処理（simctl openurl の確認ダイアログを避ける）
+        if let s = UserDefaults.standard.string(forKey: "nmeshOpenURL"), let url = URL(string: s) { handleURL(url) }
         #endif
     }
 
