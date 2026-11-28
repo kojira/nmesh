@@ -86,9 +86,11 @@ func (n *Node) Done() <-chan struct{} { return n.done }
 // Ready は WireGuard が起動したら閉じる（名簿に自分が載るまでは閉じない）。
 func (n *Node) Ready() <-chan struct{} { return n.m.ready }
 
-// Status は status.json と同じ形の JSON。
+// Status は status.json と同じ形の JSON（mem 付き）。
 func (n *Node) Status() []byte {
-	b, _ := json.Marshal(n.m.snapshot())
+	s := n.m.snapshot()
+	s.Mem = readMemStats()
+	b, _ := json.Marshal(s)
 	return b
 }
 

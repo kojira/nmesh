@@ -12,7 +12,9 @@ import (
 	mrand "math/rand"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -933,10 +935,29 @@ type Status struct {
 	CIDR     string       `json:"cidr,omitempty"`   // 名簿のアドレス範囲（iOS の経路に使う）
 	Domain   string       `json:"domain,omitempty"` // 名前のドメイン（iOS の matchDomains に使う）
 	DNSIP    string       `json:"dns_ip,omitempty"` // packetflow: トンネル内で DNS に答えるアドレス
+	Mem      *MemStats    `json:"mem,omitempty"`    // Node.Status と、NMESH_DEBUG_MEM=1 のときの status.json
+}
+
+// MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
+type MemStats struct {
+	HeapAlloc  uint64 `json:"heap_alloc"`  // 使っているヒープ
+	HeapSys    uint64 `json:"heap_sys"`    // ヒープ用に OS から取った分
+	Sys        uint64 `json:"sys"`         // Go が OS から取った合計
+	Goroutines int    `json:"goroutines"`
+}
+
+func readMemStats() *MemStats {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return &MemStats{HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, Sys: ms.Sys, Goroutines: runtime.NumGoroutine()}
 }
 
 func (m *Mesh) writeStatus() {
-	saveJSON(filepath.Join(m.st.Dir, "status.json"), m.snapshot(), 0644)
+	s := m.snapshot()
+	if os.Getenv("NMESH_DEBUG_MEM") == "1" {
+		s.Mem = readMemStats()
+	}
+	saveJSON(filepath.Join(m.st.Dir, "status.json"), s, 0644)
 }
 
 // snapshot は今の状態（status.json と同じ形）。
