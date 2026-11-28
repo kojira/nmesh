@@ -10,5 +10,9 @@
 	<array>
 		<string>group.io.github.kojira.nmesh</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)io.github.kojira.nmesh.shared</string>
+	</array>
 </dict>
 </plist>

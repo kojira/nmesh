@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import NmeshCore
+import SwiftUI
 
 /// デバッグ用：Packet Tunnel を使わず、Go の core をアプリのプロセスの中で動かす（Debug ビルドだけ）。
 /// 有料の開発者アカウントがなくても、シミュレータで名簿の受け取り・Nostr での発見・WireGuard の
@@ -14,8 +15,8 @@ import NmeshCore
 ///   -nmeshPingInterval <秒> ping の間隔（既定 1、0.01 まで）
 ///   -nmeshPingBurst <n>   1回に送る数（既定 1。メモリを測るときに流す量を増やす）
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
-/// 状態ディレクトリはアプリのコンテナの Library/Application Support/nmesh。
-/// そこへ npub.txt（init のとき）と debug-status.json（2秒ごと）を書く。
+/// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
+/// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
 @MainActor
 final class DebugRunner: ObservableObject {
     @Published var npub = ""
@@ -23,13 +24,10 @@ final class DebugRunner: ObservableObject {
     @Published var running = false
     @Published var message = ""
     @Published var summary = ""
+    /// 参加や起動で状態が変わったとき（AppModel が名簿を読み直す）。
+    var onChange: (() -> Void)?
 
-    let dir: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let d = base.appendingPathComponent("nmesh", isDirectory: true)
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }()
+    let dir = StateDirectory.url
 
     private var timer: Timer?
     private let pinger = DebugPinger()
@@ -40,7 +38,9 @@ final class DebugRunner: ObservableObject {
     private var listenPort = 41960
     private var pingTimer: Timer?
 
-    init() {
+    init() { loadID() }
+
+    private func loadID() {
         var err: NSError?
         let id = NmeshID(dir.path, &err)
         if err == nil { npub = id }
@@ -63,7 +63,9 @@ final class DebugRunner: ObservableObject {
         let port = d.integer(forKey: "nmeshPort")
         if port > 0 { listenPort = port }
         guard d.bool(forKey: "nmeshAuto") else { return }
+        loadID() // 初めての起動なら、AppModel が先に鍵を作っている
         if npub.isEmpty { initKeys() }
+        try? (npub + "\n").write(to: dir.appendingPathComponent("npub.txt"), atomically: true, encoding: .utf8)
         let inviteFile = dir.appendingPathComponent("invite.txt")
         if let s = try? String(contentsOf: inviteFile, encoding: .utf8) {
             invite = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,6 +91,7 @@ final class DebugRunner: ObservableObject {
         NmeshJoin(dir.path, invite.trimmingCharacters(in: .whitespacesAndNewlines), &err)
         if let err { message = "join: \(err.localizedDescription)"; return false }
         message = "参加の設定をしました"
+        onChange?()
         return true
     }
 
@@ -106,6 +109,7 @@ final class DebugRunner: ObservableObject {
         running = true
         startedAt = Date()
         message = "起動しました"
+        onChange?()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -133,6 +137,15 @@ final class DebugRunner: ObservableObject {
         running = false
         message = "停止しました"
         writeStatus(core: "{}")
+    }
+
+    /// 画面と見回りだけ止めた状態にする（core は呼んだ側が止める。抜けるとき）。
+    func markStopped() {
+        timer?.invalidate()
+        timer = nil
+        pingTimer?.invalidate()
+        pingTimer = nil
+        running = false
     }
 
     private var ticks = 0
@@ -281,6 +294,39 @@ final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendabl
         let hc = checksum(ip)
         ip[10] = UInt8(hc >> 8); ip[11] = UInt8(hc & 0xff)
         return Data(ip + icmp)
+    }
+}
+
+/// Debug ビルドだけ：core をアプリの中で動かす画面（Debug タブ）。開発用なので日本語だけ。
+struct DebugRunView: View {
+    @ObservedObject var run: DebugRunner
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: "アプリ内で実行（デバッグ）").font(.headline)
+            if run.npub.isEmpty {
+                Button { run.initKeys() } label: { Text(verbatim: "init（鍵を作る）") }
+            } else {
+                Text(verbatim: run.npub).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            TextField(text: $run.invite) { Text(verbatim: "招待文字列") }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(.caption, design: .monospaced))
+            HStack(spacing: 16) {
+                Button { run.join() } label: { Text(verbatim: "Join") }.disabled(run.invite.isEmpty || run.running)
+                Button { run.start() } label: { Text(verbatim: "Start") }.disabled(run.running || run.npub.isEmpty)
+                Button { run.stop() } label: { Text(verbatim: "Stop") }.disabled(!run.running)
+            }
+            .buttonStyle(.bordered)
+            Text(verbatim: run.message).font(.footnote)
+            ScrollView {
+                Text(verbatim: run.summary)
+                    .font(.system(.footnote, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding()
     }
 }
 

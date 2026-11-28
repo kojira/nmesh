@@ -1,0 +1,125 @@
+#if DEBUG
+import SwiftUI
+
+/// Debug ビルドだけ：見本のデータで画面を開く（スクリーンショット用）。
+///
+///   xcrun simctl launch booted io.github.kojira.nmesh -nmeshDemo home -AppleLanguages "(ja)"
+///
+/// 画面：welcome join confirm create home detail admin add keys settings logs
+/// 見本の状態は別のディレクトリ（Application Support/nmesh-demo、StateDirectory）に、毎回作り直す。
+/// 名簿・招待・鍵は Go の API で本当に作る（鍵はその場で作る使い捨て）。接続の状態と ping だけ見本の値。
+/// 本人の鍵は Keychain に入れない。
+@MainActor
+enum Demo {
+    enum Screen: String {
+        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs
+
+        var tab: AppModel.Tab? {
+            switch self {
+            case .home, .detail: return .devices
+            case .admin, .add: return .admin
+            case .keys: return .keys
+            case .settings, .logs: return .settings
+            case .welcome, .join, .confirm, .create: return nil
+            }
+        }
+    }
+
+    /// 見本の端末（名前と状態）。自分（iphone）のほかに。
+    private static let peers: [(String, String, Int?)] = [
+        ("mac-a", "direct", 12), ("linux-box", "direct", 38), ("ipad", "no_direct", nil), ("old-mac", "waiting", nil),
+    ]
+
+    static func prepare(_ name: String, model: AppModel) {
+        let screen = Screen(rawValue: name) ?? .home
+        let fm = FileManager.default
+        for f in (try? fm.contentsOfDirectory(at: StateDirectory.url, includingPropertiesForKeys: nil)) ?? [] {
+            try? fm.removeItem(at: f)
+        }
+        do {
+            let device = try Core.ensureDeviceKey()
+            let owner = try Core.ownerNpub(nsec: Core.generateOwnerKey())
+            let domain = try Core.defaultDomain(network: "home", ownerNpub: owner)
+            var status: CoreStatus?
+            var ping: [String: Double] = [:]
+            var ownerShown: String? = owner
+            switch screen {
+            case .welcome, .join:
+                ownerShown = nil
+            case .create:
+                break
+            case .confirm:
+                // 別の「管理者の端末」を作り、この端末向けの招待を出してもらう
+                let admin = StateDirectory.url.appendingPathComponent("demo-admin").path
+                try fm.createDirectory(atPath: admin, withIntermediateDirectories: true)
+                inviteForConfirm = try makeInvite(adminDir: admin, device: device, domain: domain)
+                ownerShown = nil
+            default:
+                _ = try Core.adminCreate(deviceName: "iphone", networkName: "home", domain: domain)
+                var peerStatus: [CoreStatus.Peer] = []
+                let now = ISO8601DateFormatter().string(from: Date())
+                let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 86400))
+                for (name, code, ms) in peers {
+                    let r = try Core.adminAdd(pubkey: Core.ownerNpub(nsec: Core.generateOwnerKey()), name: name)
+                    guard let m = r.roster.memberList.last else { continue }
+                    peerStatus.append(CoreStatus.Peer(name: m.name, ip: m.ip, pubkey: m.pubkey, state: code, state_code: code,
+                                                      endpoint: nil, last_handshake: code == "direct" ? now : (name == "old-mac" ? old : nil),
+                                                      rx_bytes: code == "direct" ? 12_900_000 : 0, tx_bytes: code == "direct" ? 1_150_000 : 0))
+                    if let ms { ping[m.pubkey] = Double(ms) }
+                }
+                let info = try Core.info()
+                status = CoreStatus(network: info.network, roster_version: info.roster?.version, me: info.me, external: ["192.0.2.10:41820"],
+                                    peers: peerStatus, cidr: info.roster?.cidr, domain: info.roster?.domain, dns_ip: "10.77.255.254")
+                model.tunnel.setDemoOn()
+                if screen == .add { addDeviceID = try Core.ownerNpub(nsec: Core.generateOwnerKey()) }
+                if screen == .logs {
+                    let log = LogFile(StateDirectory.logFile("tunnel.log"))
+                    for l in ["起動: packetflow", "名簿 v12 を適用（メンバー 5）", "mac-a: ハンドシェイク", "linux-box: ハンドシェイク"] { log.append(l) }
+                }
+            }
+            model.setDemo(device: device, status: status, owner: ownerShown, ping: ping)
+            if let t = screen.tab { model.tab = t }
+            model.demoScreen = screen
+        } catch {
+            model.bootError = error.localizedDescription
+        }
+    }
+
+    private static var inviteForConfirm = ""
+    private static var addDeviceID = ""
+
+    private static func makeInvite(adminDir: String, device: String, domain: String) throws -> String {
+        // 管理者の側の状態は、別のディレクトリで同じ API を呼んで作る
+        let saved = Core.dirOverride
+        Core.dirOverride = adminDir
+        defer { Core.dirOverride = saved }
+        _ = try Core.ensureDeviceKey()
+        _ = try Core.adminCreate(deviceName: "mac-a", networkName: "home", domain: domain)
+        return try Core.adminAdd(pubkey: device, name: "iphone").invite ?? ""
+    }
+
+    /// その画面の中身。nil なら、ふつうの画面のまま（ホーム、管理、鍵、設定、ようこそ）。
+    static func view(for screen: Screen) -> AnyView? {
+        switch screen {
+        case .join: return AnyView(NavigationView { JoinView() }.navigationViewStyle(.stack))
+        case .confirm: return AnyView(NavigationView { JoinConfirmView(invite: inviteForConfirm) }.navigationViewStyle(.stack))
+        case .create: return AnyView(NavigationView { CreateNetworkView() }.navigationViewStyle(.stack))
+        case .detail: return AnyView(DemoDetail())
+        case .add:
+            return AnyView(NavigationView { AddDeviceView(deviceID: addDeviceID, name: "tablet", addOnAppear: true) }.navigationViewStyle(.stack))
+        case .logs: return AnyView(NavigationView { LogsView() }.navigationViewStyle(.stack))
+        default: return nil
+        }
+    }
+
+    private struct DemoDetail: View {
+        @EnvironmentObject var model: AppModel
+        var body: some View {
+            NavigationView {
+                if let row = model.deviceRows.first { DeviceDetailView(row: row) }
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+}
+#endif

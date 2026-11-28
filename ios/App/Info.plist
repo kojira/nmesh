@@ -27,6 +27,21 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.kojira.nmesh.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nmesh</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the QR code of an invite or of a device ID.</string>
+	<key>NMeshKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)io.github.kojira.nmesh.shared</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIApplicationSceneManifest</key>

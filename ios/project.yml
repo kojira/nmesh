@@ -3,6 +3,8 @@
 name: NMesh
 options:
   bundleIdPrefix: io.github.kojira.nmesh
+  developmentLanguage: en
+  knownRegions: [en, ja]
   deploymentTarget:
     iOS: "15.0"
 settings:
@@ -16,16 +18,19 @@ targets:
   NMesh:
     type: application
     platform: iOS
-    sources: [App]
+    # Localizable.xcstrings：画面の文字の日本語と英語（端末の言語に合わせる）
+    sources: [App, Shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
         GENERATE_INFOPLIST_FILE: NO
-        # Debug ビルドだけ、core をアプリの中で動かす画面がある（App/DebugRun.swift）。
-        # Release では core の記号を参照しないので、静的ライブラリからは何もリンクされない
+        # アプリも core を使う（鍵・招待・管理の操作は Go の API）。core を動かすのは拡張だけ。
+        # Debug ビルドだけ、core をアプリの中で動かす画面がある（App/DebugRun.swift）
         OTHER_LDFLAGS: ["-lresolv"]
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     dependencies:
       - target: PacketTunnel
         embed: true
@@ -35,7 +40,7 @@ targets:
   PacketTunnel:
     type: app-extension
     platform: iOS
-    sources: [PacketTunnel]
+    sources: [PacketTunnel, Shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh.tunnel
