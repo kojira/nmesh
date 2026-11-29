@@ -1,0 +1,5 @@
+// cp Local.xcconfig.example Local.xcconfig して、自分の値に書き換える（Local.xcconfig は git に入れない）。
+// Apple Developer で App Group「group.<NMESH_BUNDLE_ID>」を登録し、アプリ（<NMESH_BUNDLE_ID>）と
+// 拡張（<NMESH_BUNDLE_ID>.tunnel）の両方の ID に付ける。
+NMESH_BUNDLE_ID = com.yourname.nmesh
+DEVELOPMENT_TEAM = ABCDE12345

@@ -917,6 +917,7 @@ type PeerStatus struct {
 	IP        string `json:"ip"`
 	Pubkey    string `json:"pubkey"`
 	State     string `json:"state"`
+	StateCode string `json:"state_code"` // 画面向け：direct / no_direct / trying / waiting（State の訳語に左右されない）
 	Endpoint  string `json:"endpoint,omitempty"`
 	Handshake string `json:"last_handshake,omitempty"`
 	PunchRx   int    `json:"punch_rx"`
@@ -980,13 +981,13 @@ func (m *Mesh) snapshot() Status {
 		ps := PeerStatus{Name: p.name, IP: p.ip.String(), Pubkey: p.pub, Rx: p.rx, Tx: p.tx, PunchRx: p.punchRx, Cands: len(p.cands)}
 		switch {
 		case p.wgPub == "":
-			ps.State = "告知待ち"
+			ps.State, ps.StateCode = "告知待ち", "waiting"
 		case !p.handshake.IsZero() && time.Since(p.handshake) < 3*time.Minute:
-			ps.State = "接続中"
+			ps.State, ps.StateCode = "接続中", "direct"
 		case len(p.confirmed) == 0 && !p.lastAnn.IsZero() && time.Now().After(p.punchUntil):
-			ps.State = "直接接続できません"
+			ps.State, ps.StateCode = "直接接続できません", "no_direct"
 		default:
-			ps.State = "接続を試行中"
+			ps.State, ps.StateCode = "接続を試行中", "trying"
 		}
 		if p.endpoint.IsValid() {
 			ps.Endpoint = p.endpoint.String()

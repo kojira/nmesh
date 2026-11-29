@@ -3,3 +3,4 @@ dist/
 ios/build/
 ios/*.xcodeproj/
 ios/DerivedData/
+ios/Local.xcconfig

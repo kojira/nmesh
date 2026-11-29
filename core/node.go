@@ -105,7 +105,7 @@ func (n *Node) NetworkChanged() {
 // Reload は管理コマンドが書いた名簿と鍵を読み直し、メンバーへ合図を送る。
 func (n *Node) Reload(ctx context.Context) { n.m.reload(ctx) }
 
-// Ping はメッシュ内の端末へ ping する（userspace モードのとき）。
+// Ping はメッシュ内の端末へ ping する（userspace と packetflow のとき）。
 func (n *Node) Ping(ctx context.Context, to string) (netip.Addr, time.Duration, error) {
 	m := n.m
 	ip, ok := m.resolve(to)
@@ -171,7 +171,8 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 	m.mu.Lock()
 	m.dnsIP = dnsIP.String()
 	m.mu.Unlock()
-	m.pingFn = nil
+	src, _ := netip.ParseAddr(me.IP)
+	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, src, dst) }
 	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, dnsIP, domain)
 	return t, nil
 }

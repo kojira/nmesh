@@ -7,18 +7,18 @@ import os
 // nmesh の Go の core をこのプロセスの中で動かし、packetFlow とつなぐ。
 // 経路はメッシュの範囲だけ、DNS は名簿のドメインだけ（matchDomains）。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let log = os.Logger(subsystem: "io.github.kojira.nmesh", category: "tunnel")
+    private let log = os.Logger(subsystem: StateDirectory.bundleIdentifier, category: "tunnel")
     private var pathMonitor: NWPathMonitor?
     private var running = false
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        NmeshSetLogger(GoLogger(log: log))
+        NmeshSetLogger(GoLogger(log: log, file: LogFile(StateDirectory.logFile("tunnel.log"))))
         NmeshSetPacketWriter(FlowWriter(flow: packetFlow))
-        let dir = SharedState.directory()
-        // SOCKS と 127.0.0.1 の DNS は使わない。DNS はトンネルの中（dns_ip:53）で core が答える
-        let cfg = #"{"mode":"packetflow","socks":"","dns":"","dns_install":false,"mtu":1280}"#
+        // アプリが providerConfiguration で渡した設定（なければ同じ既定）
+        let proto = protocolConfiguration as? NETunnelProviderProtocol
+        let cfg = proto?.providerConfiguration?[TunnelConfig.providerConfigKey] as? String ?? TunnelConfig.packetflowJSON()
         var err: NSError?
-        guard NmeshStart(dir.path, cfg, &err) else {
+        guard NmeshStart(StateDirectory.path, cfg, &err) else {
             completionHandler(err ?? NSError(domain: "nmesh", code: 1))
             return
         }
@@ -51,8 +51,30 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         completionHandler()
     }
 
-    // アプリからの問い合わせ（ctl.sock の代わり）。今は "status" だけ。
+    // アプリからの問い合わせ（ctl.sock の代わり）。
+    //   "status"         → core の Status の JSON
+    //   "ping <名前|IP>" → {"ms":…} か {"error":"…"}
+    //   "reload"         → 管理の操作で変えた名簿と鍵を読み直し、メンバーへ合図（{"ok":true}）
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
+        let msg = String(data: messageData, encoding: .utf8) ?? ""
+        if msg.hasPrefix("ping ") {
+            let to = String(msg.dropFirst(5))
+            DispatchQueue.global().async {
+                var ms: Double = 0
+                var err: NSError?
+                NmeshPing(to, &ms, &err)
+                let out: [String: Any] = err.map { ["error": $0.localizedDescription] } ?? ["ms": ms]
+                completionHandler?(try? JSONSerialization.data(withJSONObject: out))
+            }
+            return
+        }
+        if msg == "reload" {
+            DispatchQueue.global().async {
+                NmeshReload()
+                completionHandler?(Data(#"{"ok":true}"#.utf8))
+            }
+            return
+        }
         completionHandler?(NmeshStatus().data(using: .utf8))
     }
 
@@ -140,8 +162,10 @@ final class FlowWriter: NSObject, NmeshPacketWriterProtocol {
 
 final class GoLogger: NSObject, NmeshLoggerProtocol {
     private let log: os.Logger
-    init(log: os.Logger) { self.log = log }
+    private let file: LogFile
+    init(log: os.Logger, file: LogFile) { self.log = log; self.file = file }
     func log(_ line: String?) {
         log.info("\(line ?? "", privacy: .public)")
+        file.append(line ?? "")
     }
 }

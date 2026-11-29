@@ -13,6 +13,7 @@
 #   最後に、アプリと Mac の nmesh を止め、シミュレータを終了し、一時ディレクトリを消す。
 #
 # 環境変数:
+#   NMESH_BUNDLE_ID=…    アプリの bundle ID（既定は Local.xcconfig か Config.xcconfig の値）
 #   NMESH_SKIP_BUILD=1   アプリを作り直さない     WAIT=秒  つながるまで待つ上限（既定 60）
 #   IDLE=秒              つながってから待つ時間（既定 30。メモリを測る）
 #   LOAD=1               最後に ping を多めに流してメモリを測る（1200 バイト × 64 個を 20ms ごと、20秒）
@@ -25,7 +26,8 @@ ROOT=$(cd .. && pwd)
 : "${DEVELOPER_DIR:=$(xcode-select -p)}"
 export DEVELOPER_DIR
 SIM=${1:-iPhone 17 Pro}
-BUNDLE=io.github.kojira.nmesh
+. ./xcconfig.sh
+BUNDLE=$(xcconfig_value NMESH_BUNDLE_ID) # Local.xcconfig、なければ Config.xcconfig（環境変数 NMESH_BUNDLE_ID で上書き）
 MAC_PORT=41950 # 既定（41820）と違うポート。シミュレータは Mac と同じポートの空間を使う
 APP_PORT=41960
 WAIT=${WAIT:-60}
