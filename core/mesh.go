@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +40,9 @@ type peer struct {
 	punchKeys  [][]byte // 直近のやりとりの会話鍵から作る（新しい順、最大4つ）
 	handshake  time.Time
 	rx, tx     int64
+	rxAt       time.Time // rx が最後に増えたのを見た時刻
 	punchRx    int
+	noRoute    map[netip.AddrPort]time.Time // 「経路なし」で送れなかった住所（しばらく使わない）
 }
 
 // 自分が出した問い合わせ（使い捨て鍵）と、答えたときの折り返し待ち
@@ -84,6 +87,11 @@ type Mesh struct {
 	closers   []func()       // Run の終わりに閉じるもの（待ち受けなど）
 	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
 	stats     struct{ outer, req, resp, fin, poke, sent int }
+
+	// ネットワークの変化（netchange.go）
+	noRouteCh    chan netip.AddrPort // WireGuard の送信が「経路なし」で失敗した宛先
+	netChangedAt time.Time           // 最後につなぎ直した時刻。これより前の受信では「接続中」にしない
+	routes       localRoutes
 }
 
 const punchMagic = "NMSHPNCH"
@@ -114,16 +122,43 @@ func (m *Mesh) runClosers() {
 }
 
 // wgLogger は WireGuard のログ。logFn があればそこへ、なければ従来どおり標準出力へ。
+// 送れないときのエラーは送るたびに出るので、同じ種類は10秒に1回にまとめる。
 func (m *Mesh) wgLogger() *device.Logger {
-	if m.logFn == nil {
-		return device.NewLogger(device.LogLevelError, "wg: ")
+	var mu sync.Mutex
+	last := map[string]time.Time{}
+	skipped := map[string]int{}
+	base := device.NewLogger(device.LogLevelError, "wg: ") // logFn がないとき（CLI）は従来どおり
+	out := func(s string) {
+		if m.logFn == nil {
+			base.Errorf("%s", s)
+			return
+		}
+		m.logf("wg: %s", s)
 	}
-	return &device.Logger{Verbosef: device.DiscardLogf, Errorf: func(format string, a ...any) { m.logf("wg: "+format, a...) }}
+	errorf := func(format string, a ...any) {
+		if strings.Contains(format, "Failed to send") {
+			mu.Lock()
+			if time.Since(last[format]) < 10*time.Second {
+				skipped[format]++
+				mu.Unlock()
+				return
+			}
+			n := skipped[format]
+			last[format], skipped[format] = time.Now(), 0
+			mu.Unlock()
+			if n > 0 {
+				out(fmt.Sprintf(format, a...) + fmt.Sprintf("（ほか %d 回）", n))
+				return
+			}
+		}
+		out(fmt.Sprintf(format, a...))
+	}
+	return &device.Logger{Verbosef: device.DiscardLogf, Errorf: errorf}
 }
 
 func newMesh(st *State) *Mesh {
 	m := &Mesh{st: st, peers: map[string]*peer{}, rosterCh: make(chan struct{}, 1), reqCh: make(chan string, 4), resub: make(chan struct{}, 1),
-		netCh: make(chan struct{}, 1), ready: make(chan struct{}),
+		netCh: make(chan struct{}, 1), ready: make(chan struct{}), noRouteCh: make(chan netip.AddrPort, 8),
 		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir}}
 	m.bind = &udpBind{}
 	m.stun = newStunClient(m.bind)
@@ -136,6 +171,12 @@ func newMesh(st *State) *Mesh {
 			return true
 		}
 		return false
+	}
+	m.bind.onNoRoute = func(to netip.AddrPort) {
+		select {
+		case m.noRouteCh <- to:
+		default:
+		}
 	}
 	// AUTH には使い捨ての鍵を使う（端末の npub をリレーに知らせない）
 	authSK := nostr.GeneratePrivateKey()
@@ -197,7 +238,7 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 		if p.ip != newIP {
 			p.ip = newIP
 			if p.wgPub != "" {
-				m.ipcPeerLocked(p)
+				m.ipcPeerLocked(p, false)
 			}
 		}
 	}
@@ -254,15 +295,40 @@ func (m *Mesh) publish(ctx context.Context, env envelope, gen int) {
 	m.seen[ev.ID] = time.Now()
 	m.stats.sent++
 	m.mu.Unlock()
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// リレーごとに、つなぐところも含めて relayPublishTimeout で打ち切る
+	// （PublishMany の中の接続は、こちらの ctx を見ないため）
+	cctx, cancel := context.WithTimeout(ctx, relayPublishTimeout)
 	defer cancel()
 	ok2 := 0
 	var errs []string
-	for r := range m.pool.PublishMany(cctx, m.st.Cfg.Relays, ev) {
-		if r.Error == nil {
-			ok2++
-		} else {
-			errs = append(errs, r.RelayURL+": "+r.Error.Error())
+	waiting := map[string]bool{}
+	for _, u := range m.st.Cfg.Relays {
+		waiting[u] = true
+	}
+	results := m.pool.PublishMany(cctx, m.st.Cfg.Relays, ev)
+collect:
+	for len(waiting) > 0 {
+		select {
+		case r, more := <-results:
+			if !more {
+				break collect
+			}
+			delete(waiting, r.RelayURL)
+			if r.Error == nil {
+				ok2++
+			} else {
+				errs = append(errs, r.RelayURL+": "+r.Error.Error())
+				if relayConnBroken(r.Error) {
+					// 応答のない接続は捨てる。次の送信と購読でつなぎ直す
+					m.dropRelay(r.RelayURL)
+				}
+			}
+		case <-cctx.Done():
+			for u := range waiting {
+				errs = append(errs, u+": "+cctx.Err().Error())
+				m.dropRelay(u)
+			}
+			break collect
 		}
 	}
 	if ok2 == 0 {
@@ -558,22 +624,57 @@ func (m *Mesh) learnPeer(pub, wg string, cs []string, punchKey []byte) {
 	}
 	if p.wgPub != wg && p.wgPub != "" && m.dev != nil {
 		m.dev.IpcSet("public_key=" + p.wgPub + "\nremove=true\n")
+		p.rx, p.tx = 0, 0
 	}
 	first := p.wgPub != wg
 	p.wgPub = wg
 	if punchKey != nil {
 		p.addPunchKey(punchKey)
 	}
-	p.cands = rankCands(cands, m.localPrefixes())
+	ranked := rankCands(cands, m.localPrefixes())
+	changed := !first && len(p.cands) > 0 && !sameCands(p.cands, ranked)
+	p.cands = ranked
 	p.lastAnn = time.Now()
 	p.punchUntil = time.Now().Add(20 * time.Second)
-	if !p.endpoint.IsValid() && len(p.cands) > 0 {
-		p.endpoint = p.cands[0]
+	setEP := false
+	if changed {
+		// 相手の住所が変わった（相手のネットワークが変わった）。前に確かめた住所は当てにならないので忘れ、
+		// パンチで確かめ直す。今の送り先が新しい候補にないなら、「接続中」でも新しい候補へすぐ切り替える
+		// （古い住所が実は生きていても、WireGuard は次に届いたパケットの送り元へ移るので戻れる）
+		recent := time.Since(p.confirmed[p.endpoint]) < 10*time.Second
+		p.confirmed = map[netip.AddrPort]time.Time{}
+		p.noRoute = nil
+		if slices.Contains(ranked, p.endpoint) || recent {
+			// 今の送り先はまだ候補にある、またはついさっきパンチの返事が来た（NAT の対応が候補と違う場合）：そのまま
+		} else if ep := m.pickEndpointLocked(p); ep.IsValid() && ep != p.endpoint {
+			p.endpoint, setEP = ep, true
+			m.logf("相手の住所が変わりました: %s → %s を試します", p.name, ep)
+		}
+	} else if !p.endpoint.IsValid() {
+		if ep := m.pickEndpointLocked(p); ep.IsValid() {
+			p.endpoint, setEP = ep, true
+		}
 	}
-	m.ipcPeerLocked(p)
+	m.ipcPeerLocked(p, setEP || first)
 	if first {
 		m.logf("相手を登録: %s（候補 %d 件）", p.name, len(p.cands))
 	}
+}
+
+func sameCands(a, b []netip.AddrPort) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := map[netip.AddrPort]bool{}
+	for _, x := range a {
+		set[x] = true
+	}
+	for _, x := range b {
+		if !set[x] {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *peer) addPunchKey(k []byte) {
@@ -629,14 +730,17 @@ func (m *Mesh) handlePunch(b []byte, from netip.AddrPort) {
 	}
 	typ := b[8]
 	p.punchRx++
-	_, known := p.confirmed[from]
+	// 10秒以上返事のなかった住所から返事が来たら、新しい住所と同じに扱う（選び直す）
+	prev, known := p.confirmed[from]
+	known = known && time.Since(prev) < 10*time.Second
 	p.confirmed[from] = time.Now()
+	delete(p.noRoute, from)
 	nonce := append([]byte(nil), b[17:25]...)
 	if !known {
 		best := m.bestConfirmedLocked(p)
 		if best.IsValid() && best != p.endpoint {
 			p.endpoint = best
-			m.ipcPeerLocked(p)
+			m.ipcPeerLocked(p, true)
 			m.logf("直接つながる住所を確認: %s → %s", p.name, p.endpoint)
 		}
 	}
@@ -672,14 +776,23 @@ func (m *Mesh) punchLoop(ctx context.Context) {
 			if time.Now().After(p.punchUntil) || len(p.cands) == 0 || len(p.punchKeys) == 0 {
 				continue
 			}
+			// 送れない種類（モバイル回線で IPv6 がないなど）と、「経路なし」になった住所は飛ばす
+			var to []netip.AddrPort
+			for _, c := range p.cands {
+				if m.usableLocked(c) && !p.noRouteRecently(c) {
+					to = append(to, c)
+				}
+			}
 			nonce := make([]byte, 8)
 			rand.Read(nonce)
-			jobs = append(jobs, job{m.punchPacket(1, p.punchKeys[0], nonce), append([]netip.AddrPort(nil), p.cands...)})
+			jobs = append(jobs, job{m.punchPacket(1, p.punchKeys[0], nonce), to})
 		}
 		m.mu.Unlock()
 		for _, j := range jobs {
 			for _, to := range j.to {
-				m.bind.SendRaw(j.pkt, to)
+				if err := m.bind.SendRaw(j.pkt, to); err != nil && isNoRoute(err) {
+					m.markNoRoute(to)
+				}
 			}
 		}
 	}
@@ -709,28 +822,42 @@ func (m *Mesh) gc() {
 	}
 }
 
-// needReq は WireGuard の応答が途絶えた相手がいるか。
+// staleCount は WireGuard の応答が途絶えた相手の数。
 func (m *Mesh) staleCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
+	now := time.Now()
 	for _, p := range m.peers {
-		if p.handshake.IsZero() || time.Since(p.handshake) > 3*time.Minute {
+		if !m.liveLocked(p, now) {
 			n++
 		}
 	}
 	return n
 }
 
-func (m *Mesh) ipcPeerLocked(p *peer) {
+// liveLocked は、相手と今つながっているか。ハンドシェイクが3分以内で、しかも受信が続いていること
+// （persistent keepalive が25秒ごとなので、70秒届かなければ切れている）。
+// つなぎ直した（netChangedAt）あとは、そのあとの受信を見るまでつながっているとはしない。
+func (m *Mesh) liveLocked(p *peer, now time.Time) bool {
+	return !p.handshake.IsZero() && now.Sub(p.handshake) < 3*time.Minute &&
+		!p.rxAt.IsZero() && now.Sub(p.rxAt) < 70*time.Second && !p.rxAt.Before(m.netChangedAt)
+}
+
+// ipcPeerLocked は WireGuard に相手を設定する。withEndpoint のときだけ住所も設定する。
+// 住所を毎回入れ直すと、WireGuard が受信で移った新しい住所を、古い住所で上書きしてしまうため。
+func (m *Mesh) ipcPeerLocked(p *peer, withEndpoint bool) {
 	if m.dev == nil || p.wgPub == "" || !p.ip.IsValid() {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "public_key=%s\nreplace_allowed_ips=true\nallowed_ip=%s/32\npersistent_keepalive_interval=25\n", p.wgPub, p.ip)
-	if p.endpoint.IsValid() {
-		fmt.Fprintf(&b, "endpoint=%s\n", p.endpoint)
+	fmt.Fprintf(&b, "public_key=%s\nreplace_allowed_ips=true\nallowed_ip=%s/32\n", p.wgPub, p.ip)
+	if withEndpoint && p.endpoint.IsValid() {
+		// 住所を変えたら、keepalive を一度止めてまた入れる。WireGuard はそのときすぐ1つ送るので、
+		// 25秒待たずに新しい住所でハンドシェイクが始まる
+		fmt.Fprintf(&b, "endpoint=%s\npersistent_keepalive_interval=0\n", p.endpoint)
 	}
+	b.WriteString("persistent_keepalive_interval=25\n")
 	if err := m.dev.IpcSet(b.String()); err != nil {
 		m.logf("wg 設定失敗 %s: %v", p.name, err)
 	}
@@ -844,10 +971,19 @@ func rankCands(c []netip.AddrPort, local []netip.Prefix) []netip.AddrPort {
 	return out
 }
 
+// bestConfirmedLocked はパンチの返事が来た住所のうち、一番よいもの。
+// 一番新しい返事より10秒以上古い住所は、もう届かないとみなして選ばない
+// （パンチは0.7秒ごとなので、生きている住所は揃って新しくなる）。
 func (m *Mesh) bestConfirmedLocked(p *peer) netip.AddrPort {
+	var newest time.Time
+	for _, t := range p.confirmed {
+		if t.After(newest) {
+			newest = t
+		}
+	}
 	var list []netip.AddrPort
 	for ap, t := range p.confirmed {
-		if time.Since(t) < 2*time.Minute {
+		if time.Since(t) < 2*time.Minute && newest.Sub(t) < 10*time.Second {
 			list = append(list, ap)
 		}
 	}
@@ -896,7 +1032,11 @@ func (m *Mesh) refreshStats() {
 			}
 		case "rx_bytes":
 			if cur != nil {
-				cur.rx, _ = strconv.ParseInt(v, 10, 64)
+				n, _ := strconv.ParseInt(v, 10, 64)
+				if n > cur.rx {
+					cur.rxAt = time.Now()
+				}
+				cur.rx = n
 			}
 		case "tx_bytes":
 			if cur != nil {
@@ -979,11 +1119,15 @@ func (m *Mesh) snapshot() Status {
 	}
 	for _, p := range m.peers {
 		ps := PeerStatus{Name: p.name, IP: p.ip.String(), Pubkey: p.pub, Rx: p.rx, Tx: p.tx, PunchRx: p.punchRx, Cands: len(p.cands)}
+		now := time.Now()
 		switch {
 		case p.wgPub == "":
 			ps.State, ps.StateCode = "告知待ち", "waiting"
-		case !p.handshake.IsZero() && time.Since(p.handshake) < 3*time.Minute:
+		case m.liveLocked(p, now):
 			ps.State, ps.StateCode = "接続中", "direct"
+		case !p.handshake.IsZero() && now.After(p.punchUntil):
+			// 前はつながっていたが、今は届かない（ネットワークが変わったあとなど）
+			ps.State, ps.StateCode = "つながらない", "no_direct"
 		case len(p.confirmed) == 0 && !p.lastAnn.IsZero() && time.Now().After(p.punchUntil):
 			ps.State, ps.StateCode = "直接接続できません", "no_direct"
 		default:
@@ -1122,12 +1266,12 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 	defer m.dev.Close()
 	m.mu.Lock()
-	m.port = uint16(cfg.ListenPort)
+	m.port = m.bind.localPort()
 	for _, p := range m.peers {
-		m.ipcPeerLocked(p)
+		m.ipcPeerLocked(p, true)
 	}
 	m.mu.Unlock()
-	m.logf("WireGuard 起動: UDP %d、メッシュIP %s", cfg.ListenPort, me.IP)
+	m.logf("WireGuard 起動: UDP %d、メッシュIP %s", m.bind.localPort(), me.IP)
 	close(m.ready)
 	go m.punchLoop(ctx)
 
@@ -1142,6 +1286,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		}
 	}
 	refreshExternal()
+	m.mu.Lock()
+	m.routes = probeRoutes()
+	lastRoutes := m.routes
+	m.mu.Unlock()
 	lastCands := strings.Join(m.candidates(), ",")
 
 	// 問い合わせ：起動時・ネットワーク変化・途絶・合図・鍵更新のときだけ
@@ -1154,10 +1302,50 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 	trigger("起動")
 
+	// checkNet は手元の住所と経路を確かめ、変わっていればつなぎ直す（netchange.go）。
+	// hint（NetworkChanged の知らせ）のときは、手元が同じでも外から見えた住所を確かめる。
+	lastStun := time.Now()
+	checkNet := func(hint bool) {
+		r := probeRoutes()
+		why := ""
+		if c := strings.Join(m.candidates(), ","); c != lastCands {
+			why = "手元の住所の変化"
+		} else if r != lastRoutes {
+			why = "経路の変化"
+		} else if hint {
+			m.mu.Lock()
+			old := fmt.Sprint(m.external)
+			m.mu.Unlock()
+			refreshExternal()
+			lastStun = time.Now()
+			m.mu.Lock()
+			changed := fmt.Sprint(m.external) != old
+			m.mu.Unlock()
+			if !changed {
+				return
+			}
+			why = "外側の住所の変化"
+		} else {
+			return
+		}
+		m.reconnect(why)
+		refreshExternal() // 開き直したソケットで
+		lastStun = time.Now()
+		m.mu.Lock()
+		lastRoutes = m.routes
+		if len(m.external) == 0 && (m.routes.v4 || m.routes.v6) {
+			// 回線がまだ整っていないことがある：外側の住所は少し後でもう一度問い合わせる
+			lastStun = time.Now().Add(-5*time.Minute + 10*time.Second)
+		}
+		m.mu.Unlock()
+		lastCands = strings.Join(m.candidates(), ",")
+		trigger("ネットワークの変化")
+	}
+
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	lastNetCheck, lastStun, lastStatus := time.Now(), time.Now(), time.Time{}
-	netHint := false
+	lastNetCheck, lastStatus := time.Now(), time.Time{}
+	netDeb := debouncer{wait: netDebounce}
 	for {
 		select {
 		case <-ctx.Done():
@@ -1166,11 +1354,21 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		case why := <-m.reqCh:
 			trigger(why)
 		case <-m.netCh:
-			// 5秒ごとの見回りを待たずに、すぐ住所を確かめる。外側の住所も問い合わせ直す
-			lastNetCheck, netHint = time.Time{}, true
+			// 続けて来る知らせをまとめ、落ち着いてから1回だけ確かめる
+			netDeb.poke(time.Now())
+		case to := <-m.noRouteCh:
+			m.markNoRoute(to)
 		case <-tick.C:
 		}
 		now := time.Now()
+		if netDeb.due(now) {
+			lastNetCheck = now
+			checkNet(true)
+		} else if !netDeb.pending() && now.Sub(lastNetCheck) >= 5*time.Second {
+			lastNetCheck = now
+			checkNet(false)
+		}
+		now = time.Now()
 		if !nextReq.IsZero() && now.After(nextReq) {
 			go m.sendReq(ctx, m.curGen())
 			switch {
@@ -1192,17 +1390,6 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 				// 途絶えた相手がいる：5分ごとに問い合わせる
 				nextReq = now.Add(5 * time.Minute)
 			}
-		}
-		if now.Sub(lastNetCheck) >= 5*time.Second {
-			lastNetCheck = now
-			if c := strings.Join(m.candidates(), ","); c != lastCands {
-				refreshExternal()
-				lastCands = strings.Join(m.candidates(), ",")
-				trigger("ネットワークの変化")
-			} else if netHint {
-				lastStun = time.Time{} // 手元の住所は同じでも、外側が変わったかもしれない
-			}
-			netHint = false
 		}
 		if now.Sub(lastStun) >= 5*time.Minute {
 			lastStun = now

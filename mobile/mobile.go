@@ -126,7 +126,8 @@ func ID(stateDir string) (string, error) { return core.ID(stateDir) }
 // Join は招待文字列（admin add が出したもの）で参加の設定をする（nmesh join）。起動の前に呼ぶ。
 func Join(stateDir, invite string) error { return core.Join(stateDir, invite) }
 
-// NetworkChanged は NWPathMonitor の変化を知らせる。5秒ごとの見回りを待たずに住所を確かめ直す。
+// NetworkChanged は NWPathMonitor の変化を知らせる。何度呼んでもよい（core が1.5秒待って1回にまとめ、
+// 変わっていればリレーと UDP ソケットをつなぎ直す）。
 func NetworkChanged() {
 	mu.Lock()
 	n := node

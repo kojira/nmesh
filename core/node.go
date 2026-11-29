@@ -94,7 +94,9 @@ func (n *Node) Status() []byte {
 	return b
 }
 
-// NetworkChanged は、ネットワークが変わったことを知らせる。5秒ごとの見回りを待たずに住所を確かめ直す。
+// NetworkChanged は、ネットワークが変わったことを知らせる。続けて来た知らせは1.5秒待って1回にまとめ、
+// 住所と外から見えた住所を確かめる。変わっていれば、リレーと UDP ソケットを開き直し、相手の住所を選び直して、
+// 問い合わせを送る（netchange.go）。
 func (n *Node) NetworkChanged() {
 	select {
 	case n.m.netCh <- struct{}{}:
