@@ -349,6 +349,13 @@ brew install xcodegen
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh          # シミュレータ用
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/build-app.sh device   # 実機用（署名なし）
 ```
+**自分の ID でビルドする**（fork した人も同じ）
+- ID とチームは、git に入れた `ios/Config.xcconfig`（既定 `NMESH_BUNDLE_ID = com.example.nmesh`、`DEVELOPMENT_TEAM` は空）と、git に入れない `ios/Local.xcconfig` から読む。
+- `cp ios/Local.xcconfig.example ios/Local.xcconfig` し、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM`（チーム ID）を書く。
+- ほかの ID はすべてここから作る：アプリ `<id>`、拡張 `<id>.tunnel`、App Group `group.<id>`、Keychain のグループ `$(AppIdentifierPrefix)<id>.shared`。Swift は Info.plist の `NMeshAppGroup`・`NMeshTunnelBundleID`・`NMeshKeychainGroup` を読む（`StateDirectory`）。
+- Apple Developer で App Group `group.<id>` を登録し、アプリと拡張の両方の ID に付ける。
+- `ios/build-app.sh device-signed` で署名してビルドする（`-allowProvisioningUpdates`。`DEVELOPMENT_TEAM` が空なら止まる）。スクリプトは環境変数 `NMESH_BUNDLE_ID` でも上書きできる。
+
 - `ios/build-core.sh` で `ios/build/NmeshCore.xcframework`（ios-arm64 と ios-arm64-simulator）を作る。
 - `ios/project.yml`（XcodeGen）から `NMesh.xcodeproj` を作り、`CODE_SIGNING_ALLOWED=NO` でビルドする。
 - 出力したもの（build/、DerivedData/、.xcodeproj）は git に入れない。
