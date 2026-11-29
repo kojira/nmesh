@@ -324,6 +324,9 @@ collect:
 				}
 			}
 		case <-cctx.Done():
+			if ctx.Err() != nil {
+				return // 止めるところ
+			}
 			for u := range waiting {
 				errs = append(errs, u+": "+cctx.Err().Error())
 				m.dropRelay(u)
@@ -331,7 +334,7 @@ collect:
 			break collect
 		}
 	}
-	if ok2 == 0 {
+	if ok2 == 0 && ctx.Err() == nil {
 		m.logf("送信に失敗（%s）: %s", env.Type, strings.Join(errs, "; "))
 	}
 }

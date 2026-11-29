@@ -219,6 +219,7 @@ func (m *Mesh) resetPeersLocked(now time.Time) {
 // 外から見えた住所の問い合わせは呼ぶ側（refreshExternal）が、ソケットを開き直したあとに行う。
 func (m *Mesh) reconnect(why string) {
 	m.logf("ネットワークが変わりました（%s）。つなぎ直します", why)
+	m.refreshStats() // 変わる前に届いていた分を、変わったあとの受信と数えないように
 	now := time.Now()
 	m.mu.Lock()
 	m.netChangedAt = now
