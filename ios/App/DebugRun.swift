@@ -8,7 +8,7 @@ import SwiftUI
 /// ハンドシェイクを確かめるためのもの。OS にはパケットを渡さない（packetflow の書き出しは
 /// ここで受けて、ping の応答だけ数え、ほかは捨てる）。
 ///
-/// 起動引数（`xcrun simctl launch <udid> io.kojira.nmesh -nmeshAuto 1 ...`）:
+/// 起動引数（`xcrun simctl launch <udid> <NMESH_BUNDLE_ID> -nmeshAuto 1 ...`）:
 ///   -nmeshAuto 1          起動したら init（鍵がなければ）→ invite.txt があれば join → Start
 ///   -nmeshPing <IPv4>     名簿を受け取ったら、この宛先へ ICMP エコーを送り続ける
 ///   -nmeshPingSize <n>    ICMP のデータの大きさ（既定 56、最大 1200）

@@ -20,6 +20,12 @@
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NMeshTunnelBundleID</key>
+	<string>$(NMESH_BUNDLE_ID).tunnel</string>
+	<key>NMeshAppGroup</key>
+	<string>group.$(NMESH_BUNDLE_ID)</string>
+	<key>NMeshKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

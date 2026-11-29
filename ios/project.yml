@@ -1,8 +1,11 @@
 # XcodeGen の設定。ios/ で `xcodegen generate` すると NMesh.xcodeproj ができる（git には入れない）。
 # 先に ./build-core.sh で build/NmeshCore.xcframework を作っておく。
 name: NMesh
+# ID とチームは Config.xcconfig（既定）と Local.xcconfig（自分の値、git に入れない）から。
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
 options:
-  bundleIdPrefix: io.kojira.nmesh
   developmentLanguage: en
   knownRegions: [en, ja]
   deploymentTarget:
@@ -10,19 +13,21 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     # core はシミュレータ用も arm64 だけ（Apple Silicon の Mac のシミュレータ）
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
 targets:
   NMesh:
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
     type: application
     platform: iOS
     # Localizable.xcstrings：画面の文字の日本語と英語（端末の言語に合わせる）
     sources: [App, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.kojira.nmesh
+        PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID)
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
         GENERATE_INFOPLIST_FILE: NO
@@ -38,12 +43,15 @@ targets:
         embed: false
       - sdk: NetworkExtension.framework
   PacketTunnel:
+    configFiles:
+      Debug: Config.xcconfig
+      Release: Config.xcconfig
     type: app-extension
     platform: iOS
     sources: [PacketTunnel, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.kojira.nmesh.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID).tunnel
         INFOPLIST_FILE: PacketTunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnel.entitlements
         GENERATE_INFOPLIST_FILE: NO

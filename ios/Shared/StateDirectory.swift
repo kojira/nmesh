@@ -7,7 +7,22 @@ import Foundation
 /// 実機で拡張とアプリが同じ状態を読むには、ここを App Group のコンテナ
 /// （FileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroup)）に変える。変えるのはここだけ。
 enum StateDirectory {
-    static let appGroup = "group.io.kojira.nmesh"
+    /// ID は Info.plist から読む（ビルド設定 NMESH_BUNDLE_ID から作られる。ios/Config.xcconfig）。ここ以外で ID を書かない。
+    private static func infoString(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
+    }
+
+    /// App Group（group.$(NMESH_BUNDLE_ID)）。
+    static let appGroup = infoString("NMeshAppGroup")
+    /// 拡張の bundle ID（$(NMESH_BUNDLE_ID).tunnel）。
+    static let tunnelBundleIdentifier = infoString("NMeshTunnelBundleID")
+    /// Keychain の共有のアクセスグループ（$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared）。なければ nil。
+    static var keychainGroup: String? {
+        let g = infoString("NMeshKeychainGroup")
+        return g.isEmpty ? nil : g
+    }
+    /// このプロセスの bundle ID（os.Logger の subsystem、Keychain の service に使う）。
+    static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "nmesh"
 
     static let url: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -30,7 +45,7 @@ enum StateDirectory {
 /// core の設定（config.json を上書きする JSON）。拡張にも、Debug のアプリ内の実行にも使う。
 /// SOCKS と 127.0.0.1 の DNS は使わない。DNS はトンネルの中（dns_ip:53）で core が答える。
 enum TunnelConfig {
-    static let providerBundleIdentifier = "io.kojira.nmesh.tunnel"
+    static var providerBundleIdentifier: String { StateDirectory.tunnelBundleIdentifier }
     /// NETunnelProviderProtocol.providerConfiguration で拡張へ渡すときのキー。
     static let providerConfigKey = "config"
 

@@ -1,0 +1,7 @@
+// アプリと拡張の ID（git に入れる既定）。自分の ID は Local.xcconfig に書く（git には入れない。Local.xcconfig.example を見本に）。
+// ここから次を作る（project.yml、entitlements、Info.plist）:
+//   アプリ $(NMESH_BUNDLE_ID)、拡張 $(NMESH_BUNDLE_ID).tunnel、
+//   App Group group.$(NMESH_BUNDLE_ID)、Keychain のグループ $(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared
+NMESH_BUNDLE_ID = com.example.nmesh
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

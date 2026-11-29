@@ -8,11 +8,11 @@
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.io.kojira.nmesh</string>
+		<string>group.$(NMESH_BUNDLE_ID)</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)io.kojira.nmesh.shared</string>
+		<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared</string>
 	</array>
 </dict>
 </plist>
