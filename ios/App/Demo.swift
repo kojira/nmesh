@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Debug ビルドだけ：見本のデータで画面を開く（スクリーンショット用）。
 ///
-///   xcrun simctl launch booted io.github.kojira.nmesh -nmeshDemo home -AppleLanguages "(ja)"
+///   xcrun simctl launch booted io.kojira.nmesh -nmeshDemo home -AppleLanguages "(ja)"
 ///
 /// 画面：welcome join confirm create home detail admin add keys settings logs
 /// 見本の状態は別のディレクトリ（Application Support/nmesh-demo、StateDirectory）に、毎回作り直す。

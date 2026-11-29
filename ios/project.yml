@@ -2,7 +2,7 @@
 # 先に ./build-core.sh で build/NmeshCore.xcframework を作っておく。
 name: NMesh
 options:
-  bundleIdPrefix: io.github.kojira.nmesh
+  bundleIdPrefix: io.kojira.nmesh
   developmentLanguage: en
   knownRegions: [en, ja]
   deploymentTarget:
@@ -22,7 +22,7 @@ targets:
     sources: [App, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh
+        PRODUCT_BUNDLE_IDENTIFIER: io.kojira.nmesh
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
         GENERATE_INFOPLIST_FILE: NO
@@ -43,7 +43,7 @@ targets:
     sources: [PacketTunnel, Shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.kojira.nmesh.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: io.kojira.nmesh.tunnel
         INFOPLIST_FILE: PacketTunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnel.entitlements
         GENERATE_INFOPLIST_FILE: NO

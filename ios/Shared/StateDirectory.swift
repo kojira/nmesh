@@ -7,7 +7,7 @@ import Foundation
 /// 実機で拡張とアプリが同じ状態を読むには、ここを App Group のコンテナ
 /// （FileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroup)）に変える。変えるのはここだけ。
 enum StateDirectory {
-    static let appGroup = "group.io.github.kojira.nmesh"
+    static let appGroup = "group.io.kojira.nmesh"
 
     static let url: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -30,7 +30,7 @@ enum StateDirectory {
 /// core の設定（config.json を上書きする JSON）。拡張にも、Debug のアプリ内の実行にも使う。
 /// SOCKS と 127.0.0.1 の DNS は使わない。DNS はトンネルの中（dns_ip:53）で core が答える。
 enum TunnelConfig {
-    static let providerBundleIdentifier = "io.github.kojira.nmesh.tunnel"
+    static let providerBundleIdentifier = "io.kojira.nmesh.tunnel"
     /// NETunnelProviderProtocol.providerConfiguration で拡張へ渡すときのキー。
     static let providerConfigKey = "config"
 

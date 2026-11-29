@@ -25,7 +25,7 @@ ROOT=$(cd .. && pwd)
 : "${DEVELOPER_DIR:=$(xcode-select -p)}"
 export DEVELOPER_DIR
 SIM=${1:-iPhone 17 Pro}
-BUNDLE=io.github.kojira.nmesh
+BUNDLE=io.kojira.nmesh
 MAC_PORT=41950 # 既定（41820）と違うポート。シミュレータは Mac と同じポートの空間を使う
 APP_PORT=41960
 WAIT=${WAIT:-60}

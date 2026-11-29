@@ -7,7 +7,7 @@ import os
 // nmesh の Go の core をこのプロセスの中で動かし、packetFlow とつなぐ。
 // 経路はメッシュの範囲だけ、DNS は名簿のドメインだけ（matchDomains）。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let log = os.Logger(subsystem: "io.github.kojira.nmesh", category: "tunnel")
+    private let log = os.Logger(subsystem: "io.kojira.nmesh", category: "tunnel")
     private var pathMonitor: NWPathMonitor?
     private var running = false
 

@@ -3,12 +3,12 @@ import Security
 
 /// 本人の鍵（§17、ネットワークの持ち主の nsec）を Keychain に置く。
 /// - この端末だけ（kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly。バックアップや別の端末へは移らない）。
-/// - 共有のアクセスグループ（Info.plist の NMeshKeychainGroup = $(AppIdentifierPrefix)io.github.kojira.nmesh.shared）に入れ、
+/// - 共有のアクセスグループ（Info.plist の NMeshKeychainGroup = $(AppIdentifierPrefix)io.kojira.nmesh.shared）に入れ、
 ///   あとで拡張（NIP-46 の署名役など）からも読めるようにする。
 ///   署名していないビルド（シミュレータでの確認）では、そのグループの権限がないので、アプリだけのグループに置く。
 /// nsec はログにもエラーにも出さない。
 enum OwnerKeyStore {
-    private static let service = "io.github.kojira.nmesh.owner-key"
+    private static let service = "io.kojira.nmesh.owner-key"
     private static let account = "owner"
 
     static var accessGroup: String? {
