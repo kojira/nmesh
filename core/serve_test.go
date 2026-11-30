@@ -69,6 +69,7 @@ func TestServeHeaders(t *testing.T) {
 	req.Header.Set("Nmesh-Anything", "x")
 	req.Header.Set("X-Forwarded-For", "1.2.3.4")
 	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Forwarded", "for=1.2.3.4")
 	// hop-by-hop の指定で、付けたヘッダーを消させることもできない
 	req.Header.Set("Connection", "Nmesh-Peer-Pubkey, Nmesh-Peer-Name, Nmesh-Network, X-Forwarded-For")
 	resp, err := http.DefaultClient.Do(req)
@@ -101,6 +102,9 @@ func TestServeHeaders(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, vs, v)
 		}
 	}
+	if h.Get("Forwarded") != "" {
+		t.Error("Forwarded が残った")
+	}
 	if h.Get("Nmesh-Anything") != "" {
 		t.Error("知らない Nmesh-* が残った")
 	}
@@ -125,7 +129,7 @@ func TestServePeerNameEscaped(t *testing.T) {
 	defer up.Close()
 	target, _ := url.Parse(up.URL)
 	mem := testMember()
-	mem.Name = "かずの mac"
+	mem.Name = "かずの mac+1@x"
 	px := httptest.NewServer(newServeProxy("n", target, func(netip.Addr) (Member, bool) { return mem, true }, t.Logf))
 	defer px.Close()
 	resp, err := http.Get(px.URL)
@@ -136,7 +140,7 @@ func TestServePeerNameEscaped(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&got)
 	resp.Body.Close()
 	v := got.Header.Get(HeaderPeerName)
-	if d, _ := url.PathUnescape(v); d != mem.Name || strings.ContainsAny(v, " \u3042") {
+	if d, _ := url.PathUnescape(v); d != mem.Name || v != "%E3%81%8B%E3%81%9A%E3%81%AE%20mac%2B1%40x" {
 		t.Fatalf("%q", v)
 	}
 }

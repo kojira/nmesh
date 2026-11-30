@@ -32,7 +32,7 @@ type Serve struct {
 const (
 	HeaderPeerPubkey = "Nmesh-Peer-Pubkey" // 送り主の端末の Nostr 公開鍵（hex、小文字64文字）
 	HeaderPeerNpub   = "Nmesh-Peer-Npub"   // 同じ鍵の npub（NIP-19）
-	HeaderPeerName   = "Nmesh-Peer-Name"   // 名簿の端末名（RFC 3986 のパーセントエンコード。ASCII の英数字と - はそのまま）
+	HeaderPeerName   = "Nmesh-Peer-Name"   // 名簿の端末名（UTF-8 を、RFC 3986 の unreserved 以外すべてパーセントエンコード）
 	HeaderPeerIP     = "Nmesh-Peer-Ip"     // 送り主のメッシュ IP
 	HeaderNetwork    = "Nmesh-Network"     // ネットワーク ID（hex）
 	headerPrefix     = "Nmesh-"
@@ -59,6 +59,23 @@ func servePort(listen string, meIP string) (int, error) {
 		return 0, fmt.Errorf("listen のポートが不正: %q", listen)
 	}
 	return p, nil
+}
+
+// escapeUnreserved は UTF-8 のバイト列を、RFC 3986 の unreserved（A-Z a-z 0-9 - . _ ~）以外すべて %XX（大文字）にする。
+func escapeUnreserved(s string) string {
+	const hexd = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hexd[c>>4])
+			b.WriteByte(hexd[c&15])
+		}
+	}
+	return b.String()
 }
 
 func serveTarget(to string) (*url.URL, error) {
@@ -99,7 +116,7 @@ func newServeProxy(network string, target *url.URL, lookup func(netip.Addr) (Mem
 			h := pr.Out.Header
 			h.Set(HeaderPeerPubkey, mem.Pubkey)
 			h.Set(HeaderPeerNpub, Npub(mem.Pubkey))
-			h.Set(HeaderPeerName, url.PathEscape(mem.Name))
+			h.Set(HeaderPeerName, escapeUnreserved(mem.Name))
 			h.Set(HeaderPeerIP, mem.IP)
 			h.Set(HeaderNetwork, network)
 		},

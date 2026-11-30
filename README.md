@@ -26,6 +26,27 @@ nmesh ping linux1
 curl --socks5-hostname 127.0.0.1:1080 http://linux1.mesh/
 ```
 
+### Mac で常駐させ、メッシュの中で HTTPS を出す（DESIGN §18）
+
+```sh
+# 常駐（root の LaunchDaemon、tun モード、/etc/resolver に DNS を登録）。今の状態ディレクトリを取り込む場合:
+sudo nmesh service install --import ~/.nmesh      # 取り込み元の nmesh は先に止める
+nmesh status                                      # admin グループのユーザーは sudo なしで見られる
+# 管理者の端末で、メッシュの認証局を作る（名簿に CA の証明書が載る。自分のサーバー証明書は自動で出る）
+sudo nmesh ca init
+# メッシュ IP の :443 で HTTPS を受け、手元のアプリへ転送する（送り主を Nmesh-* ヘッダーで渡す）
+sudo nmesh serve add :443 http://127.0.0.1:8780
+sudo nmesh service restart
+# iPhone に入れる CA の構成プロファイル（入れたあと「証明書信頼設定」でオンにする）
+sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
+# ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
+sudo nmesh admin cert linux1
+# やめる（状態は残す。--purge で鍵も消す）
+sudo nmesh service uninstall
+```
+
+後ろのアプリへ渡すヘッダー（`Nmesh-Peer-Pubkey` など）の約束は DESIGN.md §18.3。
+
 iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署名なしでビルドできるところまで）は `ios/` にある。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16 を参照。
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
