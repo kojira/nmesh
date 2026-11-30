@@ -154,6 +154,29 @@ func AdminRoster(dir string) (*AdminResult, error) {
 	return &AdminResult{Roster: *r, Gen: gen}, nil
 }
 
+// adminPublish は名簿の版を上げて署名し、保存する。ネットワーク鍵の世代は変えない（メンバーが変わらないとき。CA を載せるなど）。
+func adminPublish(st *State, r *Roster) (*AdminResult, error) {
+	r.Version = time.Now().UnixMilli()
+	ev, err := r.sign(st.Keys.NostrSK)
+	if err != nil {
+		return nil, err
+	}
+	if err := saveJSON(adminRosterPath(st.Dir), r, 0600); err != nil {
+		return nil, err
+	}
+	if err := saveJSON(filepath.Join(st.Dir, "roster-event.json"), ev, 0600); err != nil {
+		return nil, err
+	}
+	gen := -1
+	kr := &keyring{dir: st.Dir}
+	if kr.update(time.Now(), nil) == nil {
+		if c, ok := kr.current(); ok {
+			gen = c.Gen
+		}
+	}
+	return &AdminResult{Roster: *r, Gen: gen}, nil
+}
+
 // adminCommit は名簿の版を上げて署名し、ネットワーク鍵を新しい世代にして保存する
 // （外された端末は新しい鍵を受け取れない）。
 func adminCommit(st *State, r *Roster) (*AdminResult, error) {
@@ -190,7 +213,7 @@ func adminCommit(st *State, r *Roster) (*AdminResult, error) {
 // Admin は CLI の admin create|add|remove|show。show 以外が成功したら、使う側が起動中のデーモンへ知らせる。
 func Admin(dir string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("nmesh admin create|add|remove|show")
+		return errors.New("nmesh admin create|add|remove|show|cert")
 	}
 	if _, err := loadState(dir); err != nil {
 		return err
@@ -233,6 +256,31 @@ func Admin(dir string, args []string) error {
 			return errors.New("nmesh admin remove <端末名>")
 		}
 		res, err = AdminRemove(dir, args[1])
+	case "cert":
+		fs := flag.NewFlagSet("cert", flag.ExitOnError)
+		out := fs.String("out", "", "書き出すディレクトリ（既定 ./<端末名>-cert）")
+		var pos []string
+		rest := args[1:]
+		for len(rest) > 0 {
+			fs.Parse(rest)
+			rest = fs.Args()
+			if len(rest) > 0 {
+				pos = append(pos, rest[0])
+				rest = rest[1:]
+			}
+		}
+		if len(pos) != 1 {
+			return errors.New("nmesh admin cert <端末名> [--out ディレクトリ]")
+		}
+		if *out == "" {
+			*out = pos[0] + "-cert"
+		}
+		fqdn, err := AdminCert(dir, pos[0], *out)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s のサーバー証明書（90日）を書きました: %s/%s, %s/%s\nその端末の状態ディレクトリへ、安全な方法で写してください（鍵は 0600 のまま）。\n", fqdn, *out, tlsCertFile, *out, tlsKeyFile)
+		return nil
 	case "show":
 		res, err = AdminRoster(dir)
 		if err != nil {
