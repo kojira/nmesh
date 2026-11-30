@@ -1,19 +1,23 @@
 package core
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
+	"syscall"
 
 	"golang.zx2c4.com/wireguard/conn"
 )
 
 // udpBind は WireGuard・STUN・ホールパンチで1つのUDPソケットを共有するための conn.Bind。
 // WireGuard 以外のパケット（STUN応答、パンチ）は onControl に渡し、WireGuard には渡さない。
+// ネットワークが変わったら device.BindUpdate で Close → Open し直す（同じポートで開き直す）。
 type udpBind struct {
 	mu        sync.Mutex
 	c         *net.UDPConn
 	onControl func(b []byte, from netip.AddrPort) bool // true なら消費済み
+	onNoRoute func(to netip.AddrPort)                  // WireGuard の送信が「経路なし」で失敗したとき
 }
 
 type endpoint struct{ ap netip.AddrPort }
@@ -83,10 +87,28 @@ func (b *udpBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 	}
 	for _, buf := range bufs {
 		if err := b.SendRaw(buf, e.ap); err != nil {
+			if b.onNoRoute != nil && isNoRoute(err) {
+				b.onNoRoute(e.ap)
+			}
 			return err
 		}
 	}
 	return nil
+}
+
+// isNoRoute は、その宛先へ今は送れない（経路がない・その種類のアドレスがない）という送信エラーか。
+func isNoRoute(err error) bool {
+	return errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL)
+}
+
+// localPort は開いているソケットのポート（閉じていれば 0）。
+func (b *udpBind) localPort() uint16 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.c == nil {
+		return 0
+	}
+	return uint16(b.c.LocalAddr().(*net.UDPAddr).Port)
 }
 
 // SendRaw は制御パケット（STUN・パンチ）用。
