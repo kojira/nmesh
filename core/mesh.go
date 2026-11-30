@@ -86,6 +86,8 @@ type Mesh struct {
 	logFn     func(string)   // nil なら log パッケージへ
 	closers   []func()       // Run の終わりに閉じるもの（待ち受けなど）
 	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
+	listenMesh func(port int) (net.Listener, error) // モードが用意する、メッシュ IP での TCP 待ち受け（serve が使う）
+	serve     *serveServer
 	stats     struct{ outer, req, resp, fin, poke, sent int }
 
 	// ネットワークの変化（netchange.go）
@@ -258,6 +260,7 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	} else {
 		m.logf("名簿 v%d を適用: 自分=%s %s、メンバー %d", r.Version, me.Name, me.IP, len(r.Members))
 	}
+	m.pruneServe()
 	select {
 	case m.rosterCh <- struct{}{}:
 	default:
@@ -1275,6 +1278,11 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 	m.mu.Unlock()
 	m.logf("WireGuard 起動: UDP %d、メッシュIP %s", m.bind.localPort(), me.IP)
+	m.maintainCert()
+	if err := m.startServe(&me); err != nil {
+		// メッシュは止めない（常駐のとき、設定の誤りで再起動を繰り返さないように）
+		m.logf("serve を起動できません: %v", err)
+	}
 	close(m.ready)
 	go m.punchLoop(ctx)
 
@@ -1347,13 +1355,14 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	lastNetCheck, lastStatus := time.Now(), time.Time{}
+	lastNetCheck, lastStatus, lastCert := time.Now(), time.Time{}, time.Now()
 	netDeb := debouncer{wait: netDebounce}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-m.rosterCh:
+			lastCert = time.Time{} // 名前や IP、CA が変わったかもしれない
 		case why := <-m.reqCh:
 			trigger(why)
 		case <-m.netCh:
@@ -1393,6 +1402,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 				// 途絶えた相手がいる：5分ごとに問い合わせる
 				nextReq = now.Add(5 * time.Minute)
 			}
+		}
+		if now.Sub(lastCert) >= time.Hour {
+			lastCert = now
+			m.maintainCert()
 		}
 		if now.Sub(lastStun) >= 5*time.Minute {
 			lastStun = now

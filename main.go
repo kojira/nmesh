@@ -30,6 +30,15 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   admin add <npub|hex> <端末名> 名簿に追加し、招待文字列を表示（鍵を新しい世代に）
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin show                   名簿を表示
+  admin cert <端末名> [--out ディレクトリ]
+                               その端末のサーバー証明書と鍵を書き出す（手で写す）
+  ca init                      メッシュの認証局を作り、名簿に載せる（管理者）
+  ca show                      名簿の CA を表示
+  ca export [--format pem|mobileconfig] [--out ファイル]
+                               CA の証明書、または iOS の構成プロファイルを書き出す
+  serve add <:443> <http://127.0.0.1:8780>
+                               メッシュ IP で HTTPS を受け、手元へ転送する（再起動で反映）
+  serve rm <:443> / serve list
   join <招待文字列>              admin add が出した招待で参加する
   up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
   status                       接続状態
@@ -75,10 +84,20 @@ func run(dir string, args []string) error {
 		if err := core.Admin(dir, args[1:]); err != nil {
 			return err
 		}
-		if len(args) > 1 && args[1] != "show" {
+		if len(args) > 1 && args[1] != "show" && args[1] != "cert" {
 			notifyDaemon(dir, args[1])
 		}
 		return nil
+	case "ca":
+		if err := core.CACommand(dir, args[1:]); err != nil {
+			return err
+		}
+		if len(args) > 1 && args[1] == "init" {
+			notifyDaemon(dir, "ca")
+		}
+		return nil
+	case "serve":
+		return core.ServeCommand(dir, args[1:])
 	case "up":
 		fs := flag.NewFlagSet("up", flag.ExitOnError)
 		mode := fs.String("mode", "", "userspace | tun")
