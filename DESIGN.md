@@ -624,3 +624,129 @@ docs/app-spec.html の「最初」の画面を SwiftUI で作った。日本語�
 - 証明書と取り消しの kind 番号、有効期限の長さ。
 - 盗まれた管理者の端末への対策の詳細（17.5）。
 - 本人の鍵を、iPhone アプリ（NIP-46 の署名役）以外のどこに置けるようにするか（Mac のコマンドで nsec を直接使う、ほかの NIP-46 署名役、など）。
+
+## 18. Mac の常駐、メッシュの認証局、`nmesh serve`（2026-12-01、Issue #11）
+
+iPhone から Mac のサービス（例：Mac Window Remote）へ、Tailscale ではなく nmesh で入るための最初の段階。kojira の了承：Mac は tun モードの root の LaunchDaemon、認証局は §9.1、`nmesh serve` は送り主の端末を後ろのアプリへ渡すだけにする（どの端末を通すかは、アプリが決める）。
+
+### 18.1 常駐（macOS の LaunchDaemon）
+
+```sh
+sudo nmesh service install [--import <状態ディレクトリ>] [--label nmesh] [--bin /usr/local/bin/nmesh]
+sudo nmesh service uninstall [--purge]
+nmesh service status
+sudo nmesh service restart
+nmesh service install --print      # plist を表示するだけ（何も変えない）
+```
+
+- **install**（root）：
+  1. 今の実行ファイルを `/usr/local/bin/nmesh` に写す（`--bin` で変えられる。同じ場所なら写さない）。
+  2. 状態ディレクトリ `/Library/Application Support/nmesh` を作る。持ち主は root、グループは admin、権限は 0710（admin のユーザーは中へ入れるが、一覧は見られない）。
+  3. `--import <dir>` があれば、その中身を写す：keys.json、netkeys.json、config.json、roster-event.json、admin-roster.json、ca-key.pem、ca.pem、tls-cert.pem、tls-key.pem。
+     - 鍵は 0600（root）。ca.pem と tls-cert.pem は 0644。
+     - ctl.sock、lock、status.json は写さない。
+     - 写し先に keys.json があれば止まる（上書きしない）。写し元の nmesh が動いていても止まる（同じ鍵で2つ動かすとぶつかるため）。
+     - `--import` がなく鍵もなければ、`nmesh init` と同じく鍵を作る。参加していなければ、plist は書かずに止まる（`sudo nmesh join …` のあと、もう一度 install する）。
+  4. config.json を常駐用に直す：`mode` を `tun`、`dns_install` を `true`、`socks` を `""` にする。`dns` が空なら `127.0.0.1:53053`。ほかの項目（listen_port、serve など）はそのまま残す。
+  5. `/Library/LaunchDaemons/<label>.plist` を書き、`launchctl bootstrap system` する。
+     - 動かすのは `/usr/local/bin/nmesh --dir "/Library/Application Support/nmesh" up --mode tun`。
+     - RunAtLoad、KeepAlive（落ちたら10秒あけて起こし直す）、ExitTimeOut 20秒。
+     - ログ（標準出力と標準エラー）は `/Library/Logs/nmesh.log`。
+- **ラベル**：既定は `nmesh`（個人のドメインを逆さにした名前は使わない）。`--label` で変えられる。
+- **uninstall**（root）：`launchctl bootout`、plist を消す。止まるときに nmesh が経路と `/etc/resolver/<ドメイン>` を片付けるが、落ちていた場合に備えて、nmesh が書いた resolver のファイル（`# nmesh` の行があるもの）も消す。状態ディレクトリは残す。`--purge` のときは、状態ディレクトリ（鍵を含む）と `/usr/local/bin/nmesh` も消す。
+- **止まるとき**：launchd は SIGTERM を送る。`nmesh up` は SIGINT と SIGTERM で core を止め、core は WireGuard を閉じ（utun が消えると、utun に付けたメッシュの経路も消える）、`/etc/resolver/<ドメイン>` を消し、serve と DNS の待ち受けを閉じてから、終了コード 0 で終わる。
+- **CLI からデーモンを見つける**：
+  - root で `--dir` を省くと、`/Library/Application Support/nmesh`（今までどおり）。管理のコマンド（`sudo nmesh admin add …`、`sudo nmesh ca init`、`sudo nmesh serve add …`）は、これで常駐の状態を書き換える。名簿を変えるコマンドは、ctl.sock で常駐の nmesh へ知らせる（今までどおり）。
+  - root でないユーザーが `--dir`（と `NMESH_DIR`）を省いて `status` か `ping` を実行し、`~/.nmesh/keys.json` がなく、`/Library/Application Support/nmesh` に status.json か ctl.sock があれば、そちらを見る。
+  - 常駐（root）の ctl.sock は root:admin の 0660。status.json は 0644。だから admin グループのユーザーは、sudo なしで `nmesh status` と `nmesh ping` を使える。鍵は読めない。root でない `nmesh up` の ctl.sock は、今までどおり 0600。
+- **Linux**：`nmesh service` は macOS だけ。Linux では、同じコマンド（`nmesh --dir /var/lib/nmesh up --mode tun`）を systemd のユニットで動かす（`Restart=always`、`KillSignal=SIGTERM`）。
+
+### 18.2 メッシュの認証局（§9.1 を作った）
+
+```sh
+sudo nmesh ca init                     # 管理者の端末で1回
+nmesh ca show                          # 名簿の CA の要約と PEM
+nmesh ca export [--format pem|mobileconfig] [--out ファイル]
+sudo nmesh admin cert <端末名> [--out ディレクトリ]
+```
+
+- **CA**：ECDSA P-256、自己署名、10年。
+  - Name Constraints（critical）：DNS 名は名簿の `domain` の中だけ（`PermittedDNSDomains=[domain]`）、IP は名簿の `cidr` の中だけ（`PermittedIPRanges`）。
+  - `MaxPathLen 0`：中間 CA は作れない。
+  - 秘密鍵は管理者の状態ディレクトリの `ca-key.pem`（0600）だけに置く。名簿にもリレーにも載せない。証明書は `ca.pem`。
+- **名簿の `ca`**：CA の証明書（PEM）を、名簿の新しい項目 `ca`（省略可）に入れる。
+  - `ca init` は名簿の版を上げて署名し直すが、ネットワーク鍵の世代は変えない（メンバーは変わらないため）。起動中なら、メンバーへ更新の合図を送る。
+  - 前の版の端末は、知らない項目として読み飛ばす。署名は本文の文字列にかかるので、そのまま通る。`ca` のない名簿も今までどおり受け入れる（JSON に `ca` は出ない）。
+  - 名簿の検査（`validate`）で、`ca` があれば、PEM の CA 証明書として読めることを確かめる。
+- **サーバー証明書**：ECDSA P-256、90日。SAN は `<端末名>.<ドメイン>`（小文字）とメッシュ IP。ExtKeyUsage は serverAuth。
+  - 出したあと、CA で確かめてから保存する（名前と IP の両方）。
+  - 置き場所は状態ディレクトリの `tls-cert.pem`（0644）と `tls-key.pem`（0600）。
+  - **管理者の端末（v1）**：CA の鍵を持つ端末の nmesh が、自分の証明書を自動で出す。起動したとき、名簿が変わったとき、1時間ごとに見て、ないとき・名前や IP や CA が変わったとき・残りが30日未満のときに出し直す。
+  - **ほかのメンバー**：管理者が `nmesh admin cert <端末名>` で、`tls-cert.pem` と `tls-key.pem` を書き出す（既定 `./<端末名>-cert/`）。それを、その端末の状態ディレクトリへ手で写す（安全な方法で。鍵は 0600 のまま）。90日で切れるので、それまでに出し直して写す。Nostr で自動で届けるのは、次の段階。
+  - serve はファイルが変わると、次の TLS の接続から新しい証明書を使う（再起動はいらない）。
+- **確かめる側**：名簿の `ca` を持つ端末なら、どこでも確かめられる（`verifyServerCert`）。
+- **iOS の構成プロファイル**：`nmesh ca export --format mobileconfig` で作る。
+  - `com.apple.security.root` のペイロード1つ。識別子は `nmesh.<ネットワークID>`（ペイロードは `nmesh.<ネットワークID>.ca`）。UUID は CA の指紋から決めるので、同じ CA なら同じプロファイルになる。
+  - iPhone で入れたあと、「設定 › 一般 › 情報 › 証明書信頼設定」で、その CA をオンにする（OS がアプリに黙ってさせないため、§9.1）。
+- **テスト**：制限の中の名前と IP は通り、ドメインの外（`www.example.com`、接尾辞だけ同じ `evilhome.mesh`）と範囲の外の IP は、CA の鍵で署名できても検証で落ちる。発行と出し直し（31日残りでは出さず、29日なら出す。名前が変わったら出す）。`ca` つきの名簿の往復と、前の版の形での読み込み。
+
+### 18.3 `nmesh serve`
+
+```sh
+sudo nmesh serve add :443 http://127.0.0.1:8780
+sudo nmesh serve list
+sudo nmesh serve rm :443
+sudo nmesh service restart            # serve の変更は再起動で反映
+```
+
+config.json の形：
+```json
+"serve": [{"listen": ":443", "to": "http://127.0.0.1:8780"}]
+```
+
+- **待ち受け**：メッシュ IP だけ。`listen` はポート（`:443` か `443`）か `<自分のメッシュIP>:443`。ほかのアドレス（`0.0.0.0` など）は受け付けない。
+  - tun モード：OS の utun に付いたメッシュ IP で待ち受ける（ほかのインターフェースには出さない）。
+  - userspace モード：netstack の中のメッシュ IP で待ち受ける（expose と同じ道）。
+  - packetflow（iOS）では使えない。
+- **TLS**：§18.2 のサーバー証明書。TLS 1.2 以上。HTTP/1.1 だけを出す（HTTP/2 の WebSocket は ReverseProxy で転送できないため）。証明書がまだなければ、TLS の接続が失敗する（ログに出す）。
+- **転送**：`httputil.ReverseProxy`（Rewrite）。WebSocket などの `Upgrade` は、Go 1.20 以降の ReverseProxy がそのまま中継する（テストで確かめた）。`to` に書けるのは `http://` か `https://`（スキームがなければ `http://`）。
+- **送り主の判定**：TCP の送り元の IP を、今の名簿のメンバーの IP と比べる。WireGuard の AllowedIPs が「その IP から来たパケットはその端末の鍵のもの」を保証する（§10）。
+  - メンバーでなければ `403`（本文 `nmesh: not a member of this network`）。
+  - 名簿は毎回のリクエストで引くので、外したメンバーは次のリクエストから 403 になる。
+  - 名簿を適用したとき、外れたメンバー（またはその IP が別の端末になったもの）の、開いている接続（WebSocket を含む）を閉じる。
+- 設定の誤りで serve を始められないときは、ログに出し、メッシュは止めない（常駐の起こし直しを繰り返さないため）。
+
+**ヘッダーの約束**（Mac Window Remote などが頼る。変えるときは、ここも変える）
+
+後ろのアプリへ渡すリクエストで、nmesh は次のようにする。
+
+1. 送り主が付けた、名前が `Nmesh-` で始まるヘッダー（大文字小文字は問わない）を、すべて消す。
+2. 送り主が付けた `Forwarded`、`X-Forwarded-For`、`X-Forwarded-Host`、`X-Forwarded-Proto` を消す。
+3. `Connection` ヘッダーで、下のヘッダーを消させることはできない（hop-by-hop の処理のあとに付ける）。
+4. 次を1つずつ付ける。
+
+| ヘッダー | 値 | 例 |
+|---|---|---|
+| `Nmesh-Peer-Pubkey` | 送り主の端末の Nostr 公開鍵。hex、小文字、64文字 | `3bf0c63f…`（64文字） |
+| `Nmesh-Peer-Npub` | 同じ鍵の npub（NIP-19 の bech32） | `npub1…` |
+| `Nmesh-Peer-Name` | 名簿の端末名（UTF-8）を、RFC 3986 の unreserved（`A-Z a-z 0-9 - . _ ~`）以外のバイトをすべて `%XX`（16進は大文字）にしたもの。読むときはパーセントデコードする（`+` は空白にしない） | `iphone-air`、`my%20mac` |
+| `Nmesh-Peer-Ip` | 送り主のメッシュ IP（IPv4、10進のドット区切り） | `10.77.0.3` |
+| `Nmesh-Network` | ネットワーク ID（名簿の `network`、hex 16文字） | `0123456789abcdef` |
+| `X-Forwarded-For` | 送り主のメッシュ IP（1つだけ） | `10.77.0.3` |
+| `X-Forwarded-Proto` | `https` | |
+| `X-Forwarded-Host` | 送り主が送った Host | `mac.mesh` |
+
+- `Host` は、送り主が送ったもの（例 `mac.mesh`）をそのまま渡す。
+- アプリが端末を見分けるのは `Nmesh-Peer-Pubkey`（変わらない）。名前は管理者が変えられるので、表示だけに使う。
+- **アプリの側の約束**：アプリは `127.0.0.1` だけで待ち受ける。そうでないと、ほかの経路から来たリクエストが `Nmesh-*` を偽れる。同じ Mac の上のほかのプロセスは、127.0.0.1 へ直接つないで偽れる（Mac の中は信頼する前提）。
+
+### 18.4 限界とまだのこと
+
+- 証明書の自動の配布（Nostr で、その端末にだけ）はまだ。管理者以外は `admin cert` を手で写す。90日で切れる。
+- 取り消しの仕組み（CRL など）はない。外した端末は serve の 403 で締め出すが、その端末が持っている証明書（他人のなりすましには使えない。その端末の名前と IP だけ）は期限まで有効。
+- CA の鍵をなくしたら、`ca init` をやり直せない（名簿に `ca` がある）。作り直す手順はまだない。
+- 名前の制限は、Apple の OS と Go が確かめる。ほかのクライアントが Name Constraints を守るかは、それぞれによる。
+- iOS の端末から Mac の serve へ実際につなぐこと（プロファイルの信頼、Safari / WKWebView、WebSocket）は、まだ実機で確かめていない。
+- serve の待ち受けの変更は、再起動が必要。
+- Linux の `service` のコマンドはない（systemd のユニットを手で書く）。
+- Mac の常駐は、install・uninstall を実機ではまだ試していない（root が要るため。テストは plist の生成と、設定と取り込みの処理だけ）。

@@ -89,7 +89,7 @@ func Leave(dir string) error {
 		if err := st.saveConfig(); err != nil {
 			return err
 		}
-		for _, f := range []string{"netkeys.json", "roster-event.json", "admin-roster.json", "status.json"} {
+		for _, f := range []string{"netkeys.json", "roster-event.json", "admin-roster.json", "status.json", caKeyFile, caCertFile, tlsCertFile, tlsKeyFile} {
 			if err := os.Remove(filepath.Join(dir, f)); err != nil && !os.IsNotExist(err) {
 				return err
 			}

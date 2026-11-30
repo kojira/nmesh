@@ -27,6 +27,8 @@ type Roster struct {
 	Domain  string   `json:"domain"`
 	Admins  []string `json:"admins"`
 	Members []Member `json:"members"`
+	// CA はメッシュの認証局の証明書（PEM、§9.1・§18）。省略可。前の版の端末は知らない項目として読み飛ばす
+	CA string `json:"ca,omitempty"`
 }
 
 func newNetworkID() string {
@@ -96,6 +98,12 @@ func (r *Roster) validate() error {
 			return fmt.Errorf("重複: %s", m.Name)
 		}
 		seenIP[m.IP], seenPub[m.Pubkey], seenName[strings.ToLower(m.Name)] = true, true, true
+	}
+	if r.CA != "" {
+		c, err := parseCertPEM([]byte(r.CA))
+		if err != nil || !c.IsCA {
+			return fmt.Errorf("ca が不正")
+		}
 	}
 	return nil
 }

@@ -38,6 +38,7 @@ type Config struct {
 	MTU        int      `json:"mtu"`
 	DNS        string   `json:"dns"`         // メッシュ名の DNS 待ち受け（例 127.0.0.1:53053、空なら無効）
 	DNSInstall bool     `json:"dns_install"` // OS にこのドメインだけの問い合わせ先として登録する（root が必要）
+	Serve      []Serve  `json:"serve,omitempty"` // メッシュ IP で HTTPS を受け、手元へ転送する（serve.go、§18）
 }
 
 type Keys struct {
