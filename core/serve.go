@@ -231,6 +231,11 @@ func (c *certLoader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return c.cert, nil
 }
 
+// serveTLSConfig は serve の TLS。HTTP/1.1 だけ（WebSocket の Upgrade をそのまま転送するため）。
+func serveTLSConfig(cl *certLoader) *tls.Config {
+	return &tls.Config{GetCertificate: cl.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
+}
+
 // ---- Mesh から使う ----
 
 // serveServer は動いている転送の一覧（名簿が変わったら prune する）。
@@ -265,8 +270,7 @@ func (m *Mesh) startServe(me *Member) error {
 	if _, err := os.Stat(filepath.Join(m.st.Dir, tlsCertFile)); err != nil {
 		m.logf("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください", filepath.Join(m.st.Dir, tlsCertFile))
 	}
-	cl := &certLoader{dir: m.st.Dir}
-	tlsCfg := &tls.Config{GetCertificate: cl.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
+	tlsCfg := serveTLSConfig(&certLoader{dir: m.st.Dir})
 	srv := &serveServer{}
 	m.mu.Lock()
 	m.serve = srv
@@ -292,6 +296,8 @@ func (m *Mesh) startServe(me *Member) error {
 			Handler:           newServeProxy(m.st.Cfg.Network, target, m.memberByIP, m.logf),
 			TLSConfig:         tlsCfg,
 			ReadHeaderTimeout: 30 * time.Second,
+			// HTTP/2 は出さない（WebSocket が h2 の extended CONNECT で来ると、ReverseProxy では転送できないため）
+			TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 		}
 		go hs.Serve(tls.NewListener(acceptFunc{tl, m.memberByIP}, tlsCfg))
 		m.onStop(func() { hs.Close(); l.Close() })

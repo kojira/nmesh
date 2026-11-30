@@ -233,14 +233,15 @@ func TestServeTLS(t *testing.T) {
 	target, _ := url.Parse(up.URL)
 	cl := &certLoader{dir: dir}
 	px := httptest.NewUnstartedServer(newServeProxy(r.Network, target, func(netip.Addr) (Member, bool) { return *me, true }, t.Logf))
-	px.TLS = &tls.Config{GetCertificate: cl.get}
+	px.TLS = serveTLSConfig(cl)
+	px.EnableHTTP2 = false
 	px.StartTLS()
 	defer px.Close()
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(caPEM)
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(px.URL, "https://"))
 	// mac.home.mesh を 127.0.0.1 の待ち受けへつなぎ、証明書の名前を CA で確かめる
-	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "mac.home.mesh"}}
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "mac.home.mesh"}, ForceAttemptHTTP2: true}
 	tr.Dial = func(_, _ string) (net.Conn, error) { return net.Dial("tcp", "127.0.0.1:"+port) }
 	resp, err := (&http.Client{Transport: tr}).Get("https://mac.home.mesh:" + port + "/")
 	if err != nil {
@@ -251,6 +252,9 @@ func TestServeTLS(t *testing.T) {
 	resp.Body.Close()
 	if got.Header.Get("X-Forwarded-Proto") != "https" || got.Header.Get(HeaderPeerName) != "mac" {
 		t.Fatal(got.Header)
+	}
+	if resp.ProtoMajor != 1 {
+		t.Fatal("HTTP/2 で応じた", resp.Proto)
 	}
 	// 証明書を置き換えると、次の接続から新しいものを使う
 	old, _ := os.ReadFile(filepath.Join(dir, tlsCertFile))
