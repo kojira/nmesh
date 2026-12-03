@@ -82,8 +82,6 @@ func run(dir string, args []string) error {
 			notifyDaemon(dir, args[1])
 		}
 		return nil
-	case "forward":
-		return core.ForwardCommand(dir, args[1:])
 	case "up":
 		fs := flag.NewFlagSet("up", flag.ExitOnError)
 		mode := fs.String("mode", "", "userspace | tun")
@@ -114,6 +112,8 @@ func run(dir string, args []string) error {
 			time.Sleep(time.Second)
 		}
 		return nil
+	case "forward":
+		return core.ForwardCommand(dir, args[1:])
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("不明なコマンド: %s", args[0])
