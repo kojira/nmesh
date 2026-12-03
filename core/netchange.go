@@ -251,10 +251,12 @@ func (m *Mesh) reconnect(why string) {
 	m.mu.Unlock()
 }
 
-// resetRelays はリレーとの接続をすべて捨て、購読を張り直させる。
+// resetRelays はリレーとの接続をすべて捨て、購読を張り直す。
 // iOS では経路が変わっても古い websocket がすぐにはエラーにならないため、こちらから閉じる。
-// 次の購読と送信（SimplePool.EnsureRelay）が、新しい経路でつなぎ直す。
+// 購読の goroutine を止めて終わるのを待ってから閉じ（relaysub.go）、新しい接続で購読を始め直す。
+// 送信（SimplePool.EnsureRelay）も、新しい経路でつなぎ直す。
 func (m *Mesh) resetRelays() {
+	m.subs.stop()
 	var urls []string
 	m.pool.Relays.Range(func(url string, _ *nostr.Relay) bool {
 		urls = append(urls, url)
@@ -263,7 +265,7 @@ func (m *Mesh) resetRelays() {
 	for _, u := range urls {
 		m.dropRelay(u)
 	}
-	m.kickResub()
+	m.subs.resume()
 }
 
 // dropRelay は1つのリレーの接続を捨てる。閉じる処理（websocket の close）は、
