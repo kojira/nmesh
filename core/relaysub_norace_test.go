@@ -29,8 +29,25 @@ func TestRelaySubReconnectLoop(t *testing.T) {
 	relays := []string{ra.url(), rb.url()}
 	recv := relayTestMesh(t, relays, key)
 	send := relayTestMesh(t, relays, key)
-	recv.logFn = func(string) {} // 50回分のログは出さない
-	send.logFn = func(string) {}
+	// 50回分のログは、失敗したときだけ出す
+	var logMu sync.Mutex
+	var logs []string
+	logTo := func(who string) func(string) {
+		return func(s string) {
+			logMu.Lock()
+			logs = append(logs, time.Now().Format("15:04:05.000 ")+who+": "+s)
+			logMu.Unlock()
+		}
+	}
+	recv.logFn = logTo("recv")
+	send.logFn = logTo("send")
+	t.Cleanup(func() {
+		if t.Failed() {
+			logMu.Lock()
+			t.Log(strings.Join(logs, "\n"))
+			logMu.Unlock()
+		}
+	})
 
 	base := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -109,8 +126,9 @@ func TestRelaySubReconnectLoop(t *testing.T) {
 	swg.Wait()
 	cancel()
 	<-done
-	recv.subs.stop()
-	send.subs.stop()
+	// 送信が reconnect の後でつないだ接続も、Run の終わりと同じく閉じる
+	recv.closeRelays()
+	send.closeRelays()
 	send.pool.Close("test")
 	recv.pool.Close("test")
 

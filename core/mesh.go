@@ -1211,7 +1211,7 @@ func (m *Mesh) check() error {
 func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device, error)) error {
 	cfg := m.st.Cfg
 	defer m.pool.Close("stop")
-	defer m.subs.stop() // 購読の goroutine を止め、接続を閉じる
+	defer m.closeRelays() // 購読を止め、送信の接続も閉じる
 	defer m.runClosers()
 	m.mu.Lock()
 	m.port = uint16(cfg.ListenPort)

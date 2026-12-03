@@ -256,6 +256,12 @@ func (m *Mesh) reconnect(why string) {
 // 購読の goroutine を止めて終わるのを待ってから閉じ（relaysub.go）、新しい接続で購読を始め直す。
 // 送信（SimplePool.EnsureRelay）も、新しい経路でつなぎ直す。
 func (m *Mesh) resetRelays() {
+	m.closeRelays()
+	m.subs.resume()
+}
+
+// closeRelays は購読の goroutine を止め（終わるのを待つ）、プールにある接続をすべて閉じる。
+func (m *Mesh) closeRelays() {
 	m.subs.stop()
 	var urls []string
 	m.pool.Relays.Range(func(url string, _ *nostr.Relay) bool {
@@ -265,7 +271,6 @@ func (m *Mesh) resetRelays() {
 	for _, u := range urls {
 		m.dropRelay(u)
 	}
-	m.subs.resume()
 }
 
 // dropRelay は1つのリレーの接続を捨てる。閉じる処理（websocket の close）は、
