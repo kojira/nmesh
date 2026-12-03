@@ -177,6 +177,7 @@ Cloudflare もドメインも使わずに、メッシュ内のサービスを HT
 - `userspace`（既定）：root も TUN も不要。WireGuard と TCP/IP をプロセス内（gVisor netstack）で動かす。
   - メッシュへ出る：SOCKS5（既定 127.0.0.1:1080）。行き先はメッシュ内の IP か名前だけ。外は拒否する。
   - メッシュから受ける：`expose`（例：メッシュの :80 → 127.0.0.1:18080）。
+  - メッシュへ出る（SOCKS なし）：`forward`（例：127.0.0.1:18001 → `linux1:80`）。下の「手元のポートからの転送」を参照。
   - ping は `nmesh ping <名前>`。
   - コンテナ内でも特別な権限なしで動く（予定。未確認）。
 - `tun`：OS にインターフェースを作る（root が必要）。Mac は utun、Linux は nmesh0。経路はメッシュ範囲だけを足す。コンテナでは `--cap-add NET_ADMIN --device /dev/net/tun` が必要。**未試験。**
@@ -191,7 +192,7 @@ Cloudflare もドメインも使わずに、メッシュ内のサービスを HT
 - 告知の住所候補から、Tailscale（100.64/10、fd7a:115c:a1e0::/48）とメッシュ自身の住所は除く。
 
 **コマンド**
-- `init` / `id` / `admin create|add|remove|show` / `join` / `up` / `status` / `ping`
+- `init` / `id` / `admin create|add|remove|show` / `join` / `up` / `status` / `ping` / `forward add|rm|list`
 
 **確認済み（2026-10-24、Mac 上で2つ起動、実リレー経由）**
 - `go test`：名簿の受け入れ（別ネットワーク、同じ版、管理者以外の署名、改ざん、範囲外IP）、IP割り当て、STUN の解析
@@ -208,6 +209,25 @@ Cloudflare もドメインも使わずに、メッシュ内のサービスを HT
 
 **未確認**
 - tun 形式、Tailscale との同時利用、コンテナ内での動作、常駐化
+
+### 手元のポートからの転送（forward、2026-12-03、Issue #13）
+SOCKS を使えないアプリや root のない端末から、`http://127.0.0.1:<ポート>` だけでメッシュ内のサービスへつなぐ。userspace モードだけ。
+
+```json
+"forward": [
+  {"listen": "127.0.0.1:18001", "to": "linux1:80"},
+  {"listen": "0.0.0.0:18002", "to": "10.77.0.3:8080", "allow_non_loopback": true}
+]
+```
+
+- TCP だけ。`listen` で待ち受け、つながるたびに `to` へ netstack 経由でつなぎ、両方向に流す（片側を閉じたら相手にも書き込みの終わりを伝える）。
+- `to` は `<端末名|端末名.ドメイン|メッシュIP>:<ポート>`。名前は**つながるたびに**名簿で引く（SOCKS と同じ resolve）。名簿で IP が変わっても次の接続から追える。メッシュの範囲の外と、名簿にない名前にはつながない。
+- `listen` は既定でループバック（127.0.0.0/8、::1）だけ。ほかのアドレス（0.0.0.0 など）は、その項目に `"allow_non_loopback": true` があるときだけ受ける。`localhost` のような名前は受けない（IP で書く）。
+- 起動のとき（`core.Start`）に形を確かめ、不正なら起動しない。待ち受けを開けなければ起動はエラーになる。止めると待ち受けを閉じる。
+- 失敗（名簿にない、範囲外、相手につながらない）はログに1行出し、その接続を閉じる。
+- tun モードでは使わない（OS からメッシュの IP や名前へ直接つながるため）。設定にあれば、そのことを1回ログに出す。packetflow（iOS）でも使わない。
+- CLI：`nmesh forward add <listen> <to>` / `nmesh forward rm <listen>` / `nmesh forward list`。config.json の `forward` だけを書き換える（ほかの項目は残す）。CLI からはループバックだけ足せる。起動中のデーモンには**再起動で反映**する（reload では読み直さない）。
+- テスト：形の確認（ループバックの強制）、CLI の編集、2台の userspace をループバックでつないだ転送（expose した HTTP サーバーへ、名前・名前.ドメイン・IP の3通り、8MB の GET と POST、範囲外と名簿にない名前は拒否）、名簿で IP が変わったときの引き直し、止めたときに待ち受けが閉じること。
 
 ## 15. 名簿と告知の作り直し（v2、2026-10-24 承認）
 

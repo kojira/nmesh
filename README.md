@@ -24,6 +24,9 @@ nmesh up
 nmesh status
 nmesh ping linux1
 curl --socks5-hostname 127.0.0.1:1080 http://linux1.mesh/
+# SOCKS なしで（userspace）：手元のポートからメッシュ内へ転送する（config.json の forward。再起動で反映）
+nmesh forward add 127.0.0.1:18001 linux1:80
+curl http://127.0.0.1:18001/
 ```
 
 iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署名なしでビルドできるところまで）は `ios/` にある。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16 を参照。

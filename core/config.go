@@ -34,6 +34,7 @@ type Config struct {
 	Mode       string   `json:"mode"`        // "userspace" | "tun" | "packetflow"（iOS。core.Node から使う）
 	Socks      string   `json:"socks"`       // userspace: SOCKS5 待ち受け（空なら無効）
 	Expose     []Expose `json:"expose"`      // userspace: メッシュから受ける転送
+	Forward    []Forward `json:"forward,omitempty"` // userspace: 手元のポートからメッシュへの転送（forward.go）
 	TunName    string   `json:"tun_name"`    // tun: Linux のインターフェース名
 	MTU        int      `json:"mtu"`
 	DNS        string   `json:"dns"`         // メッシュ名の DNS 待ち受け（例 127.0.0.1:53053、空なら無効）

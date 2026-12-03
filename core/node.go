@@ -48,6 +48,10 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 	var mk func(m *Mesh, me *Member) (tun.Device, error)
 	switch st.Cfg.Mode {
 	case "userspace", "":
+		if err := validateForwards(st.Cfg.Forward); err != nil {
+			cancel()
+			return nil, err
+		}
 		mk = userspaceMode(ctx)
 	case "tun":
 		mk = tunMode

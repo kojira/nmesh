@@ -34,6 +34,9 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
   status                       接続状態
   ping <端末名|IP>              メッシュ内へ ping（userspace のとき）
+  forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>
+                               手元のポートからメッシュ内へ転送する（userspace、再起動で反映）
+  forward rm <127.0.0.1:ポート> / forward list
 `
 
 func defaultDir() string {
@@ -109,6 +112,8 @@ func run(dir string, args []string) error {
 			time.Sleep(time.Second)
 		}
 		return nil
+	case "forward":
+		return core.ForwardCommand(dir, args[1:])
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("不明なコマンド: %s", args[0])
