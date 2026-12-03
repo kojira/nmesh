@@ -61,6 +61,7 @@ type pendingFin struct {
 type Mesh struct {
 	st     *State
 	pool   *nostr.SimplePool
+	subs   *relaySubs // リレーごとの購読（relaysub.go）
 	bind   *udpBind
 	stun   *stunClient
 	dev    *device.Device
@@ -183,6 +184,7 @@ func newMesh(st *State) *Mesh {
 	m.pool = nostr.NewSimplePool(context.Background(), nostr.WithAuthHandler(func(ctx context.Context, ev nostr.RelayEvent) error {
 		return ev.Event.Sign(authSK)
 	}))
+	m.subs = newRelaySubs(m.pool, func(ev *nostr.Event) error { return ev.Sign(authSK) }, m.logf)
 	return m
 }
 
@@ -1153,36 +1155,41 @@ func (m *Mesh) snapshot() Status {
 // ---- 実行 ----
 
 func (m *Mesh) subscribe(ctx context.Context) {
-	// 外側の目印は毎分変わるので、分が変わるたびに購読を張り直す
+	// 外側の目印は毎分変わるので、分が変わるたびに購読の条件を変える（接続はそのまま）
+	m.subs.setFilter(m.subFilter(time.Now()))
+	m.subs.start(ctx, m.st.Cfg.Relays)
 	for {
 		now := time.Now()
-		var tags []string
-		for _, s := range m.kr.slots(now) {
-			tags = append(tags, tagOf(s.k))
-		}
 		next := time.Unix((minuteOf(now)+1)*60, 0).Add(time.Duration(mrand.Intn(3000)) * time.Millisecond)
-		sctx, cancel := context.WithDeadline(ctx, next)
-		since := nostr.Now() - 120
-		f := nostr.Filter{Kinds: []int{KindAnnounce}, Tags: nostr.TagMap{"t": tags}, Since: &since}
-		ch := m.pool.SubscribeMany(sctx, m.st.Cfg.Relays, f)
+		timer := time.NewTimer(time.Until(next))
 	loop:
 		for {
 			select {
-			case ev, ok := <-ch:
-				if !ok {
-					break loop
-				}
-				m.handleOuter(ctx, ev.Event)
+			case ev := <-m.subs.out:
+				m.handleOuter(ctx, ev)
 			case <-m.resub:
 				break loop
+			case <-timer.C:
+				break loop
+			case <-ctx.Done():
+				timer.Stop()
+				return
 			}
 		}
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
+		timer.Stop()
 		m.kr.update(time.Now(), nil) // 鎖を進めて古い鍵を消す
+		m.subs.setFilter(m.subFilter(time.Now()))
 	}
+}
+
+// subFilter は今聞くべき目印（各世代の前後1分）の購読の条件。
+func (m *Mesh) subFilter(now time.Time) nostr.Filter {
+	var tags []string
+	for _, s := range m.kr.slots(now) {
+		tags = append(tags, tagOf(s.k))
+	}
+	since := nostr.Timestamp(now.Unix()) - 120
+	return nostr.Filter{Kinds: []int{KindAnnounce}, Tags: nostr.TagMap{"t": tags}, Since: &since}
 }
 
 // check は起動の前提（ネットワークの設定と鍵）を確かめる。
@@ -1204,6 +1211,7 @@ func (m *Mesh) check() error {
 func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device, error)) error {
 	cfg := m.st.Cfg
 	defer m.pool.Close("stop")
+	defer m.closeRelays() // 購読を止め、送信の接続も閉じる
 	defer m.runClosers()
 	m.mu.Lock()
 	m.port = uint16(cfg.ListenPort)
