@@ -1141,6 +1141,24 @@ Go（core と CLI）を先に作り、Mac だけで端から端まで確かめ�
 - テスト：署名役の規則（core/signer_test.go：method ごと、許可、secret、同じ依頼、時刻、回数、nostrconnect のリレー、本人の鍵の答えの検査、`nextIP`、メッシュの外のリレー）。リレー（go-nostr の `nip46` のクライアントでつなぐ、403、kind、1 つの接続に 1 つの頼む側、取っておいた答え）。packetflow の道（メッシュから、同じ iPhone から、DNS）。userspace の 3 台（core/signer_e2e_norace_test.go：a が署名役、b が NIP-46 で owner connect・adopt・set-admins、c は名簿から外すと届かない、外のリレーの bunker と nostrconnect は断る）。
 - まだ：iOS（§19.5 の 6〜8）、`owner renew` と常駐の自動の更新（§19.5 の 4）、メンバーの証明書の自動の配布（§19.5 の 5。今は `admin cert` を手で写す）、実機。
 
+### 19.5 の 6〜9 の iOS の実装（2026-12-10、Issue #18）
+
+- **本人の鍵**（ios/App/OwnerKeyStore.swift）：取り込むだけ（`nsec`、`ncryptsec` とパスフレーズ。core の `ParseOwnerSecret`、NIP-49）。作る・書き出すはない（mobile の `GenerateOwnerKey` も外した）。取り込みの画面で npub を出し、確かめてから保存。貼った中身が鍵ならクリップボードも消す。
+  - 秘密鍵（hex）：`kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`＋`biometryCurrentSet`。**アプリだけのアクセスグループ**（`$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID)`）。拡張は本人の鍵を読まないので、共有のグループ（§19.2）には置かない。
+  - 読むときは、先に `LAContext` で Face ID（生体だけ、パスコードの代わりなし）、その context で Keychain を読む。シミュレータの Keychain はアクセス制御を確かめないので、この先の Face ID がないと試験で Face ID を通らない（下の 9 で確かめた）。
+  - 公開鍵は Face ID なしの別の項目（取り込んだときの顔の登録 `evaluatedPolicyDomainState` も）。顔の登録が変わった・秘密鍵の項目が消えたら「取り込み直す」を出す。拡張には App Group の `signer-owner.json` で公開鍵だけを渡す。
+  - 消すときも Face ID。アプリ v1 の項目（nsec、Face ID なし）は、最初の起動で新しい項目へ移して消す。
+  - 本人の鍵の操作（`OwnerSignEvent`・`OwnerEncrypt`・`OwnerDecrypt`）は mobile の関数で、アプリのプロセスの中だけ。
+- **拡張の署名役**（ios/Shared/SignerBridge.swift）：トンネルが上がったら、本人の公開鍵があれば `StartSigner`（取り込んだあとはアプリが `signer-start` を送る）。`Approver` は：待ちを App Group の `signer-pending/<id>.json`（0600）に書く → Darwin の通知（前にいるアプリ向け）とローカル通知（「署名の依頼：<端末名> から」、中身は出さない）→ `signer-responses/<id>.json` を 120 秒待つ。承認なら、アプリが作った結果をそのまま返すだけの `OwnerKey`（`ForwardedOwnerKey`）で `SignerApprove`。core が中身・id・署名を確かめてから返す。拒否・時間切れは `SignerDeny`。
+  - 承認の依頼の中身に、暗号化・復号の本文（`input`）と、21780 の今の一覧からの差（`admin_set`）を足した。本文は待ちのファイルにだけ入り、答えたら・時間切れで消える。
+  - §19.2 では答えを `sendProviderMessage` で戻すと書いたが、App Group のファイルにした（拡張がファイルを見る。アプリが前に出ていなくても、あとで開いて答えられる。単体テストできる）。
+- **アプリの画面**：承認（開いたとき・通知を押したとき・Darwin の通知で出す。頼んだ端末と鍵、頼む側の鍵と種類、method・kind、ログイン（22242・27235）の行き先、暗号化の相手と本文の先頭、復号の注意、21780 は赤い注意と一覧の差（足す緑・抜く赤・期限の更新）。押せるのは「拒否」「承認（Face ID）」だけ。connect は Face ID なし）。つなぎ先（種類を選んで `bunker://` の QR とコピー、10 分の残り、つないだ頼む側と許可、外す）。メッシュの CA のプロファイルを「ファイル」に保存して信頼するまでの手順（§19.7 の 1）。日本語と英語。
+  - まだ：`nostrconnect://` を読む画面、署名の記録、期限の通知（30・14・7・3・1 日前）、アプリの中の管理を同じ承認の画面に通すこと。
+- **テスト**：
+  - 単体（ios/Tests、`NMeshTests`）：待ちと答えの往復、0600、期限の切れた待ちには答えられない、hex でない id、待ちの時間切れ（待ちを消す）。
+  - シミュレータ（ios/sim-signer-test.sh）：シミュレータでは Packet Tunnel は動かないので、Debug のアプリ内の実行で core と署名役を動かす。承認役は拡張と同じ `SignerBridge`、アプリの側も同じ `SignerModel`。違うのは Debug だけの `-nmeshSignerAutoApprove 1`（「承認」のボタンを自動で押す）だけ。アプリは ad-hoc で署名する（entitlements が効く：Keychain のグループ、App Group）。Face ID はシミュレータで登録し（`notifyutil` の `com.apple.BiometricKit.enrollmentChanged`）、一致は `com.apple.BiometricKit_Sim.pearl.match`。試験の中で作った使い捨ての鍵を取り込み → Mac の `nmesh owner connect`（connect の承認）→ `owner adopt`（21780 の sign_event → 承認 → Face ID → アプリで署名 → 拡張と同じ道で core へ → adopt が確かめる）→ 名簿の `owner` が取り込んだ鍵。`NO_FACEID_MATCH=1` では 120 秒で時間切れになり、署名されない。
+- 実機で確かめること（§19.5 の 10）：拡張からのローカル通知、通知から開いて Face ID、拡張のメモリ、ロック中（待ちのファイルは最初のロック解除のあとなら読み書きできる）、顔の登録を変えたときの「取り込み直す」、署名した Keychain の権限（アプリだけのグループ）。
+
 ### 19.6 守れないこと
 
 - 承認の画面を見ずに承認した署名。
@@ -1150,6 +1168,7 @@ Go（core と CLI）を先に作り、Mac だけで端から端まで確かめ�
 - 許した頼む側が、許した範囲で悪いことをすること（例：`nip44_decrypt` を許した web アプリが、本人あての DM を読む）。承認の画面で 1 回ずつ確かめるだけ。
 - 本人が元の鍵（nmesh の外の控え）をなくし、iPhone もなくしたとき（19.4）。
 - 同じ iPhone の上で、トンネルの DNS を通らないアプリ・設定からの接続（19.1）。
+- 署名役のリレーはメッシュ IP の TCP 443 を使う。同じ端末で `nmesh serve :443` と一緒には使えない（後から始めたほうが待ち受けに失敗する）。iPhone は serve を使わないので問題ない。デスクトップで両方要るときは、serve を別のポートにする。
 
 ### 19.7 kojira に決めてほしいこと
 
