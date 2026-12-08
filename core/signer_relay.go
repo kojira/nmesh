@@ -368,7 +368,7 @@ func (n *Node) StartTestOnlySigner(ownerNsec string) (*Signer, error) {
 		return nil, err
 	}
 	owner, _ := nostr.GetPublicKey(ts.sk)
-	a := &testOnlyAutoApprover{key: testOwnerKey{sk: ts.sk}}
+	a := &testOnlyAutoApprover{key: localOwnerKey{sk: ts.sk}}
 	s, err := n.StartSigner(owner, a)
 	if err != nil {
 		return nil, err

@@ -69,7 +69,7 @@ type signerFixture struct {
 func newSignerFixture(t *testing.T) *signerFixture {
 	f := &signerFixture{t: t, dir: t.TempDir(), ownerSK: nostr.GeneratePrivateKey(), clock: time.Now(), device: strings.Repeat("d", 64)}
 	f.owner, _ = nostr.GetPublicKey(f.ownerSK)
-	f.ap = &scriptedApprover{mode: "approve", key: testOwnerKey{sk: f.ownerSK}}
+	f.ap = &scriptedApprover{mode: "approve", key: localOwnerKey{sk: f.ownerSK}}
 	s, err := newSigner(f.dir, "0123456789abcdef", f.owner, f.ap)
 	if err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestSignerPermissions(t *testing.T) {
 }
 
 // 本人の鍵が答えを変えたら使わない（id・署名・中身）。
-type badOwnerKey struct{ testOwnerKey }
+type badOwnerKey struct{ localOwnerKey }
 
 func (k badOwnerKey) SignEvent(eventJSON string) (string, error) {
 	var ev nostr.Event
@@ -311,13 +311,13 @@ func (k badOwnerKey) SignEvent(eventJSON string) (string, error) {
 
 func TestSignerChecksOwnerKeyAnswer(t *testing.T) {
 	f := newSignerFixture(t)
-	f.ap.key = badOwnerKey{testOwnerKey{sk: f.ownerSK}}
+	f.ap.key = badOwnerKey{localOwnerKey{sk: f.ownerSK}}
 	c := f.client()
 	f.connect(c, SignerClientApp, "sign_event:1")
 	b, _ := json.Marshal(nostr.Event{Kind: 1, CreatedAt: nostr.Timestamp(f.clock.Unix()), Tags: nostr.Tags{}, Content: "x"})
 	wantErr(t, f.do(c, "sign_event", string(b)), "changed the event")
 	// 別の鍵で署名した答え
-	f.ap.key = testOwnerKey{sk: nostr.GeneratePrivateKey()}
+	f.ap.key = localOwnerKey{sk: nostr.GeneratePrivateKey()}
 	wantErr(t, f.do(c, "sign_event", string(b)), "changed the event")
 }
 
@@ -421,7 +421,7 @@ func TestSignerRateLimits(t *testing.T) {
 	go func() { done <- f.call(c, f.device, f.request(c, "sign_event", string(b))) }()
 	id := <-f.ap.holdCh
 	wantErr(t, f.do(c, "sign_event", string(b)), "busy")
-	f.s.Approve(id, testOwnerKey{sk: f.ownerSK})
+	f.s.Approve(id, localOwnerKey{sk: f.ownerSK})
 	wantOK(t, <-done)
 	if err := f.s.Approve(id, nil); err == nil {
 		t.Fatal("答えたあとの承認を受け付けた")

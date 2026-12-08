@@ -84,6 +84,10 @@ type SignerApprovalRequest struct {
 	Event        json.RawMessage `json:"event,omitempty"`   // sign_event：署名する中身
 	Peer         string          `json:"peer,omitempty"`    // 暗号化・復号の相手
 	Preview      string          `json:"preview,omitempty"` // 暗号化する本文の先頭
+	// Input は暗号化・復号の本文そのもの。iOS では承認のあとアプリが本人の鍵で操作するので、全部を渡す
+	// （App Group の待ちのファイルに入り、答えたら消す。画面には Preview だけを出す）。
+	Input    string        `json:"input,omitempty"`
+	AdminSet *AdminSetDiff `json:"admin_set,omitempty"` // 21780：今の一覧からの差（§19.4）
 }
 
 // ---- 手元のファイル（signer.json、0600）----
@@ -557,7 +561,11 @@ func (s *Signer) signEvent(ctx context.Context, c *signerClientRec, params []str
 		ev.Tags = nostr.Tags{}
 	}
 	body, _ := json.Marshal(ev)
-	key, err := s.approve(ctx, c.Client, SignerApprovalRequest{Method: "sign_event", DevicePubkey: c.Device, ClientPubkey: c.Client, ClientKind: c.Kind, EventKind: ev.Kind, Event: body})
+	areq := SignerApprovalRequest{Method: "sign_event", DevicePubkey: c.Device, ClientPubkey: c.Client, ClientKind: c.Kind, EventKind: ev.Kind, Event: body}
+	if ev.Kind == KindAdminSet {
+		areq.AdminSet = adminSetDiff(ev.Content, s.adminSet())
+	}
+	key, err := s.approve(ctx, c.Client, areq)
 	if err != nil {
 		return "", err
 	}
@@ -612,7 +620,7 @@ func (s *Signer) crypt(ctx context.Context, c *signerClientRec, method string, p
 		return "", fmt.Errorf("%s: bad params", method)
 	}
 	scheme, op, _ := strings.Cut(method, "_")
-	req := SignerApprovalRequest{Method: method, DevicePubkey: c.Device, ClientPubkey: c.Client, ClientKind: c.Kind, Peer: params[0]}
+	req := SignerApprovalRequest{Method: method, DevicePubkey: c.Device, ClientPubkey: c.Client, ClientKind: c.Kind, Peer: params[0], Input: params[1]}
 	if op == "encrypt" {
 		req.Preview = preview(params[1])
 	}
@@ -802,12 +810,12 @@ func (s *Signer) takeNostrConnect(ctx context.Context, device, client string) *n
 	return ev
 }
 
-// ---- テスト用の本人の鍵と承認役（配る nmesh のふつうの道では使わない）----
+// ---- 手元の鍵での OwnerKey と、テスト用の承認役（自動の承認は、配る nmesh のふつうの道では使わない）----
 
-// testOwnerKey は手元の nsec で OwnerKey をする（テスト用）。
-type testOwnerKey struct{ sk string }
+// localOwnerKey は手元の hex の秘密鍵で OwnerKey をする（テストと、iOS のアプリが Face ID のあとに 1 回だけ使う）。
+type localOwnerKey struct{ sk string }
 
-func (k testOwnerKey) SignEvent(eventJSON string) (string, error) {
+func (k localOwnerKey) SignEvent(eventJSON string) (string, error) {
 	var ev nostr.Event
 	if err := json.Unmarshal([]byte(eventJSON), &ev); err != nil {
 		return "", err
@@ -819,7 +827,7 @@ func (k testOwnerKey) SignEvent(eventJSON string) (string, error) {
 	return string(b), nil
 }
 
-func (k testOwnerKey) Encrypt(scheme, peer, text string) (string, error) {
+func (k localOwnerKey) Encrypt(scheme, peer, text string) (string, error) {
 	switch scheme {
 	case "nip04":
 		ss, err := nip04.ComputeSharedSecret(peer, k.sk)
@@ -837,7 +845,7 @@ func (k testOwnerKey) Encrypt(scheme, peer, text string) (string, error) {
 	return "", errors.New("unknown scheme")
 }
 
-func (k testOwnerKey) Decrypt(scheme, peer, text string) (string, error) {
+func (k localOwnerKey) Decrypt(scheme, peer, text string) (string, error) {
 	switch scheme {
 	case "nip04":
 		ss, err := nip04.ComputeSharedSecret(peer, k.sk)

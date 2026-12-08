@@ -68,6 +68,7 @@ func Start(stateDir, configJSON string) error {
 	if node != nil {
 		node.Stop()
 		node = nil
+		signer = nil
 	}
 	var logf func(string)
 	if l := logger; l != nil {
@@ -87,6 +88,7 @@ func Stop() {
 	mu.Lock()
 	n := node
 	node = nil
+	signer = nil
 	mu.Unlock()
 	if n != nil {
 		n.Stop()
@@ -218,11 +220,32 @@ func Ping(to string) (float64, error) {
 	return float64(d.Microseconds()) / 1000, nil
 }
 
-// GenerateOwnerKey は本人の鍵（§17）を新しく作り、nsec を返す。保存は Keychain（Swift 側）。
-func GenerateOwnerKey() (string, error) { return core.GenerateOwnerKey() }
-
-// OwnerNpub は nsec の npub。
+// OwnerNpub は nsec（か hex の秘密鍵）の npub。
 func OwnerNpub(nsec string) (string, error) { return core.OwnerNpub(nsec) }
+
+// ---- 本人の鍵（§19.2・§19.4。nmesh は作らない・書き出さない）----
+// アプリが取り込み（ParseOwnerSecret）、Keychain に hex で置き、Face ID のあとで 1 回の操作にだけ渡す。
+
+// ParseOwnerSecret は nsec・ncryptsec（passphrase で解く）を読み、hex の秘密鍵を返す。
+func ParseOwnerSecret(secret, passphrase string) (string, error) {
+	return core.ParseOwnerSecret(secret, passphrase)
+}
+
+// OwnerPubkey は hex の秘密鍵の hex の公開鍵。
+func OwnerPubkey(sk string) (string, error) { return core.OwnerPubkey(sk) }
+
+// OwnerSignEvent は hex の秘密鍵で eventJSON に署名する。
+func OwnerSignEvent(sk, eventJSON string) (string, error) { return core.OwnerSignEvent(sk, eventJSON) }
+
+// OwnerEncrypt は hex の秘密鍵で peer 宛てに暗号化する（scheme は nip04 か nip44）。
+func OwnerEncrypt(sk, scheme, peer, plaintext string) (string, error) {
+	return core.OwnerEncrypt(sk, scheme, peer, plaintext)
+}
+
+// OwnerDecrypt は hex の秘密鍵で peer からの暗号文を復号する。
+func OwnerDecrypt(sk, scheme, peer, ciphertext string) (string, error) {
+	return core.OwnerDecrypt(sk, scheme, peer, ciphertext)
+}
 
 // DefaultDomain は §17.1 の既定のドメイン（<ネットワーク名>.<持ち主の npub の先頭8文字>.nostr）。
 func DefaultDomain(netName, ownerNpub string) (string, error) {
@@ -294,4 +317,26 @@ func SignerDeny(id string) error {
 // SignerBunker は、この端末の署名役につなぐ bunker:// を出す（kind は "nmesh" か "app"。10 分、1 回限り）。
 func SignerBunker(stateDir, kind string) (string, error) {
 	return core.SignerBunker(stateDir, kind, time.Now())
+}
+
+// SignerClients はつないだ頼む側の一覧（core.SignerClient の JSON 配列）。
+func SignerClients(stateDir string) (string, error) { return toJSON(core.SignerClients(stateDir)) }
+
+// SignerRevoke は頼む側 client（hex）を外す。
+func SignerRevoke(stateDir, client string) error { return core.SignerRevoke(stateDir, client) }
+
+// SignerRunning は、このプロセスで署名役が動いているか。
+func SignerRunning() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return signer != nil
+}
+
+// CAProfile は名簿の CA の構成プロファイル（.mobileconfig）。同じ iPhone の Safari が wss:// でつなぐために入れる（§19.7）。
+func CAProfile(stateDir string) ([]byte, error) {
+	caPEM, r, err := core.RosterCA(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return core.MobileConfig(caPEM, r.Network, r.Domain)
 }
