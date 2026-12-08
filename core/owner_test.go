@@ -526,3 +526,12 @@ func TestOwnerDemoteAndRemoveAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func mustState(t *testing.T, dir string) *State {
+	t.Helper()
+	st, err := loadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}

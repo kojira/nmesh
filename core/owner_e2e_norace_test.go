@@ -195,15 +195,6 @@ func TestOwnerAdminSetEndToEnd(t *testing.T) {
 	}
 }
 
-func mustState(t *testing.T, dir string) *State {
-	t.Helper()
-	st, err := loadState(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st
-}
-
 func rosterEvOf(n *Node) *nostr.Event {
 	n.m.mu.Lock()
 	defer n.m.mu.Unlock()
