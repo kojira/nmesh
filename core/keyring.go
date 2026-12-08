@@ -197,7 +197,8 @@ func addGen(kf *keyFile, c chainState, now time.Time) bool {
 type invite struct {
 	V      int      `json:"v"`
 	Net    string   `json:"net"`
-	Admin  string   `json:"admin"`
+	Admin  string   `json:"admin,omitempty"` // v1：管理者の端末の鍵
+	Owner  string   `json:"owner,omitempty"` // v2：持ち主の本人の鍵（§19.3）
 	For    string   `json:"for"`
 	Relays []string `json:"relays"`
 	Gen    int      `json:"gen"`
@@ -229,7 +230,11 @@ func parseInvite(s string) (invite, error) {
 	if err := json.Unmarshal(b, &iv); err != nil {
 		return iv, err
 	}
-	if _, err := parseKey(iv.K); err != nil || iv.V != 1 || iv.Net == "" || len(iv.Admin) != 64 {
+	if iv.V > 2 {
+		return iv, fmt.Errorf("この招待文字列には、新しい nmesh が要ります（招待の版 %d）", iv.V)
+	}
+	if _, err := parseKey(iv.K); err != nil || iv.Net == "" ||
+		!(iv.V == 1 && len(iv.Admin) == 64 && iv.Owner == "") && !(iv.V == 2 && len(iv.Owner) == 64 && iv.Admin == "") {
 		return iv, fmt.Errorf("招待文字列が壊れています")
 	}
 	return iv, nil

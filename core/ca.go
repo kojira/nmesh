@@ -362,7 +362,7 @@ func RosterCA(dir string) ([]byte, *Roster, error) {
 	if err := loadJSON(filepath.Join(dir, "roster-event.json"), &ev); err != nil {
 		return nil, nil, fmt.Errorf("名簿がありません: %w", err)
 	}
-	r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now())
+	r, err := acceptRoster(&ev, st.trust(), nil, time.Now(), true)
 	if err != nil {
 		return nil, nil, err
 	}

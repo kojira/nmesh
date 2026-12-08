@@ -19,7 +19,8 @@ type InviteSummary struct {
 	Name       string   `json:"name"`       // ネットワーク名（前の版の招待では空）
 	Domain     string   `json:"domain"`     // 前の版の招待では空
 	Device     string   `json:"device"`     // 管理者が付けた、この端末の名前（前の版の招待では空）
-	Admin      string   `json:"admin_npub"` // 招待を出した管理者
+	Admin      string   `json:"admin_npub"` // 招待を出した管理者（v1。v2 では空）
+	Owner      string   `json:"owner_npub,omitempty"` // ネットワークの持ち主（v2）
 	For        string   `json:"for_npub"`   // 招待の宛先の端末（空なら誰でも）
 	Relays     []string `json:"relays"`
 	ForThisDev bool     `json:"for_this_device"` // dir の鍵と宛先が合っているか（dir が空なら false）
@@ -32,7 +33,13 @@ func ParseInvite(dir, s string) (*InviteSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &InviteSummary{Network: iv.Net, Name: iv.Name, Domain: iv.Domain, Device: iv.Device, Admin: Npub(iv.Admin), Relays: iv.Relays}
+	out := &InviteSummary{Network: iv.Net, Name: iv.Name, Domain: iv.Domain, Device: iv.Device, Relays: iv.Relays}
+	if iv.Admin != "" {
+		out.Admin = Npub(iv.Admin)
+	}
+	if iv.Owner != "" {
+		out.Owner = Npub(iv.Owner)
+	}
 	if iv.For != "" {
 		out.For = Npub(iv.For)
 	}
@@ -50,6 +57,7 @@ type NetworkInfo struct {
 	Joined     bool     `json:"joined"`
 	Network    string   `json:"network,omitempty"`
 	Admins     []string `json:"admins_npub,omitempty"`
+	Owner      string   `json:"owner_npub,omitempty"` // 持ち主（覚えていれば、§19.3）
 	Relays     []string `json:"relays"`
 	IsAdmin    bool     `json:"is_admin"`
 	Roster     *Roster  `json:"roster,omitempty"` // 手元にある、検査済みの名簿（まだ受け取っていなければ nil）
@@ -66,9 +74,12 @@ func Info(dir string) (*NetworkInfo, error) {
 	for _, a := range st.Cfg.Admins {
 		out.Admins = append(out.Admins, Npub(a))
 	}
+	if st.Cfg.Owner != "" {
+		out.Owner = Npub(st.Cfg.Owner)
+	}
 	var ev nostr.Event
 	if out.Joined && loadJSON(filepath.Join(dir, "roster-event.json"), &ev) == nil {
-		if r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now()); err == nil {
+		if r, err := acceptRoster(&ev, st.trust(), nil, time.Now(), true); err == nil {
 			out.Roster = r
 			out.Me = r.member(st.Pub)
 		}
@@ -85,7 +96,7 @@ func Leave(dir string) error {
 		return err
 	}
 	return withFileLock(dir, func() error {
-		st.Cfg.Network, st.Cfg.Admins = "", nil
+		st.Cfg.Network, st.Cfg.Admins, st.Cfg.Owner = "", nil, ""
 		if err := st.saveConfig(); err != nil {
 			return err
 		}

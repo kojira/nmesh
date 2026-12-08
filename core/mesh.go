@@ -71,6 +71,7 @@ type Mesh struct {
 	mu        sync.Mutex
 	roster    *Roster
 	rosterEv  *nostr.Event
+	owner     string // 覚えた持ち主（config の owner。owner つきの名簿を受け入れたら覚える）
 	me        *Member
 	peers     map[string]*peer // nostr pubkey -> peer
 	external  []netip.AddrPort
@@ -163,6 +164,7 @@ func newMesh(st *State) *Mesh {
 	m := &Mesh{st: st, peers: map[string]*peer{}, rosterCh: make(chan struct{}, 1), reqCh: make(chan string, 4), resub: make(chan struct{}, 1),
 		netCh: make(chan struct{}, 1), ready: make(chan struct{}), noRouteCh: make(chan netip.AddrPort, 8),
 		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir}}
+	m.owner = st.Cfg.Owner
 	m.bind = &udpBind{}
 	m.stun = newStunClient(m.bind)
 	m.bind.onControl = func(b []byte, from netip.AddrPort) bool {
@@ -199,8 +201,40 @@ func (m *Mesh) loadCachedRoster() {
 	if err := loadJSON(m.rosterPath(), &ev); err != nil {
 		return
 	}
-	if r, err := acceptRoster(&ev, m.st.Cfg.Network, m.st.Cfg.Admins, nil, time.Now()); err == nil {
-		m.applyRoster(r, &ev)
+	r, err := acceptRoster(&ev, m.trust(), nil, time.Now(), true)
+	if err != nil {
+		m.logf("手元の名簿を読めません: %v", err)
+		return
+	}
+	m.learnOwner(r)
+	m.applyRoster(r, &ev)
+}
+
+// trust は名簿を確かめる根（ネットワークID、config の管理者、覚えた持ち主）。
+func (m *Mesh) trust() rosterTrust {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return rosterTrust{Network: m.st.Cfg.Network, Admins: m.st.Cfg.Admins, Owner: m.owner}
+}
+
+// learnOwner は、受け入れた名簿に owner があり、まだ覚えていなければ覚えて config.json に書く
+// （adopt のあと、今の管理者が署名した名簿で持ち主を知る。§19.3 の移り方）。一度覚えたら戻らない。
+func (m *Mesh) learnOwner(r *Roster) {
+	if r.Owner == "" {
+		return
+	}
+	m.mu.Lock()
+	known := m.owner
+	if known == "" {
+		m.owner = r.Owner
+	}
+	m.mu.Unlock()
+	if known != "" {
+		return
+	}
+	m.logf("持ち主を覚えました: %s（これからは管理者の端末の一覧で確かめます）", Npub(r.Owner))
+	if err := saveConfigOwner(m.st.Dir, r.Owner); err != nil {
+		m.logf("config.json に owner を書けません: %v", err)
 	}
 }
 
@@ -209,14 +243,16 @@ func (m *Mesh) offerRoster(ev *nostr.Event) bool {
 	m.mu.Lock()
 	cur := m.roster
 	m.mu.Unlock()
-	r, err := acceptRoster(ev, m.st.Cfg.Network, m.st.Cfg.Admins, cur, time.Now())
+	r, err := acceptRoster(ev, m.trust(), cur, time.Now(), false)
 	if err != nil {
 		if !strings.HasPrefix(err.Error(), "古い版") {
 			m.logf("名簿を拒否: %v", err)
 		}
 		return false
 	}
+	// 名簿を先に保存する（owner を config に書いたあとで落ちても、手元の名簿から持ち主を読み直せるように）
 	saveJSON(m.rosterPath(), ev, 0600)
+	m.learnOwner(r)
 	m.applyRoster(r, ev)
 	return true
 }
@@ -275,13 +311,19 @@ func (m *Mesh) isMember(pub string) bool {
 	return m.roster != nil && m.roster.member(pub) != nil && m.me != nil
 }
 
+// isAdmin は、新しい世代の鍵（handleResp）と更新の合図（handlePoke）の送り主が管理者か。
+// 持ち主を覚えていれば、受け入れ済みの名簿の一覧の端末（§19.3）。覚えていなければ config の admins。
 func (m *Mesh) isAdmin(pub string) bool {
-	for _, a := range m.st.Cfg.Admins {
-		if a == pub {
-			return true
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owner != "" {
+		if m.roster == nil || m.roster.Owner != m.owner {
+			return false
 		}
+		s := m.roster.adminSetBody()
+		return s != nil && slices.Contains(s.pubkeys(), pub)
 	}
-	return false
+	return slices.Contains(m.st.Cfg.Admins, pub)
 }
 
 // ---- 送信 ----
@@ -354,16 +396,16 @@ func (m *Mesh) curGen() int {
 
 func (m *Mesh) sendReq(ctx context.Context, gen int) {
 	m.mu.Lock()
-	rv := int64(0)
+	rv, re := int64(0), int64(0)
 	if m.roster != nil {
-		rv = m.roster.Version
+		rv, re = m.roster.Version, m.roster.adminEpoch()
 	}
 	m.mu.Unlock()
 	sk := nostr.GeneratePrivateKey()
 	pub, _ := nostr.GetPublicKey(sk)
 	nonce := make([]byte, 8)
 	rand.Read(nonce)
-	in, err := signInner(reqBody{Type: "req", Net: m.st.Cfg.Network, E: pub, Gen: m.curGen(), RV: rv, TS: time.Now().Unix(), Nonce: hex.EncodeToString(nonce)}, m.st.Keys.NostrSK)
+	in, err := signInner(reqBody{Type: "req", Net: m.st.Cfg.Network, E: pub, Gen: m.curGen(), RV: rv, AE: re, TS: time.Now().Unix(), Nonce: hex.EncodeToString(nonce)}, m.st.Keys.NostrSK)
 	if err != nil {
 		return
 	}
@@ -375,12 +417,12 @@ func (m *Mesh) sendReq(ctx context.Context, gen int) {
 
 func (m *Mesh) sendPoke(ctx context.Context) {
 	m.mu.Lock()
-	rv := int64(0)
+	rv, re := int64(0), int64(0)
 	if m.roster != nil {
-		rv = m.roster.Version
+		rv, re = m.roster.Version, m.roster.adminEpoch()
 	}
 	m.mu.Unlock()
-	in, err := signInner(pokeBody{Type: "poke", Net: m.st.Cfg.Network, RV: rv, Gen: m.curGen(), TS: time.Now().Unix()}, m.st.Keys.NostrSK)
+	in, err := signInner(pokeBody{Type: "poke", Net: m.st.Cfg.Network, RV: rv, AE: re, Gen: m.curGen(), TS: time.Now().Unix()}, m.st.Keys.NostrSK)
 	if err != nil {
 		return
 	}
@@ -447,7 +489,7 @@ func (m *Mesh) handleReq(ctx context.Context, env envelope, s slot) {
 func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 	m.mu.Lock()
 	var roster *nostr.Event
-	if m.roster != nil && req.RV < m.roster.Version {
+	if m.roster != nil && rosterNewer(m.roster.adminEpoch(), m.roster.Version, req.AE, req.RV) {
 		roster = m.rosterEv
 	}
 	m.mu.Unlock()
@@ -477,6 +519,16 @@ func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 	}
 	m.mu.Unlock()
 	m.publish(ctx, envelope{Type: "resp", Re: reHash(req.E), E: e, CT: ct}, s.gen)
+}
+
+// rosterNewer は、名簿 (epoch e, 版 v) が相手の (re, rv) より新しいか（§19.3 の比べ方）。
+// 相手が epoch を送らない（前の版の端末、または owner のない名簿しか持たない）ときは、版だけで比べる。
+// 盗まれた管理者の端末が大きな版で先回りしていても、epoch の大きい名簿を渡せるように。
+func rosterNewer(e, v, re, rv int64) bool {
+	if re == 0 {
+		return v > rv
+	}
+	return e > re || (e == re && v > rv)
 }
 
 func (m *Mesh) handleResp(ctx context.Context, env envelope, s slot) {
@@ -562,12 +614,12 @@ func (m *Mesh) handlePoke(ctx context.Context, env envelope, s slot) {
 	}
 	m.mu.Lock()
 	m.stats.poke++
-	rv := int64(0)
+	rv, re := int64(0), int64(0)
 	if m.roster != nil {
-		rv = m.roster.Version
+		rv, re = m.roster.Version, m.roster.adminEpoch()
 	}
 	m.mu.Unlock()
-	if b.RV > rv || b.Gen > m.curGen() {
+	if rosterNewer(b.AE, b.RV, re, rv) || b.Gen > m.curGen() {
 		m.logf("名簿の更新の合図を受けました（v%d、世代 %d）", b.RV, b.Gen)
 		// 合図を受けた世代で問い合わせる（新しい鍵をまだ持っていない場合もそこで届く）
 		go m.sendReq(ctx, s.gen)
@@ -1198,7 +1250,7 @@ func (m *Mesh) subFilter(now time.Time) nostr.Filter {
 // check は起動の前提（ネットワークの設定と鍵）を確かめる。
 func (m *Mesh) check() error {
 	cfg := m.st.Cfg
-	if cfg.Network == "" || len(cfg.Admins) == 0 {
+	if cfg.Network == "" || (len(cfg.Admins) == 0 && cfg.Owner == "") {
 		return fmt.Errorf("ネットワーク未設定（nmesh join か nmesh admin create を先に）")
 	}
 	if err := m.kr.update(time.Now(), nil); err != nil {

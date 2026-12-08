@@ -182,7 +182,7 @@ func TestRosterCARoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := acceptRoster(&ev, "abcd", []string{pub}, nil, time.Now())
+	got, err := acceptRoster(&ev, rosterTrust{Network: "abcd", Admins: []string{pub}}, nil, time.Now(), false)
 	if err != nil || got.CA != string(caPEM) {
 		t.Fatal("ca つきの名簿が往復しない", err)
 	}
@@ -209,7 +209,7 @@ func TestRosterCARoundTrip(t *testing.T) {
 	if strings.Contains(ev2.Content, `"ca"`) {
 		t.Fatal("ca が空でも出ている")
 	}
-	if got, err := acceptRoster(&ev2, "abcd", []string{pub}, nil, time.Now()); err != nil || got.CA != "" {
+	if got, err := acceptRoster(&ev2, rosterTrust{Network: "abcd", Admins: []string{pub}}, nil, time.Now(), false); err != nil || got.CA != "" {
 		t.Fatal(err)
 	}
 	// 壊れた ca は署名しない

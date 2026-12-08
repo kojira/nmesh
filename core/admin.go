@@ -103,8 +103,13 @@ func AdminAdd(dir, pubkey, name string) (*AdminResult, error) {
 		return nil, err
 	}
 	cur, _ := kr.current()
-	res.Invite = invite{V: 1, Net: r.Network, Admin: st.Pub, For: pub, Relays: st.Cfg.Relays, Gen: cur.Gen, T: cur.T, K: cur.K,
-		Name: r.Name, Domain: r.Domain, Device: name}.String()
+	iv := invite{V: 1, Net: r.Network, Admin: st.Pub, For: pub, Relays: st.Cfg.Relays, Gen: cur.Gen, T: cur.T, K: cur.K,
+		Name: r.Name, Domain: r.Domain, Device: name}
+	if r.Owner != "" {
+		// 持ち主のあるネットワーク：招待 v2（admin の代わりに owner。§19.3）
+		iv.V, iv.Admin, iv.Owner = 2, "", r.Owner
+	}
+	res.Invite = iv.String()
 	return res, nil
 }
 
@@ -156,6 +161,9 @@ func AdminRoster(dir string) (*AdminResult, error) {
 
 // adminPublish は名簿の版を上げて署名し、保存する。ネットワーク鍵の世代は変えない（メンバーが変わらないとき。CA を載せるなど）。
 func adminPublish(st *State, r *Roster) (*AdminResult, error) {
+	if err := checkAdminCanSign(st, r, time.Now()); err != nil {
+		return nil, err
+	}
 	r.Version = time.Now().UnixMilli()
 	ev, err := r.sign(st.Keys.NostrSK)
 	if err != nil {
@@ -180,6 +188,9 @@ func adminPublish(st *State, r *Roster) (*AdminResult, error) {
 // adminCommit は名簿の版を上げて署名し、ネットワーク鍵を新しい世代にして保存する
 // （外された端末は新しい鍵を受け取れない）。
 func adminCommit(st *State, r *Roster) (*AdminResult, error) {
+	if err := checkAdminCanSign(st, r, time.Now()); err != nil {
+		return nil, err
+	}
 	r.Version = time.Now().UnixMilli()
 	ev, err := r.sign(st.Keys.NostrSK)
 	if err != nil {
@@ -288,6 +299,12 @@ func Admin(dir string, args []string) error {
 		}
 		r := res.Roster
 		fmt.Printf("ネットワークID: %s  名前: %s  範囲: %s  ドメイン: %s  版: %d  鍵の世代: %d\n管理者: %s\n", r.Network, r.Name, r.CIDR, r.Domain, r.Version, res.Gen, Npub(r.Admins[0]))
+		if set := r.adminSetBody(); set != nil {
+			fmt.Printf("持ち主: %s\n管理者の端末の一覧: epoch %d、期限 %s\n", Npub(r.Owner), set.Epoch, time.Unix(set.Exp, 0).Format("2006-01-02"))
+			for _, a := range set.Admins {
+				fmt.Printf("  %-16s %s\n", a.Name, Npub(a.Pubkey))
+			}
+		}
 		for _, x := range r.Members {
 			fmt.Printf("  %-16s %-14s %s\n", x.Name, x.IP, Npub(x.Pubkey))
 		}

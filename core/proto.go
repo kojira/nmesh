@@ -34,6 +34,7 @@ type reqBody struct {
 	E     string `json:"e"` // 使い捨ての公開鍵 E_r
 	Gen   int    `json:"gen"`
 	RV    int64  `json:"rv"`
+	AE    int64  `json:"ae,omitempty"` // 手元の名簿の管理者の端末の一覧の epoch（§19.3。前の版の端末は送らない）
 	TS    int64  `json:"ts"`
 	Nonce string `json:"n"`
 }
@@ -63,6 +64,7 @@ type pokeBody struct {
 	Type string `json:"type"` // "poke"
 	Net  string `json:"net"`
 	RV   int64  `json:"rv"`
+	AE   int64  `json:"ae,omitempty"` // 名簿の管理者の端末の一覧の epoch（§19.3）
 	Gen  int    `json:"gen"`
 	TS   int64  `json:"ts"`
 }

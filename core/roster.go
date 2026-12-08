@@ -29,6 +29,10 @@ type Roster struct {
 	Members []Member `json:"members"`
 	// CA はメッシュの認証局の証明書（PEM、§9.1・§18）。省略可。前の版の端末は知らない項目として読み飛ばす
 	CA string `json:"ca,omitempty"`
+	// Owner は持ち主の本人の公開鍵（hex）、AdminSet は本人が署名した管理者の端末の一覧（kind 21780、§19.3）。
+	// どちらも省略可（前の形のネットワーク）。前の版の端末は知らない項目として読み飛ばし、Admins で確かめる
+	Owner    string       `json:"owner,omitempty"`
+	AdminSet *nostr.Event `json:"admin_set,omitempty"`
 }
 
 func newNetworkID() string {
@@ -105,6 +109,9 @@ func (r *Roster) validate() error {
 			return fmt.Errorf("ca が不正")
 		}
 	}
+	if (r.Owner == "") != (r.AdminSet == nil) || (r.Owner != "" && len(r.Owner) != 64) {
+		return fmt.Errorf("owner と admin_set は両方そろえる")
+	}
 	return nil
 }
 
@@ -123,32 +130,87 @@ func (r *Roster) sign(sk string) (nostr.Event, error) {
 }
 
 // acceptRoster は受け取った名簿イベントを検査する。cur は現在の名簿（なければ nil）。
-// 設定された管理者の署名で、同じネットワーク、版が新しく、未来すぎないものだけ通す。
-func acceptRoster(ev *nostr.Event, network string, admins []string, cur *Roster, now time.Time) (*Roster, error) {
+// cached は手元のファイル（roster-event.json）から読むとき：一覧の期限を、名簿の created_at の時刻で確かめる
+// （期限が切れても、手元の名簿でメッシュは動き続ける。§19.3）。運ばれてきた名簿は now で確かめる。
+//
+//   - 持ち主を覚えていない（trust.Owner が空）：今までどおり、config の管理者（trust.Admins）の署名だけを通す。
+//     その名簿に owner があれば（adopt）、一覧も確かめる。呼ぶ側は、その owner を覚える。
+//   - 持ち主を覚えている：名簿の owner が同じで、一覧が正しく、署名者が一覧の中にいること。
+//     owner のない名簿は二度と受け入れない。
+//
+// 新しいかどうかは (一覧の epoch, 名簿の版) で比べる。epoch が大きいほうが勝つ（版がどれだけ大きくても）。
+// epoch が同じなら、一覧の端末は同じでなければならず（同じ epoch で中身を変えさせない）、版が大きいほうが勝つ。
+func acceptRoster(ev *nostr.Event, trust rosterTrust, cur *Roster, now time.Time, cached bool) (*Roster, error) {
 	if ev.Kind != KindRoster {
 		return nil, fmt.Errorf("kind 違い")
 	}
-	if !slices.Contains(admins, ev.PubKey) {
+	if trust.Owner == "" && !slices.Contains(trust.Admins, ev.PubKey) {
 		return nil, fmt.Errorf("管理者でない署名者")
 	}
 	if ok, err := ev.CheckSignature(); !ok || err != nil {
 		return nil, fmt.Errorf("署名が不正")
 	}
-	if ev.CreatedAt.Time().After(now.Add(10 * time.Minute)) {
+	if ev.CreatedAt.Time().After(now.Add(clockSkew)) {
 		return nil, fmt.Errorf("時刻が未来すぎる")
 	}
 	var r Roster
 	if err := json.Unmarshal([]byte(ev.Content), &r); err != nil {
 		return nil, err
 	}
-	if r.Network != network {
+	if r.Network != trust.Network {
 		return nil, fmt.Errorf("本文のネットワーク違い")
 	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	if cur != nil && r.Version <= cur.Version {
-		return nil, fmt.Errorf("古い版 %d <= %d", r.Version, cur.Version)
+	if trust.Owner != "" && r.Owner != trust.Owner {
+		if r.Owner == "" {
+			return nil, fmt.Errorf("owner のない名簿（持ち主のあるネットワークでは受け入れない）")
+		}
+		return nil, fmt.Errorf("owner が違う")
+	}
+	if cur != nil && cur.Owner != "" && r.Owner != cur.Owner {
+		return nil, fmt.Errorf("owner が違う")
+	}
+	var set *AdminSet
+	if r.Owner != "" {
+		at := now
+		if cached {
+			at = ev.CreatedAt.Time()
+		}
+		var err error
+		if set, err = verifyAdminSet(r.AdminSet, r.Owner, r.Network, at, now); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(set.pubkeys(), ev.PubKey) {
+			return nil, fmt.Errorf("署名者が管理者の端末の一覧にない")
+		}
+	}
+	if cur != nil {
+		curEpoch, newEpoch := cur.adminEpoch(), int64(0)
+		if set != nil {
+			newEpoch = set.Epoch
+		}
+		switch {
+		case newEpoch < curEpoch:
+			return nil, fmt.Errorf("古い epoch %d < %d", newEpoch, curEpoch)
+		case newEpoch == curEpoch:
+			if set != nil {
+				cs := cur.adminSetBody()
+				a, b := slices.Clone(set.pubkeys()), slices.Clone(cs.pubkeys())
+				slices.Sort(a)
+				slices.Sort(b)
+				if !slices.Equal(a, b) {
+					return nil, fmt.Errorf("同じ epoch %d で管理者の端末の一覧が違う", newEpoch)
+				}
+				if r.AdminSet.CreatedAt < cur.AdminSet.CreatedAt {
+					return nil, fmt.Errorf("同じ epoch %d の古い一覧", newEpoch)
+				}
+			}
+			if r.Version <= cur.Version {
+				return nil, fmt.Errorf("古い版 %d <= %d", r.Version, cur.Version)
+			}
+		}
 	}
 	return &r, nil
 }

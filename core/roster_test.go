@@ -18,22 +18,22 @@ func TestRosterAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if _, err := acceptRoster(&ev, "n1", []string{pub}, nil, now); err != nil {
+	if _, err := acceptRoster(&ev, rosterTrust{Network: "n1", Admins: []string{pub}}, nil, now, false); err != nil {
 		t.Fatal("正しい名簿を拒否:", err)
 	}
-	if _, err := acceptRoster(&ev, "n2", []string{pub}, nil, now); err == nil {
+	if _, err := acceptRoster(&ev, rosterTrust{Network: "n2", Admins: []string{pub}}, nil, now, false); err == nil {
 		t.Fatal("別ネットワークを受理")
 	}
-	if _, err := acceptRoster(&ev, "n1", []string{pub}, &Roster{Version: 2}, now); err == nil {
+	if _, err := acceptRoster(&ev, rosterTrust{Network: "n1", Admins: []string{pub}}, &Roster{Version: 2}, now, false); err == nil {
 		t.Fatal("同じ版を受理")
 	}
 	bad, _ := r.sign(other)
-	if _, err := acceptRoster(&bad, "n1", []string{pub}, nil, now); err == nil {
+	if _, err := acceptRoster(&bad, rosterTrust{Network: "n1", Admins: []string{pub}}, nil, now, false); err == nil {
 		t.Fatal("管理者以外の署名を受理")
 	}
 	tampered := ev
 	tampered.Content = `{"network":"n1","cidr":"10.77.0.0/16","version":3,"members":[]}`
-	if _, err := acceptRoster(&tampered, "n1", []string{pub}, nil, now); err == nil {
+	if _, err := acceptRoster(&tampered, rosterTrust{Network: "n1", Admins: []string{pub}}, nil, now, false); err == nil {
 		t.Fatal("改ざんを受理")
 	}
 	r2 := *r

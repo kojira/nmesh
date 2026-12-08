@@ -32,6 +32,9 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   admin show                   名簿を表示
   admin cert <端末名> [--out ディレクトリ]
                                その端末のサーバー証明書と鍵を書き出す（手で写す）
+  owner adopt --test-owner-nsec-file <ファイル> [--yes]
+                               今のネットワークに持ち主を足す（管理者。§19.3）。今はテスト用の道だけ
+                               （手元の nsec。NMESH_TEST_OWNER_NSEC でも可）。本当の道は NIP-46 の署名役
   ca init                      メッシュの認証局を作り、名簿に載せる（管理者）
   ca show                      名簿の CA を表示
   ca export [--format pem|mobileconfig] [--out ファイル]
@@ -131,6 +134,12 @@ func run(dir string, args []string) error {
 		if len(args) > 1 && args[1] == "init" {
 			notifyDaemon(dir, "ca")
 		}
+		return nil
+	case "owner":
+		if err := core.OwnerCommand(dir, args[1:], os.Stdin); err != nil {
+			return err
+		}
+		notifyDaemon(dir, "owner")
 		return nil
 	case "serve":
 		return core.ServeCommand(dir, args[1:])

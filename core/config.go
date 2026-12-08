@@ -28,6 +28,7 @@ type Expose struct {
 type Config struct {
 	Network    string   `json:"network"`
 	Admins     []string `json:"admins"`
+	Owner      string   `json:"owner,omitempty"` // 持ち主の本人の公開鍵 hex（§19.3）。覚えたら admins ではなく名簿の一覧で確かめる
 	Relays     []string `json:"relays"`
 	Stun       []string `json:"stun"`
 	ListenPort int      `json:"listen_port"`

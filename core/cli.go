@@ -59,7 +59,12 @@ func Join(dir, inviteStr string) error {
 	if iv.For != "" && iv.For != st.Pub {
 		return errors.New("この招待は別の端末向けです")
 	}
-	st.Cfg.Network, st.Cfg.Admins = iv.Net, []string{iv.Admin}
+	if iv.V == 2 {
+		// 名簿が届くまで、だれの名簿も信じない。最初の名簿も持ち主の一覧で確かめる（§19.3）
+		st.Cfg.Network, st.Cfg.Admins, st.Cfg.Owner = iv.Net, nil, iv.Owner
+	} else {
+		st.Cfg.Network, st.Cfg.Admins, st.Cfg.Owner = iv.Net, []string{iv.Admin}, ""
+	}
 	if len(iv.Relays) > 0 {
 		st.Cfg.Relays = iv.Relays
 	}
