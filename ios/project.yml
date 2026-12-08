@@ -21,6 +21,9 @@ targets:
     configFiles:
       Debug: Config.xcconfig
       Release: Config.xcconfig
+    # 単体テスト（App Group の承認の待ちと時間切れ）。ホストのアプリなしで動く
+    scheme:
+      testTargets: [NMeshTests]
     type: application
     platform: iOS
     # Localizable.xcstrings：画面の文字の日本語と英語（端末の言語に合わせる）
@@ -61,3 +64,14 @@ targets:
       - framework: build/NmeshCore.xcframework
         embed: false
       - sdk: NetworkExtension.framework
+  NMeshTests:
+    type: bundle.unit-test
+    platform: iOS
+    # NmeshCore に頼らないファイルだけを入れる（ホストのアプリなし）
+    sources:
+      - Tests
+      - Shared/SignerRequestStore.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
