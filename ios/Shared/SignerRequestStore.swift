@@ -3,7 +3,7 @@ import Foundation
 // NIP-46 の署名役の、承認の待ち（DESIGN.md §19.2「依頼が来てから」）。拡張とアプリが App Group の状態ディレクトリで渡し合う。
 //
 //   拡張：core の Approver に依頼が来たら put（signer-pending/<id>.json）→ 通知 → wait で答えを待つ（120 秒）。
-//   アプリ：pending で一覧を読み、承認の画面 → Face ID → 本人の鍵の操作 → respond（signer-responses/<id>.json）。
+//   アプリ：pending で一覧を読み、承認の画面 → respond（signer-responses/<id>.json）。
 //   拡張：答えを takeResponse で読み（両方のファイルを消す）、core に返す。時間切れなら cancel。
 //
 // 待ちのファイルには、暗号化・復号の本文も入る（アプリが本人の鍵で操作するため）。答えたら・時間切れで消す。

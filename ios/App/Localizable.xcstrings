@@ -1210,16 +1210,6 @@
         }
       }
     },
-    "Approve (Face ID)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "承認（Face ID）"
-          }
-        }
-      }
-    },
     "Check that this is your npub before saving.": {
       "localizations": {
         "ja": {
@@ -1360,16 +1350,6 @@
         }
       }
     },
-    "Each signature still needs your approval and Face ID.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名のたびに、承認と Face ID が要ります。"
-          }
-        }
-      }
-    },
     "Epoch": {
       "localizations": {
         "ja": {
@@ -1386,16 +1366,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "期限"
-          }
-        }
-      }
-    },
-    "Face ID changed, so the owner key can't be used any more. Import it again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID の登録が変わったため、本人の鍵を使えなくなりました。取り込み直してください。"
           }
         }
       }
@@ -1600,16 +1570,6 @@
         }
       }
     },
-    "Remove the owner key (Face ID)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を消す（Face ID）"
-          }
-        }
-      }
-    },
     "Renewal": {
       "localizations": {
         "ja": {
@@ -1670,16 +1630,6 @@
         }
       }
     },
-    "Saved in the Keychain of this device. Each use needs Face ID.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の Keychain にあります。使うたびに Face ID が要ります。"
-          }
-        }
-      }
-    },
     "Settings › General › About › Certificate Trust Settings › turn on full trust for the nmesh CA.": {
       "localizations": {
         "ja": {
@@ -1726,16 +1676,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "手順"
-          }
-        }
-      }
-    },
-    "Stored only in this device's Keychain, behind Face ID. It is never logged, sent or exported.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の Keychain にだけ、Face ID つきで置きます。ログに書かず、送らず、書き出しません。"
           }
         }
       }
@@ -1920,46 +1860,6 @@
         }
       }
     },
-    "Face ID didn't match.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID が一致しませんでした。"
-          }
-        }
-      }
-    },
-    "Face ID is locked. Unlock the iPhone with the passcode, then try again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID がロックされています。パスコードで iPhone のロックを外してから、もう一度試してください。"
-          }
-        }
-      }
-    },
-    "Face ID is not set up on this iPhone. The owner key needs Face ID.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone で Face ID が設定されていません。本人の鍵には Face ID が要ります。"
-          }
-        }
-      }
-    },
-    "Face ID was cancelled.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID を取り消しました。"
-          }
-        }
-      }
-    },
     "Follow list": {
       "localizations": {
         "ja": {
@@ -2090,16 +1990,6 @@
         }
       }
     },
-    "The owner key can't be used. Face ID changed or the key was removed. Import it again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を使えません。Face ID の登録が変わったか、鍵が消されました。取り込み直してください。"
-          }
-        }
-      }
-    },
     "The request expired.": {
       "localizations": {
         "ja": {
@@ -2141,6 +2031,396 @@
     },
     "nsec1… / ncryptsec1…": {
       "shouldTranslate": false
+    },
+    "After connecting": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つないだあと"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許すこと"
+          }
+        }
+      }
+    },
+    "Allowed apps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許したアプリ"
+          }
+        }
+      }
+    },
+    "An app on this iPhone (not a website)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のアプリ（web サイトではない）"
+          }
+        }
+      }
+    },
+    "App": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリ"
+          }
+        }
+      }
+    },
+    "App on this iPhone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のアプリ"
+          }
+        }
+      }
+    },
+    "Apps and websites on this iPhone can sign with your Nostr key, like Amber. No network needed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のアプリや web サイトが、Amber のように、あなたの Nostr の鍵で署名できます。ネットワークはいりません。"
+          }
+        }
+      }
+    },
+    "Apps can't sign with it any more. Keep your own backup of the key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリはもうこの鍵で署名できません。鍵のバックアップはご自分で取っておいてください。"
+          }
+        }
+      }
+    },
+    "Ask every time": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毎回確認"
+          }
+        }
+      }
+    },
+    "Client key": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頼む側の鍵"
+          }
+        }
+      }
+    },
+    "Decrypt messages": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを復号"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外す"
+          }
+        }
+      }
+    },
+    "Disconnect this app?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリを外しますか？"
+          }
+        }
+      }
+    },
+    "Each request asks you here first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依頼のたびに、ここで確かめます。"
+          }
+        }
+      }
+    },
+    "Encrypt messages": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを暗号化"
+          }
+        }
+      }
+    },
+    "Kind number": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kind の番号"
+          }
+        }
+      }
+    },
+    "Last used %@ · %lld requests": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後に使った: %@ · %lld 件"
+          }
+        }
+      }
+    },
+    "Like Amber: apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amber のように、この iPhone のアプリや web サイトが nmesh に署名を頼めます。アプリごとに 1 回だけ許します。VPN がオンの間は、後ろでも動きます。"
+          }
+        }
+      }
+    },
+    "Not a website. The app's name isn't verified, so it is shown by its key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "web サイトではありません。アプリの名前は確かめられない（自己申告）ので、鍵で表示します。"
+          }
+        }
+      }
+    },
+    "Not used yet": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだ使っていません"
+          }
+        }
+      }
+    },
+    "Nothing (only the public key)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "なし（公開鍵だけ）"
+          }
+        }
+      }
+    },
+    "Policy": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "決まり"
+          }
+        }
+      }
+    },
+    "Remove the owner key?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本人の鍵を消しますか？"
+          }
+        }
+      }
+    },
+    "Safari reports the website; the page can't fake it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "web サイトは Safari が知らせるもので、ページは偽れません。"
+          }
+        }
+      }
+    },
+    "Saved only in this iPhone's Keychain (not synced, not backed up).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone の Keychain だけに保存（同期・バックアップしない）。"
+          }
+        }
+      }
+    },
+    "Sign automatically": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動で署名"
+          }
+        }
+      }
+    },
+    "Sign: %@ (kind %d)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名：%@（kind %d）"
+          }
+        }
+      }
+    },
+    "Sign: any kind (except nmesh)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名：どの kind も（nmesh のものを除く）"
+          }
+        }
+      }
+    },
+    "Signer running": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名役を動かす"
+          }
+        }
+      }
+    },
+    "Stored only in this iPhone's Keychain. It is never synced, logged, sent or exported.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone の Keychain だけに保存します。同期・ログ・送信・書き出しはしません。"
+          }
+        }
+      }
+    },
+    "Swipe to remove. Remove “any kind” to allow only the kinds you add. nmesh's own kinds are never allowed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スワイプで外せます。「どの kind も」を外すと、足した kind だけを許します。nmesh の kind は許しません。"
+          }
+        }
+      }
+    },
+    "The owner key isn't imported. Import it again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本人の鍵が取り込まれていません。取り込み直してください。"
+          }
+        }
+      }
+    },
+    "These are signed without asking.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらは確かめずに署名します。"
+          }
+        }
+      }
+    },
+    "This version stores the key differently. Import it again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この版では鍵の置き方が変わりました。取り込み直してください。"
+          }
+        }
+      }
+    },
+    "Unlock the iPhone once after it starts, then try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動のあと一度 iPhone のロックを解いてから、もう一度試してください。"
+          }
+        }
+      }
+    },
+    "Use as a Nostr signer only": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr の署名役としてだけ使う"
+          }
+        }
+      }
+    },
+    "Use it from Safari and other apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone の Safari などのアプリから使えます。アプリの NIP-46（bunker）のログインに貼り付けてください。"
+          }
+        }
+      }
+    },
+    "Website": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "web サイト"
+          }
+        }
+      }
+    },
+    "You can change this or disconnect later in Connections.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あとで「つなぎ先」で変えたり外したりできます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

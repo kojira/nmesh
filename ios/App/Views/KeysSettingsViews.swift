@@ -6,6 +6,7 @@ struct KeysView: View {
     var embedded = false
     @EnvironmentObject var model: AppModel
     @State private var importing = false
+    @State private var confirmRemove = false
     @State private var error: String?
 
     var body: some View {
@@ -22,11 +23,11 @@ struct KeysView: View {
                 switch model.signer.ownerState {
                 case .ready(let npub):
                     CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Text("Saved in the Keychain of this device. Each use needs Face ID.").font(.footnote).foregroundColor(.secondary)
-                    Button("Remove the owner key (Face ID)", role: .destructive) { remove() }
+                    Text("Saved only in this iPhone's Keychain (not synced, not backed up).").font(.footnote).foregroundColor(.secondary)
+                    Button("Remove the owner key", role: .destructive) { confirmRemove = true }
                 case .needsReimport(let npub):
                     CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Label("Face ID changed, so the owner key can't be used any more. Import it again.", systemImage: "exclamationmark.triangle.fill")
+                    Label("This version stores the key differently. Import it again.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundColor(.orange)
                     Button { importing = true } label: { Label("Import again", systemImage: "square.and.arrow.down") }
                 case .none:
@@ -40,6 +41,14 @@ struct KeysView: View {
                 Text("Your Nostr key. nmesh doesn't create or export it: keep your own backup outside nmesh.")
             }
             Section {
+                if !model.joined {
+                    // ネットワークに入っていないとき：VPN は署名役だけ（経路なし）。後ろでも頼めるように VPN で動かす
+                    Toggle(isOn: Binding(get: { model.tunnel.isOn }, set: { model.tunnel.setOn($0) })) {
+                        Text("Signer running")
+                    }
+                    .disabled(model.signer.ownerState == .none)
+                    if let p = model.tunnel.problem { ErrorText(title: p, detail: model.tunnel.problemDetail) }
+                }
                 NavigationLink(destination: ConnectionsView()) {
                     HStack {
                         Text("Signer (NIP-46)")
@@ -48,28 +57,22 @@ struct KeysView: View {
                     }
                 }
             } footer: {
-                Text("Other devices in the mesh can ask this iPhone to sign with the owner key. Only from inside the mesh.")
+                Text("Like Amber: apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.")
             }
-            Section {
-                CopyRow(title: "Device key", value: model.deviceNpub, display: shortKey(model.deviceNpub))
-            } footer: {
-                Text("The key on the member list. Separate from the owner key.")
+            if model.joined {
+                Section {
+                    CopyRow(title: "Device key", value: model.deviceNpub, display: shortKey(model.deviceNpub))
+                } footer: {
+                    Text("The key on the member list. Separate from the owner key.")
+                }
             }
         }
         .navigationTitle(Text("Keys"))
         .sheet(isPresented: $importing) { OwnerImportView(done: { importing = false }) }
-    }
-
-    private func remove() {
-        Task {
-            do {
-                try await model.removeOwnerKey()
-                error = nil
-            } catch let e as NSError where e.domain == "com.apple.LocalAuthentication" && e.code == -2 {
-                // 取り消した
-            } catch {
-                self.error = error.localizedDescription
-            }
+        .confirmationDialog(Text("Remove the owner key?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { Task { await model.removeOwnerKey() } }
+        } message: {
+            Text("Apps can't sign with it any more. Keep your own backup of the key.")
         }
     }
 }
@@ -98,7 +101,7 @@ struct OwnerImportView: View {
                         SecureField("Passphrase", text: $passphrase)
                     }
                 } footer: {
-                    Text("Stored only in this device's Keychain, behind Face ID. It is never logged, sent or exported.")
+                    Text("Stored only in this iPhone's Keychain. It is never synced, logged, sent or exported.")
                 }
                 if let preview {
                     Section {

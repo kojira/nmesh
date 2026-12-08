@@ -2,9 +2,9 @@ import Combine
 import SwiftUI
 import UserNotifications
 
-/// アプリの側の署名役（DESIGN.md §19.2）：拡張が App Group に書いた承認の待ちを読み、承認の画面を出す。
-/// 承認 → Face ID → 本人の鍵の操作（このプロセスの中だけ）→ 結果を App Group に書き、拡張へ合図。
-/// 拡張は結果を core に返すだけ（本人の鍵は読まない）。
+/// アプリの側の署名役（DESIGN.md §19.8）：拡張が App Group に書いた承認の待ちを読み、承認の画面を出す。
+/// connect（新しい頼む側）は 1 回だけ許し、決まり（自動で署名・毎回確認）を選ぶ。毎回確認の頼む側の依頼は、
+/// 「承認」を押すと拡張が Keychain の本人の鍵で行う。
 @MainActor
 final class SignerModel: NSObject, ObservableObject {
     struct Item: Identifiable, Equatable {
@@ -64,7 +64,7 @@ final class SignerModel: NSObject, ObservableObject {
         }
         if next != items { items = next }
         #if DEBUG
-        // -nmeshSignerAutoApprove 1（sim-test.sh）：画面の「承認」を自動で押す。Face ID と本人の鍵の操作は本物の道
+        // -nmeshSignerAutoApprove 1（sim-test.sh）：画面の「承認」を自動で押す（connect は「自動で署名」）
         if UserDefaults.standard.bool(forKey: "nmeshSignerAutoApprove"), let item = items.first, !autoApproving.contains(item.id) {
             autoApproving.insert(item.id)
             log.append("signer: auto-approve (DEBUG) \(item.request.method)")
@@ -82,53 +82,12 @@ final class SignerModel: NSObject, ObservableObject {
         log.append("signer: denied \(item.request.method)")
     }
 
-    /// 承認：connect は Face ID なし（本人の鍵を使わない）。ほかは Face ID のあと、本人の鍵で 1 回だけ操作する。
-    func approve(_ item: Item) {
+    /// 許す：connect は頼む側の決まり policy（auto＝自動で署名、ask＝毎回確認）を付けて。ほかの依頼（毎回確認の頼む側）は、
+    /// 拡張が Keychain の本人の鍵で行う。
+    func approve(_ item: Item, policy: String = "auto") {
         let req = item.request
-        if req.method == "connect" {
-            answer(item, approved: true, result: nil)
-            log.append("signer: approved connect")
-            return
-        }
-        let raw = item.record.request
-        let reason = NSLocalizedString("Sign with the owner key", comment: "")
-        Task.detached {
-            do {
-                let result = try OwnerKeyStore.withSecret(reason: reason) { sk in try Self.perform(raw: raw, req: req, sk: sk) }
-                await MainActor.run {
-                    self.answer(item, approved: true, result: result)
-                    self.log.append("signer: approved \(req.method)")
-                }
-            } catch let e as OwnerKeyError where e.cancelled {
-                // Face ID を取り消した：待ちは残す（もう一度押せる）
-            } catch {
-                await MainActor.run {
-                    self.error = error.localizedDescription
-                    self.reloadOwner()
-                }
-            }
-        }
-    }
-
-    /// 本人の鍵の操作。request の event は、core が渡したものをそのまま署名する（core が中身を確かめ直す）。
-    nonisolated static func perform(raw: String, req: SignerApprovalRequest, sk: String) throws -> String {
-        switch req.method {
-        case "sign_event":
-            guard let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any], let ev = obj["event"],
-                  let d = try? JSONSerialization.data(withJSONObject: ev), let s = String(data: d, encoding: .utf8) else {
-                throw CoreError(detail: "bad request")
-            }
-            return try Core.ownerSignEvent(sk: sk, eventJSON: s)
-        case "nip04_encrypt", "nip44_encrypt", "nip04_decrypt", "nip44_decrypt":
-            let parts = req.method.split(separator: "_")
-            let scheme = String(parts[0])
-            guard let peer = req.peer, let text = req.input else { throw CoreError(detail: "bad request") }
-            return parts[1] == "encrypt"
-                ? try Core.ownerEncrypt(sk: sk, scheme: scheme, peer: peer, text: text)
-                : try Core.ownerDecrypt(sk: sk, scheme: scheme, peer: peer, text: text)
-        default:
-            throw CoreError(detail: "unknown method")
-        }
+        answer(item, approved: true, result: req.method == "connect" ? policy : nil)
+        log.append("signer: approved \(req.method)\(req.method == "connect" ? " (" + policy + ")" : "")")
     }
 
     private func answer(_ item: Item, approved: Bool, result: String?) {
@@ -153,13 +112,13 @@ final class SignerModel: NSObject, ObservableObject {
            p.hasPrefix("nsec1") || p.hasPrefix("ncryptsec1") {
             UIPasteboard.general.string = ""
         }
-        log.append("owner key imported to the Keychain (Face ID)")
+        log.append("owner key imported to the Keychain")
         reloadOwner()
         return Core.npub(hex: k.pubkey)
     }
 
-    func removeOwner() async throws {
-        try await OwnerKeyStore.remove(reason: NSLocalizedString("Remove the owner key", comment: ""))
+    func removeOwner() {
+        OwnerKeyStore.remove()
         log.append("owner key removed from the Keychain")
         reloadOwner()
     }

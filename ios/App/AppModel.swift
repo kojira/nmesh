@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
         tunnel.load()
         #if DEBUG
         importOwnerForTestIfRequested()
+        if UserDefaults.standard.bool(forKey: "nmeshLocalSigner") { debugRun.startLocalSignerOnly() }
         debugRun.autoRunIfRequested()
         // -nmeshOpenURL <nmesh://invite/…>：リンクで開いたのと同じ処理（simctl openurl の確認ダイアログを避ける）
         if let s = UserDefaults.standard.string(forKey: "nmeshOpenURL"), let url = URL(string: s) { handleURL(url) }
@@ -248,10 +249,14 @@ final class AppModel: ObservableObject {
         return npub
     }
 
-    /// Face ID のあとで消す。
-    func removeOwnerKey() async throws {
-        try await signer.removeOwner()
+    /// 消す（画面で確かめてから）。この iPhone の中の署名役も止める。
+    func removeOwnerKey() async {
+        signer.removeOwner()
         reloadOwnerKey()
+        #if DEBUG
+        if debugRun.running { Core.stopLocalSigner(); return }
+        #endif
+        await tunnel.stopSigner()
     }
 
     /// 本人の鍵を取り込んだあと、動いている core で署名役を始める（拡張か、Debug のアプリ内の実行）。

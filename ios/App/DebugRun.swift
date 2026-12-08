@@ -17,7 +17,9 @@ import SwiftUI
 ///   -nmeshTab devices     Debug タブではなく端末の一覧を開く（core はアプリの中で動かしたまま）
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
 ///   -nmeshSignerBunker <nmesh|app>  署名役を始めたら bunker:// を bunker.txt に書く（sim-test.sh の署名役の試験）
-///   -nmeshSignerAutoApprove 1       承認の画面の「承認」を自動で押す（Face ID と本人の鍵の操作は本物の道。SignerModel）
+///   -nmeshSignerAutoApprove 1       承認の画面の「承認」・「許可」を自動で押す（connect は「自動で署名」。SignerModel）
+///   -nmeshLocalSigner 1             メッシュなしで、この iPhone の中の署名役（ws://127.0.0.1:4869）だけをアプリの中で始め、
+///                                   bunker:// を local-bunker.txt に書く（sim-local-signer-test.sh）
 ///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
@@ -52,6 +54,18 @@ final class DebugRunner: ObservableObject {
 
     private func appendLog(_ line: String) { debugLog?.log(line) }
 
+    /// メッシュなしで、この iPhone の中の署名役だけをアプリのプロセスで始める（-nmeshLocalSigner 1）。
+    func startLocalSignerOnly() {
+        let bridge = signerBridge
+        let dir = self.dir
+        DispatchQueue.global().async {
+            guard bridge.startLocal() else { return }
+            var err: NSError?
+            let uri = NmeshLocalSignerBunker(dir.path, &err)
+            if err == nil { try? (uri + "\n").write(to: dir.appendingPathComponent("local-bunker.txt"), atomically: true, encoding: .utf8) }
+        }
+    }
+
     /// 署名役を始める（本人の鍵を取り込んでいれば）。core の起動を待つので、画面のスレッドでは待たない。
     func startSigner() {
         guard running else { return }
@@ -61,6 +75,7 @@ final class DebugRunner: ObservableObject {
         DispatchQueue.global().async {
             // 名簿に自分が載るまで待つ（署名役のリレーは自分のメッシュ IP で待つ）
             for _ in 0..<120 where Self.myIP(NmeshStatus()) == nil { Thread.sleep(forTimeInterval: 0.5) }
+            bridge.startLocal()
             guard bridge.start(), let kind else { return }
             var err: NSError?
             let uri = NmeshSignerBunker(dir.path, kind, &err)

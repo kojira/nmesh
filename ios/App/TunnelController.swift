@@ -158,4 +158,7 @@ final class TunnelController: ObservableObject {
 
     /// 本人の鍵を取り込んだあと、拡張で署名役を始める（VPN がオンのとき）。
     func startSigner() async { _ = await send("signer-start") }
+
+    /// 本人の鍵を消したあと、この iPhone の中の署名役を止める。
+    func stopSigner() async { _ = await send("signer-stop") }
 }

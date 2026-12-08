@@ -5,21 +5,19 @@
 #
 # シミュレータでは Packet Tunnel の拡張は動かない（§16）。そこで Debug のアプリ内の実行（DebugRun.swift）で、
 # core と署名役をアプリのプロセスの中で動かす。承認役は拡張と同じ SignerBridge（App Group の待ちのファイル、
-# Darwin の通知、120 秒）、アプリの側も同じ SignerModel（承認 → Face ID → 本人の鍵の操作 → 答えを書く）。
-# 違うのは「承認」のボタンを -nmeshSignerAutoApprove 1 で自動で押すことだけ。Face ID はシミュレータの登録と一致の合図。
+# Darwin の通知、120 秒）、アプリの側も同じ SignerModel（承認 → 答えを書く → 拡張の側が Keychain の本人の鍵で操作）。
+# 違うのは「承認」のボタンを -nmeshSignerAutoApprove 1 で自動で押すことだけ。
 #
 # やること:
 #   1. アプリを ad-hoc で署名して作る（SIM_ADHOC_SIGN=1。Keychain と App Group の entitlements が効く）
-#   2. シミュレータの Face ID を登録する（notifyutil の enrollmentChanged）
 #   3. Mac 側のテスト用メッシュ（userspace、CA つき）にアプリの端末を足し、招待とサーバー証明書を App Group へ置く
-#   4. 試験の中で作った使い捨ての本人の鍵（hex）を owner-import.txt に置く。アプリが Face ID つきの Keychain に取り込む
+#   4. 試験の中で作った使い捨ての本人の鍵（hex）を owner-import.txt に置く。アプリが Keychain に取り込む
 #   5. アプリが join → Start → 署名役を始め、bunker:// を書く（-nmeshSignerBunker nmesh）
-#   6. Mac の nmesh owner connect（connect の承認）→ owner adopt（kind 21780 の sign_event、承認 → Face ID の一致 → 署名）
+#   6. Mac の nmesh owner connect（connect の承認）→ owner adopt（kind 21780 の sign_event、承認 → 署名）
 #   7. adopt が署名を確かめ（signAdminSet）、名簿の owner が使い捨ての鍵の公開鍵になっていること
 # 実際のリレー（config の既定）と STUN を使うので、インターネットにつながっている必要がある。
 #
 # 環境変数: NMESH_BUNDLE_ID、NMESH_SKIP_BUILD=1、WAIT=秒（既定 90）、KEEP=1（sim-test.sh と同じ）
-#           NO_FACEID_MATCH=1  Face ID の一致を送らない（承認が 120 秒で時間切れになり、adopt が失敗することを確かめる）
 set -eu
 cd "$(dirname "$0")"
 IOS=$(pwd)
@@ -37,9 +35,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/nmesh-sim-signer.XXXXXX")
 MACPID=
 BOOTED_HERE=
 UDID=
-MATCHPID=
 cleanup() {
-	[ -n "$MATCHPID" ] && kill "$MATCHPID" 2>/dev/null || true
 	[ -n "${KEEP:-}" ] && { echo "KEEP=1: $TMP を残しました"; return; }
 	[ -n "$UDID" ] && xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
 	[ -n "$MACPID" ] && kill "$MACPID" 2>/dev/null && wait "$MACPID" 2>/dev/null || true
@@ -66,9 +62,6 @@ if ! xcrun simctl list devices | grep "$UDID" | grep -q Booted; then
 fi
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 echo "シミュレータ: $SIM"
-# Face ID を登録する（Simulator の Features › Face ID › Enrolled と同じ合図）
-xcrun simctl spawn "$UDID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
-xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit.enrollmentChanged
 
 # ---- アプリ ----
 if [ -z "${NMESH_SKIP_BUILD:-}" ]; then
@@ -130,19 +123,13 @@ while [ ! -s "$STATE/bunker.txt" ]; do
 done
 OWNER_NPUB=$(sed -n 's/^ok //p' "$STATE/owner-import.result")
 [ -n "$OWNER_NPUB" ] || { echo "失敗: 本人の鍵の取り込み: $(cat "$STATE/owner-import.result")" >&2; exit 1; }
-echo "本人の鍵を取り込みました（Face ID つきの Keychain）"
+echo "本人の鍵を取り込みました（Keychain）"
 [ ! -e "$STATE/owner-import.txt" ] || { echo "失敗: owner-import.txt が消えていない" >&2; exit 1; }
 BUNKER=$(cat "$STATE/bunker.txt")
 case "$BUNKER" in bunker://*relay=wss%3A%2F%2Fsim1.*%2Fnip46*) ;; *) echo "失敗: bunker の形: $(echo "$BUNKER" | hide)" >&2; exit 1 ;; esac
 echo "署名役が始まりました（起動から $(($(date +%s) - T0)) 秒）"
 
-# Face ID の一致の合図を送り続ける（承認のたびに Face ID が出る。出ていなければ何も起きない）
-if [ -z "${NO_FACEID_MATCH:-}" ]; then
-	(while :; do xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match >/dev/null 2>&1; sleep 1; done) &
-	MATCHPID=$!
-fi
-
-# ---- Mac：NIP-46 で connect → adopt（sign_event 21780 → 承認 → Face ID → 署名 → 確かめる）----
+# ---- Mac：NIP-46 で connect → adopt（sign_event 21780 → 承認 → 署名 → 確かめる）----
 ok=
 for _ in 1 2 3 4 5 6; do
 	# WireGuard のハンドシェイクを待つ（最初は届かないことがある）。secret は 1 回限りなので、そのたびにアプリに出し直させる
@@ -161,13 +148,11 @@ echo "owner connect: $(hide <"$TMP/connect.out" | tail -1)"
 T1=$(date +%s)
 if ! N owner adopt --yes >"$TMP/adopt.out" 2>&1; then
 	echo "adopt: 失敗（$(($(date +%s) - T1)) 秒）: $(hide <"$TMP/adopt.out" | tail -2)"
-	[ -n "${NO_FACEID_MATCH:-}" ] && { echo "NO_FACEID_MATCH=1: 期待どおり、Face ID なしでは署名されませんでした"; exit 0; }
 	hide <"$STATE/debug.log" | tail -30 >&2
 	hide <"$STATE/app.log" | tail -10 >&2
 	exit 1
 fi
-[ -z "${NO_FACEID_MATCH:-}" ] || { echo "失敗: Face ID なしで署名された" >&2; exit 1; }
-echo "owner adopt: 成功（承認・Face ID・署名で $(($(date +%s) - T1)) 秒）"
+echo "owner adopt: 成功（承認・署名で $(($(date +%s) - T1)) 秒）"
 # 名簿の owner（hex）が、アプリに取り込んだ鍵の npub と同じか（bech32 で npub にして比べる）
 python3 - "$MAC/admin-roster.json" "$OWNER_NPUB" <<'EOF'
 import json, sys

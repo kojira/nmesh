@@ -85,7 +85,14 @@ struct SignerClient: Codable, Hashable, Identifiable {
     let kind: String
     let perms: [String]?
     let added: Int64
+    /// つないだときの HTTP の Origin（Safari の web アプリ。ページは偽れない）。ネイティブのアプリでは nil。
+    let origin: String?
+    /// "auto"（自動で署名）か "ask"（毎回確認）。
+    let policy: String?
+    let last_used: Int64?
+    let count: Int64?
     var id: String { client }
+    var isLocal: Bool { device == "local" }
 }
 
 /// core.SignerApprovalRequest：承認の画面に出す中身（App Group の待ちのファイルの request）。
@@ -117,6 +124,8 @@ struct SignerApprovalRequest: Codable, Hashable {
     let preview: String?
     let input: String?
     let admin_set: AdminSetDiff?
+    /// この iPhone の中のリレーへのつなぎの Origin（Safari の web アプリ）。
+    let origin: String?
 
     /// nmesh の kind（21777〜21780）か。
     var isNmeshKind: Bool { (21777...21780).contains(event_kind ?? 0) }
@@ -234,6 +243,27 @@ enum Core {
 
     /// bunker://（kind は "nmesh" か "app"。10 分、1 回限り）。
     static func signerBunker(kind: String) throws -> String { try call { NmeshSignerBunker(dir, kind, $0) } }
+
+    /// この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1:4869、10 分、1 回限り）。
+    static func localSignerBunker() throws -> String { try call { NmeshLocalSignerBunker(dir, $0) } }
+
+    static var localSignerPort: Int { Int(NmeshLocalSignerPort) }
+
+    static func stopLocalSigner() { NmeshStopLocalSigner() }
+
+    /// 頼む側の決まり（"auto" か "ask"）。同じ Origin の頼む側もまとめて変わる。
+    static func signerSetPolicy(_ client: String, policy: String) throws {
+        var err: NSError?
+        NmeshSignerSetPolicy(dir, client, policy, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+    }
+
+    /// 頼む側の許す perms（"sign_event:1,nip44_encrypt" の形）。
+    static func signerSetPerms(_ client: String, perms: String) throws {
+        var err: NSError?
+        NmeshSignerSetPerms(dir, client, perms, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+    }
 
     static func signerClients() throws -> [SignerClient] {
         try decode([SignerClient].self, call { NmeshSignerClients(dir, $0) })

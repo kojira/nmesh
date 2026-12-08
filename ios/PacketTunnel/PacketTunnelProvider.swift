@@ -6,6 +6,9 @@ import os
 
 // nmesh の Go の core をこのプロセスの中で動かし、packetFlow とつなぐ。
 // 経路はメッシュの範囲だけ、DNS は名簿のドメインだけ（matchDomains）。
+// 本人の鍵を取り込んでいれば、この iPhone の中の NIP-46 の署名役（ws://127.0.0.1:4869、Amber のように）も動かす。
+// VPN の拡張は後ろでも動き続けるので、Safari の web アプリが後ろからでも頼める。ネットワークに参加していなければ、
+// 経路のない VPN で署名役だけを動かす（DESIGN.md §19.8）。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = os.Logger(subsystem: StateDirectory.bundleIdentifier, category: "tunnel")
     private var pathMonitor: NWPathMonitor?
@@ -23,6 +26,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         NmeshSetLogger(GoLogger(log: log, file: fileLog))
+        signer.startLocal()
+        var infoErr: NSError?
+        let info = NmeshInfo(StateDirectory.path, &infoErr)
+        struct Joined: Decodable { let joined: Bool }
+        if (try? JSONDecoder().decode(Joined.self, from: Data(info.utf8)))?.joined != true {
+            // 参加していない：署名役だけ（経路も DNS もない VPN）
+            setTunnelNetworkSettings(Self.signerOnlySettings()) { error in completionHandler(error) }
+            return
+        }
         NmeshSetPacketWriter(FlowWriter(flow: packetFlow))
         // アプリが providerConfiguration で渡した設定（なければ同じ既定）
         let proto = protocolConfiguration as? NETunnelProviderProtocol
@@ -59,6 +71,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         running = false
         pathMonitor?.cancel()
         pathMonitor = nil
+        NmeshStopLocalSigner()
         NmeshStop()
         completionHandler()
     }
@@ -68,6 +81,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     //   "ping <名前|IP>" → {"ms":…} か {"error":"…"}
     //   "reload"         → 管理の操作で変えた名簿と鍵を読み直し、メンバーへ合図（{"ok":true}）
     //   "signer-start"   → 本人の鍵を取り込んだあと、署名役を始める（{"ok":true|false}）
+    //   "signer-stop"    → 本人の鍵を消したあと、この iPhone の中の署名役を止める
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         let msg = String(data: messageData, encoding: .utf8) ?? ""
         if msg.hasPrefix("ping ") {
@@ -88,9 +102,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             return
         }
+        if msg == "signer-stop" {
+            NmeshStopLocalSigner()
+            completionHandler?(Data(#"{"ok":true}"#.utf8))
+            return
+        }
         if msg == "signer-start" {
-            DispatchQueue.global().async { [signer] in
-                let ok = signer.start()
+            DispatchQueue.global().async { [signer, running] in
+                let local = signer.startLocal()
+                let ok = (running ? signer.start() : false) || local
                 completionHandler?(Data(#"{"ok":\#(ok)}"#.utf8))
             }
             return
@@ -122,6 +142,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.waitForRoster(deadline: deadline, done: done)
         }
+    }
+
+    /// 署名役だけのとき：経路も DNS もない（ほかの通信はトンネルを通らない）。アドレスは使われない予約の範囲。
+    static func signerOnlySettings() -> NEPacketTunnelNetworkSettings {
+        let s = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        let v4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.255"])
+        v4.includedRoutes = []
+        s.ipv4Settings = v4
+        s.mtu = 1280
+        return s
     }
 
     static func settings(for st: CoreStatus) -> NEPacketTunnelNetworkSettings {

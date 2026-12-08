@@ -1,12 +1,15 @@
 import SwiftUI
 
-// NIP-46 の署名役の画面（DESIGN.md §19.1・§19.4、§19.5 の 8）：承認、つなぎ先、メッシュの CA の手順。
+// NIP-46 の署名役の画面（DESIGN.md §19.8）：承認、つなぎ先。
 
-/// 承認の画面。押せるのは「拒否」と「承認（Face ID）」だけ。閉じても待ちは残る（120 秒で切れる）。
+/// 承認の画面。connect（新しい頼む側）は決まり（自動で署名・毎回確認）を選んで「許可」。毎回確認の頼む側の依頼は「承認」。
+/// 閉じても待ちは残る（120 秒で切れる）。
 struct SignerApprovalView: View {
     let item: SignerModel.Item
     @EnvironmentObject var model: AppModel
+    @State private var policy = "auto"
     private var req: SignerApprovalRequest { item.request }
+    private var isLocal: Bool { req.device_pubkey == "local" }
 
     var body: some View {
         NavigationView {
@@ -19,12 +22,25 @@ struct SignerApprovalView: View {
                     }
                 }
                 Section {
-                    LabeledRow(title: "Device", value: req.device_name.isEmpty ? shortKey(Core.npub(hex: req.device_pubkey)) : req.device_name)
-                    LabeledRow(title: "Device key", value: shortKey(Core.npub(hex: req.device_pubkey)))
-                    LabeledRow(title: "Client", value: shortKey(Core.npub(hex: req.client_pubkey)))
-                    LabeledRow(title: "Client type", value: req.client_kind == "nmesh" ? "nmesh" : NSLocalizedString("Other app", comment: ""))
+                    if isLocal {
+                        if let o = req.origin {
+                            LabeledRow(title: "Website", value: o)
+                        } else {
+                            LabeledRow(title: "App", value: NSLocalizedString("An app on this iPhone (not a website)", comment: ""))
+                        }
+                        LabeledRow(title: "Client key", value: shortKey(Core.npub(hex: req.client_pubkey)))
+                    } else {
+                        LabeledRow(title: "Device", value: req.device_name.isEmpty ? shortKey(Core.npub(hex: req.device_pubkey)) : req.device_name)
+                        LabeledRow(title: "Device key", value: shortKey(Core.npub(hex: req.device_pubkey)))
+                        LabeledRow(title: "Client", value: shortKey(Core.npub(hex: req.client_pubkey)))
+                        LabeledRow(title: "Client type", value: req.client_kind == "nmesh" ? "nmesh" : NSLocalizedString("Other app", comment: ""))
+                    }
                 } header: {
                     Text("Who is asking")
+                } footer: {
+                    if isLocal && req.origin != nil {
+                        Text("Safari reports the website; the page can't fake it.")
+                    }
                 }
                 Section {
                     LabeledRow(title: "Method", value: req.method)
@@ -32,6 +48,20 @@ struct SignerApprovalView: View {
                     summary
                 } header: {
                     Text("What")
+                }
+                if req.method == "connect" {
+                    Section {
+                        Picker("Policy", selection: $policy) {
+                            Text("Sign automatically").tag("auto")
+                            Text("Ask every time").tag("ask")
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } header: {
+                        Text("After connecting")
+                    } footer: {
+                        Text("You can change this or disconnect later in Connections.")
+                    }
                 }
                 if let d = req.admin_set { adminSetSection(d) }
                 if let e = model.signer.error {
@@ -48,11 +78,11 @@ struct SignerApprovalView: View {
                     Button("Deny", role: .destructive) { model.signer.deny(item) }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(req.method == "connect" ? "Allow" : "Approve (Face ID)") {
+                    Button(req.method == "connect" ? "Allow" : "Approve") {
                         model.signer.error = nil
-                        model.signer.approve(item)
+                        model.signer.approve(item, policy: policy)
                     }
-                    .disabled(req.method != "connect" && !ownerReady)
+                    .disabled(!ownerReady)
                 }
             }
         }
@@ -84,10 +114,14 @@ struct SignerApprovalView: View {
                 Text("No signing permissions").foregroundColor(.secondary)
             }
             ForEach(perms, id: \.self) { p in
-                Text(verbatim: p).font(.system(.footnote, design: .monospaced))
+                Text(verbatim: Self.permLabel(p)).font(.footnote)
                     .foregroundColor(Self.isNmeshPerm(p) ? .red : .primary)
             }
-            Text("Each signature still needs your approval and Face ID.").font(.footnote).foregroundColor(.secondary)
+            if policy == "auto" {
+                Text("These are signed without asking.").font(.footnote).foregroundColor(.secondary)
+            } else {
+                Text("Each request asks you here first.").font(.footnote).foregroundColor(.secondary)
+            }
         case "sign_event":
             if let ev = req.event { eventSummary(ev) }
         case "nip04_encrypt", "nip44_encrypt":
@@ -146,6 +180,19 @@ struct SignerApprovalView: View {
         }
     }
 
+    /// "sign_event:1" → 「署名：Note (1)」のように。
+    static func permLabel(_ p: String) -> String {
+        let parts = p.split(separator: ":", maxSplits: 1).map(String.init)
+        switch parts[0] {
+        case "sign_event":
+            if parts.count == 2, let k = Int(parts[1]) { return String(format: NSLocalizedString("Sign: %@ (kind %d)", comment: ""), kindName(k), k) }
+            return NSLocalizedString("Sign: any kind (except nmesh)", comment: "")
+        case "nip04_encrypt", "nip44_encrypt": return NSLocalizedString("Encrypt messages", comment: "") + " (\(parts[0].prefix(5)))"
+        case "nip04_decrypt", "nip44_decrypt": return NSLocalizedString("Decrypt messages", comment: "") + " (\(parts[0].prefix(5)))"
+        default: return p
+        }
+    }
+
     static func isNmeshPerm(_ p: String) -> Bool {
         guard let k = Int(p.split(separator: ":").last ?? "") else { return false }
         return (21777...21780).contains(k)
@@ -174,15 +221,35 @@ struct SignerApprovalView: View {
     }
 }
 
-/// つなぎ先：bunker:// を出す（QR・コピー、10 分・1 回限り）、つないだ頼む側の一覧と許可、外す。
+/// つなぎ先（Amber のように）：この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1、コピーと QR、10 分・1 回限り）、
+/// 許したアプリ（web アプリは Origin ごと）の決まり・最後に使った時刻・回数、外す・種類を絞る。
 struct ConnectionsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var kind = "app"
     @State private var bunker: String?
     @State private var bunkerExpires = Date()
     @State private var clients: [SignerClient] = []
-    @State private var revoking: SignerClient?
+    @State private var revoking: ClientGroup?
     @State private var error: String?
+
+    /// 1 行：web アプリは Origin ごと（ログインし直した頼む側の鍵はまとめる）、ほかは頼む側の鍵ごと。
+    struct ClientGroup: Identifiable, Hashable {
+        let clients: [SignerClient]
+        var first: SignerClient { clients[0] }
+        var id: String { first.origin ?? first.client }
+        var lastUsed: Int64 { clients.compactMap(\.last_used).max() ?? 0 }
+        var count: Int64 { clients.compactMap(\.count).reduce(0, +) }
+    }
+
+    private var groups: [ClientGroup] {
+        var order: [String] = []
+        var by: [String: [SignerClient]] = [:]
+        for c in clients {
+            let k = c.origin.map { "o:" + $0 } ?? "c:" + c.client
+            if by[k] == nil { order.append(k) }
+            by[k, default: []].append(c)
+        }
+        return order.map { ClientGroup(clients: by[$0]!) }
+    }
 
     var body: some View {
         Form {
@@ -192,15 +259,6 @@ struct ConnectionsView: View {
                 }
             }
             Section {
-                Picker("Client type", selection: $kind) {
-                    Text("Other app (login)").tag("app")
-                    Text("nmesh (manage this network)").tag("nmesh")
-                }
-                .onChange(of: kind) { _ in bunker = nil }
-                if kind == "nmesh" {
-                    Label("This client can change the network's admin devices. Use it only for the nmesh command.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.red).font(.footnote)
-                }
                 if let bunker, bunkerExpires > Date() {
                     QRCodeView(text: bunker).frame(maxWidth: 260).frame(maxWidth: .infinity)
                     CopyRow(title: "bunker://", value: bunker, display: shortKey(bunker))
@@ -212,54 +270,28 @@ struct ConnectionsView: View {
                     }
                 } else {
                     Button { makeBunker() } label: { Label("Show a connection string", systemImage: "qrcode") }
-                        .disabled(!model.joined)
+                        .disabled(model.signer.ownerState == .none)
                 }
             } header: {
                 Text("Add a connection")
             } footer: {
-                Text("Works only from inside the mesh (VPN on). Don't send it through Nostr; show the QR or use copy and paste.")
+                Text("Use it from Safari and other apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.")
             }
             Section {
-                if clients.isEmpty {
+                if groups.isEmpty {
                     Text("No connections yet.").foregroundColor(.secondary)
                 }
-                ForEach(clients) { c in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(c.device_name ?? shortKey(Core.npub(hex: c.device)))
-                            Text(c.kind == "nmesh" ? "nmesh" : NSLocalizedString("Other app", comment: ""))
-                                .font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(c.kind == "nmesh" ? Color.red.opacity(0.15) : Color.secondary.opacity(0.15)).cornerRadius(4)
-                            Spacer()
-                            Button("Revoke", role: .destructive) { revoking = c }.buttonStyle(.borderless)
-                        }
-                        Text(verbatim: shortKey(Core.npub(hex: c.client))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
-                        Text(verbatim: (c.perms ?? []).joined(separator: ", ")).font(.system(.caption, design: .monospaced))
-                    }
+                ForEach(groups) { g in
+                    NavigationLink(destination: ClientDetailView(group: g, onChange: load)) { ClientRow(group: g) }
                 }
             } header: {
-                Text("Connected clients")
+                Text("Allowed apps")
             }
             if let error { Section { ErrorText(title: "Couldn't change the connections", detail: error) } }
-            Section {
-                NavigationLink(destination: CAProfileView()) { Text("Use from Safari on this iPhone") }
-            }
         }
         .navigationTitle(Text("Connections"))
         .onAppear(perform: load)
         .refreshable { load() }
-        .confirmationDialog(Text("Revoke this connection?"), isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
-                            titleVisibility: .visible) {
-            Button("Revoke", role: .destructive) {
-                if let c = revoking {
-                    do { try Core.signerRevoke(c.client); error = nil } catch { self.error = error.localizedDescription }
-                }
-                revoking = nil
-                load()
-            }
-        } message: {
-            Text("It can't ask this iPhone any more. To use it again, connect again with a new string.")
-        }
     }
 
     private func load() {
@@ -268,12 +300,146 @@ struct ConnectionsView: View {
 
     private func makeBunker() {
         do {
-            bunker = try Core.signerBunker(kind: kind)
+            bunker = try Core.localSignerBunker()
             bunkerExpires = Date().addingTimeInterval(600)
             error = nil
+            Task { await model.startSigner() } // 動いていなければ始める
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// 許したアプリの 1 行：Origin（なければ自己申告の名前はないので「この iPhone のアプリ」と鍵）、決まり、最後に使った時刻と回数。
+struct ClientRow: View {
+    let group: ConnectionsView.ClientGroup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(verbatim: ClientRow.title(group.first))
+                Spacer()
+                Text(group.first.policy == "auto" ? "Sign automatically" : "Ask every time")
+                    .font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(group.first.policy == "auto" ? Color.green.opacity(0.15) : Color.secondary.opacity(0.15)).cornerRadius(4)
+            }
+            if group.first.origin == nil {
+                Text(verbatim: shortKey(Core.npub(hex: group.first.client))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+            }
+            Text(ClientRow.usage(group)).font(.caption).foregroundColor(.secondary)
+        }
+    }
+
+    static func title(_ c: SignerClient) -> String {
+        if let o = c.origin { return o.replacingOccurrences(of: "https://", with: "") }
+        if c.isLocal { return NSLocalizedString("App on this iPhone", comment: "") }
+        return c.device_name ?? shortKey(Core.npub(hex: c.device))
+    }
+
+    static func usage(_ g: ConnectionsView.ClientGroup) -> String {
+        guard g.lastUsed > 0 else { return NSLocalizedString("Not used yet", comment: "") }
+        let f = RelativeDateTimeFormatter()
+        let when = f.localizedString(for: Date(timeIntervalSince1970: TimeInterval(g.lastUsed)), relativeTo: Date())
+        return String(format: NSLocalizedString("Last used %@ · %lld requests", comment: ""), when, g.count)
+    }
+}
+
+/// 許したアプリの詳細：決まり（自動で署名・毎回確認）、許す種類、外す。
+struct ClientDetailView: View {
+    let group: ConnectionsView.ClientGroup
+    let onChange: () -> Void
+    @Environment(\.presentationMode) private var presentation
+    @State private var policy = "auto"
+    @State private var perms: [String] = []
+    @State private var newKind = ""
+    @State private var confirmRevoke = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                if let o = group.first.origin {
+                    LabeledRow(title: "Website", value: o)
+                } else {
+                    LabeledRow(title: "App", value: ClientRow.title(group.first))
+                }
+                ForEach(group.clients) { c in
+                    LabeledRow(title: "Client key", value: shortKey(Core.npub(hex: c.client)))
+                }
+                Text(ClientRow.usage(group)).font(.footnote).foregroundColor(.secondary)
+            } footer: {
+                if group.first.origin != nil {
+                    Text("Safari reports the website; the page can't fake it.")
+                } else {
+                    Text("Not a website. The app's name isn't verified, so it is shown by its key.")
+                }
+            }
+            Section {
+                Picker("Policy", selection: $policy) {
+                    Text("Sign automatically").tag("auto")
+                    Text("Ask every time").tag("ask")
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                .onChange(of: policy) { p in
+                    guard p != (group.first.policy ?? "ask") else { return }
+                    run { try Core.signerSetPolicy(group.first.client, policy: p) }
+                }
+            } header: {
+                Text("Policy")
+            }
+            Section {
+                if perms.isEmpty { Text("Nothing (only the public key)").foregroundColor(.secondary) }
+                ForEach(perms, id: \.self) { p in
+                    Text(verbatim: SignerApprovalView.permLabel(p)).font(.footnote)
+                }
+                .onDelete { idx in
+                    var next = perms
+                    next.remove(atOffsets: idx)
+                    setPerms(next)
+                }
+                if !perms.contains("sign_event") {
+                    HStack {
+                        TextField("Kind number", text: $newKind).keyboardType(.numberPad)
+                        Button("Add") {
+                            if let k = Int(newKind) { setPerms(perms + ["sign_event:\(k)"]); newKind = "" }
+                        }
+                        .disabled(Int(newKind) == nil)
+                    }
+                }
+            } header: {
+                Text("Allowed")
+            } footer: {
+                Text("Swipe to remove. Remove “any kind” to allow only the kinds you add. nmesh's own kinds are never allowed.")
+            }
+            if let error { Section { ErrorText(title: "Couldn't change the connections", detail: error) } }
+            Section {
+                Button("Disconnect", role: .destructive) { confirmRevoke = true }
+            }
+        }
+        .navigationTitle(Text(verbatim: ClientRow.title(group.first)))
+        .onAppear {
+            policy = group.first.policy ?? "ask"
+            perms = group.first.perms ?? []
+        }
+        .confirmationDialog(Text("Disconnect this app?"), isPresented: $confirmRevoke, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) {
+                for c in group.clients { try? Core.signerRevoke(c.client) }
+                onChange()
+                presentation.wrappedValue.dismiss()
+            }
+        } message: {
+            Text("It can't ask this iPhone any more. To use it again, connect again with a new string.")
+        }
+    }
+
+    private func setPerms(_ next: [String]) {
+        run { try Core.signerSetPerms(group.first.client, perms: next.joined(separator: ",")) }
+        if error == nil { perms = next }
+    }
+
+    private func run(_ f: () throws -> Void) {
+        do { try f(); error = nil; onChange() } catch { self.error = error.localizedDescription }
     }
 }
 
