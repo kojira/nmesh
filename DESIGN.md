@@ -1101,6 +1101,22 @@ Go（core と CLI）を先に作り、Mac だけで端から端まで確かめ�
     - Mac の Safari・Chrome から、web アプリのログイン（`bunker://`）。Chrome が `/etc/resolver` の名前を引けるか（安全な DNS の設定）も見る。
     - **同じ iPhone の Safari から**：自分のメッシュ IP にはつながらないこと（折り返し）、自分の名前が署名役用のアドレスになり、`wss://` でつながること。承認で Safari が裏に回ったあと、答えが届くか。iCloud プライベートリレーがオンのとき。
 
+### 19.5 の 1・2 の実装（2026-12-10、Issue #18、PR #12 の上）
+
+- **名簿 v2**（core/owner.go、core/roster.go）：`Roster` に `owner`・`admin_set`（kind 21780 のイベント）。config に `owner`。
+  - `acceptRoster(ev, rosterTrust, cur, now, cached)`：持ち主を覚えていなければ今までどおり config の `admins`。覚えていれば名簿の一覧（`owner` の署名、`net`、時刻、期限（最大 2 年）、署名者が一覧にいる）。`owner` のない名簿は二度と受け入れない。
+  - 比べ方は (epoch, 版)。同じ epoch で端末が違う一覧、同じ epoch の古い一覧（`created_at` が前）は断る。
+  - 手元の名簿（`roster-event.json`）は、名簿の `created_at` の時刻で一覧の期限を確かめる。運ばれてきた名簿は今の時刻。
+  - `isAdmin`（handleResp の NetKey、handlePoke）は、持ち主を覚えたら受け入れ済みの名簿の一覧から引く。
+  - REQ と POKE に `ae`（手元の一覧の epoch、省略可）を足した。答える側は (epoch, 版) で新しければ名簿を渡す（盗まれた端末が大きな版で先回りしていても、epoch の大きい名簿が届く）。前の版の端末は `ae` を送らないので、版だけで比べる（今までどおり）。
+  - 持ち主を覚えたら `config.json` の `owner` だけを書き換える（ほかの項目はファイルのまま）。
+  - 管理者の端末は、一覧が切れている・自分が一覧にいないとき、名簿に署名しない（メンバーが受け入れないため）。
+- **招待 v2**：`v:2`、`owner`（`admin` なし）。v1 も読む。v3 以上は「新しい nmesh が要ります」。v2 で参加した端末は `admins` を持たず、`owner` で確かめる。
+- **`nmesh owner adopt`**：今はテスト用の道だけ（`--test-owner-nsec-file <ファイル>` か `NMESH_TEST_OWNER_NSEC`。`yes` の確認つき）。署名は `OwnerSigner`（go-nostr の `nostr.Signer` と同じ形）を通すので、NIP-46 のクライアント（`nip46.BunkerClient`）をそのまま差し込める。署名役の答えは、公開鍵・中身・署名を確かめてから使う。
+- 一覧の差し替え（`OwnerSetAdmins`、epoch +1）と更新（`OwnerRenew`、同じ epoch）の関数はあるが、CLI（`owner admins add|rm`、`owner renew`）は §19.5 の 4 で作る。
+- テスト：規則ごとの表（core/owner_test.go）。テスト用のリレーで 3 台（core/owner_e2e_norace_test.go）：前の形で作る → adopt → v1 の端末が持ち主を覚え、v2 の端末は始めから持ち主で確かめる → epoch 2 で 2 台目を管理者に足し、その名簿が通る → epoch 3 で抜くと、抜いた端末の名簿（古い一覧で大きな版、新しい一覧を貼ったもの）は通らない → 起動し直しても同じ。
+- まだ：署名役用のアドレス（19.7 の 2）を `nextIP` で避けること（§19.5 の 3 で）。
+
 ### 19.6 守れないこと
 
 - 承認の画面を見ずに承認した署名。
