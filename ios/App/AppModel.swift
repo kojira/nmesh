@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
 
     let tunnel = TunnelController()
     let log = LogFile(StateDirectory.logFile("app.log"))
+    /// NIP-46 の署名役のアプリ側（承認の画面、本人の鍵）。
+    lazy var signer = SignerModel(log: log)
     #if DEBUG
     let debugRun = DebugRunner()
     /// -nmeshDemo <画面>：見本のデータでその画面を開く（スクリーンショット用、Demo.swift）
@@ -59,16 +61,20 @@ final class AppModel: ObservableObject {
         }
         #endif
         forward.append(tunnel.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() })
+        forward.append(signer.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() })
         do {
             deviceNpub = try Core.ensureDeviceKey()
         } catch {
             bootError = error.localizedDescription
             log.append("device key: \(error.localizedDescription)")
         }
+        OwnerKeyStore.migrateLegacy { try Core.parseOwnerSecret($0, passphrase: "") }
+        signer.start()
         reloadOwnerKey()
         reloadInfo()
         tunnel.load()
         #if DEBUG
+        importOwnerForTestIfRequested()
         debugRun.autoRunIfRequested()
         // -nmeshOpenURL <nmesh://invite/…>：リンクで開いたのと同じ処理（simctl openurl の確認ダイアログを避ける）
         if let s = UserDefaults.standard.string(forKey: "nmeshOpenURL"), let url = URL(string: s) { handleURL(url) }
@@ -82,7 +88,11 @@ final class AppModel: ObservableObject {
     }
 
     func reloadOwnerKey() {
-        ownerNpub = OwnerKeyStore.load().flatMap { try? Core.ownerNpub(nsec: $0) }
+        signer.reloadOwner()
+        switch signer.ownerState {
+        case .none: ownerNpub = nil
+        case .ready(let npub), .needsReimport(let npub): ownerNpub = npub
+        }
     }
 
     // ---- 状態（VPN の拡張か、Debug のアプリ内の実行から）----
@@ -222,27 +232,55 @@ final class AppModel: ObservableObject {
 
     // ---- 本人の鍵 ----
 
-    func setOwnerKey(nsec: String) throws {
-        let npub = try Core.ownerNpub(nsec: nsec)
+    /// 本人の鍵を取り込む（nsec か ncryptsec）。nmesh は作らない・書き出さない（§19.4）。npub を返す。
+    @discardableResult
+    func importOwnerKey(secret: String, passphrase: String) async throws -> String {
         #if DEBUG
-        if demo { ownerNpub = npub; return }
+        if demo {
+            let k = try Core.parseOwnerSecret(secret, passphrase: passphrase)
+            ownerNpub = Core.npub(hex: k.pubkey)
+            return ownerNpub ?? ""
+        }
         #endif
-        try OwnerKeyStore.save(nsec.trimmingCharacters(in: .whitespacesAndNewlines))
-        ownerNpub = npub
-        log.append("owner key saved to the Keychain")
+        let npub = try signer.importOwner(secret: secret, passphrase: passphrase)
+        reloadOwnerKey()
+        await startSigner()
+        return npub
     }
 
-    func generateOwnerKey() throws {
-        try setOwnerKey(nsec: try Core.generateOwnerKey())
+    /// Face ID のあとで消す。
+    func removeOwnerKey() async throws {
+        try await signer.removeOwner()
+        reloadOwnerKey()
     }
 
-    func deleteOwnerKey() {
-        OwnerKeyStore.delete()
-        ownerNpub = nil
-        log.append("owner key deleted from the Keychain")
+    /// 本人の鍵を取り込んだあと、動いている core で署名役を始める（拡張か、Debug のアプリ内の実行）。
+    func startSigner() async {
+        #if DEBUG
+        if debugRun.running {
+            debugRun.startSigner()
+            return
+        }
+        #endif
+        await tunnel.startSigner()
     }
 
     #if DEBUG
+    /// 試験用（sim-test.sh）：状態ディレクトリの owner-import.txt（試験の中で作った使い捨ての nsec）を取り込み、消す。
+    private func importOwnerForTestIfRequested() {
+        let f = StateDirectory.url.appendingPathComponent("owner-import.txt")
+        guard let s = try? String(contentsOf: f, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(at: f)
+        do {
+            let npub = try signer.importOwner(secret: s, passphrase: "")
+            reloadOwnerKey()
+            try? "ok \(npub)\n".write(to: StateDirectory.url.appendingPathComponent("owner-import.result"), atomically: true, encoding: .utf8)
+        } catch {
+            log.append("test owner import: \(error.localizedDescription)")
+            try? "error: \(error.localizedDescription)\n".write(to: StateDirectory.url.appendingPathComponent("owner-import.result"), atomically: true, encoding: .utf8)
+        }
+    }
+
     /// 見本の状態を入れる（Demo.swift から）。名簿や鍵は、見本のディレクトリに Go の API で本当に作ってある。
     func setDemo(device: String, status: CoreStatus?, owner: String?, ping: [String: Double]) {
         deviceNpub = device

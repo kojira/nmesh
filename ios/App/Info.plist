@@ -40,10 +40,14 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the QR code of an invite or of a device ID.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock the owner key to sign a request you approved.</string>
 	<key>NMeshTunnelBundleID</key>
 	<string>$(NMESH_BUNDLE_ID).tunnel</string>
 	<key>NMeshAppGroup</key>
 	<string>group.$(NMESH_BUNDLE_ID)</string>
+	<key>NMeshAppKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID)</string>
 	<key>NMeshKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared</string>
 	<key>UILaunchScreen</key>

@@ -77,6 +77,63 @@ struct CoreStatus: Codable {
     let dns_ip: String?
 }
 
+/// core.SignerClient：つないだ頼む側。
+struct SignerClient: Codable, Hashable, Identifiable {
+    let client: String
+    let device: String
+    let device_name: String?
+    let kind: String
+    let perms: [String]?
+    let added: Int64
+    var id: String { client }
+}
+
+/// core.SignerApprovalRequest：承認の画面に出す中身（App Group の待ちのファイルの request）。
+struct SignerApprovalRequest: Codable, Hashable {
+    struct AdminEntry: Codable, Hashable {
+        let pubkey: String
+        let name: String
+    }
+    struct AdminSetDiff: Codable, Hashable {
+        let network: String
+        let epoch: Int64
+        let exp: Int64
+        let added: [AdminEntry]
+        let removed: [AdminEntry]
+        let renew: Bool
+        let prev_exp: Int64?
+        let no_prev: Bool?
+    }
+    let id: String
+    let method: String
+    let device_name: String
+    let device_pubkey: String
+    let client_pubkey: String
+    let client_kind: String
+    let perms: [String]?
+    let event_kind: Int?
+    let event: SignerEvent?
+    let peer: String?
+    let preview: String?
+    let input: String?
+    let admin_set: AdminSetDiff?
+
+    /// nmesh の kind（21777〜21780）か。
+    var isNmeshKind: Bool { (21777...21780).contains(event_kind ?? 0) }
+}
+
+/// 署名する中身（NIP-01 のイベント、id と sig はまだない）。
+struct SignerEvent: Codable, Hashable {
+    let kind: Int
+    let content: String
+    let tags: [[String]]
+    let created_at: Int64
+    let pubkey: String?
+
+    /// 最初の name タグの値。
+    func tag(_ name: String) -> String? { tags.first { $0.first == name && $0.count > 1 }?[1] }
+}
+
 /// core の呼び出しで返ったエラー。Go の文言（日本語）は detail に入れ、画面では補足として出す。
 struct CoreError: LocalizedError {
     let detail: String
@@ -151,8 +208,50 @@ enum Core {
 
     static func npub(hex: String) -> String { NmeshNpub(hex) }
 
-    static func generateOwnerKey() throws -> String { try call { NmeshGenerateOwnerKey($0) } }
     static func ownerNpub(nsec: String) throws -> String { try call { NmeshOwnerNpub(nsec, $0) } }
+
+    // ---- 本人の鍵（§19.2・§19.4。nmesh は作らない・書き出さない）----
+
+    /// nsec か ncryptsec（passphrase で解く）を読み、(hex の秘密鍵, hex の公開鍵)。
+    static func parseOwnerSecret(_ secret: String, passphrase: String) throws -> (sk: String, pubkey: String) {
+        let sk = try call { NmeshParseOwnerSecret(secret, passphrase, $0) }
+        return (sk, try call { NmeshOwnerPubkey(sk, $0) })
+    }
+
+    static func ownerSignEvent(sk: String, eventJSON: String) throws -> String {
+        try call { NmeshOwnerSignEvent(sk, eventJSON, $0) }
+    }
+
+    static func ownerEncrypt(sk: String, scheme: String, peer: String, text: String) throws -> String {
+        try call { NmeshOwnerEncrypt(sk, scheme, peer, text, $0) }
+    }
+
+    static func ownerDecrypt(sk: String, scheme: String, peer: String, text: String) throws -> String {
+        try call { NmeshOwnerDecrypt(sk, scheme, peer, text, $0) }
+    }
+
+    // ---- NIP-46 の署名役（つなぎ先）----
+
+    /// bunker://（kind は "nmesh" か "app"。10 分、1 回限り）。
+    static func signerBunker(kind: String) throws -> String { try call { NmeshSignerBunker(dir, kind, $0) } }
+
+    static func signerClients() throws -> [SignerClient] {
+        try decode([SignerClient].self, call { NmeshSignerClients(dir, $0) })
+    }
+
+    static func signerRevoke(_ client: String) throws {
+        var err: NSError?
+        NmeshSignerRevoke(dir, client, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+    }
+
+    /// 名簿の CA の構成プロファイル（.mobileconfig）。
+    static func caProfile() throws -> Data {
+        var err: NSError?
+        let d = NmeshCAProfile(dir, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+        return d ?? Data()
+    }
     static func defaultDomain(network: String, ownerNpub: String) throws -> String {
         try call { NmeshDefaultDomain(network, ownerNpub, $0) }
     }

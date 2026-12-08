@@ -155,4 +155,7 @@ final class TunnelController: ObservableObject {
     }
 
     func reload() async { _ = await send("reload") }
+
+    /// 本人の鍵を取り込んだあと、拡張で署名役を始める（VPN がオンのとき）。
+    func startSigner() async { _ = await send("signer-start") }
 }

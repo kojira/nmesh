@@ -22,6 +22,22 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock the owner key to sign a request you approved."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認した依頼に、本人の鍵で署名するために使います。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

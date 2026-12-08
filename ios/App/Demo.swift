@@ -38,7 +38,7 @@ enum Demo {
         }
         do {
             let device = try Core.ensureDeviceKey()
-            let owner = try Core.ownerNpub(nsec: Core.generateOwnerKey())
+            let owner = try Demo.randomNpub()
             let domain = try Core.defaultDomain(network: "home", ownerNpub: owner)
             var status: CoreStatus?
             var ping: [String: Double] = [:]
@@ -60,7 +60,7 @@ enum Demo {
                 let now = ISO8601DateFormatter().string(from: Date())
                 let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 86400))
                 for (name, code, ms) in peers {
-                    let r = try Core.adminAdd(pubkey: Core.ownerNpub(nsec: Core.generateOwnerKey()), name: name)
+                    let r = try Core.adminAdd(pubkey: Demo.randomNpub(), name: name)
                     guard let m = r.roster.memberList.last else { continue }
                     peerStatus.append(CoreStatus.Peer(name: m.name, ip: m.ip, pubkey: m.pubkey, state: code, state_code: code,
                                                       endpoint: nil, last_handshake: code == "direct" ? now : (name == "old-mac" ? old : nil),
@@ -71,7 +71,7 @@ enum Demo {
                 status = CoreStatus(network: info.network, roster_version: info.roster?.version, me: info.me, external: ["192.0.2.10:41820"],
                                     peers: peerStatus, cidr: info.roster?.cidr, domain: info.roster?.domain, dns_ip: "10.77.255.254")
                 model.tunnel.setDemoOn()
-                if screen == .add { addDeviceID = try Core.ownerNpub(nsec: Core.generateOwnerKey()) }
+                if screen == .add { addDeviceID = try Demo.randomNpub() }
                 if screen == .logs {
                     let log = LogFile(StateDirectory.logFile("tunnel.log"))
                     for l in ["起動: packetflow", "名簿 v12 を適用（メンバー 5）", "mac-a: ハンドシェイク", "linux-box: ハンドシェイク"] { log.append(l) }
@@ -83,6 +83,12 @@ enum Demo {
         } catch {
             model.bootError = error.localizedDescription
         }
+    }
+
+    /// 見本の端末の鍵（その場の乱数。本物の鍵ではない）。nmesh は本人の鍵を作らないので、見本の中だけで使う。
+    static func randomNpub() throws -> String {
+        let hex = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        return Core.npub(hex: try Core.parseOwnerSecret(hex, passphrase: "").pubkey)
     }
 
     private static var inviteForConfirm = ""

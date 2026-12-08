@@ -16,6 +16,9 @@ import SwiftUI
 ///   -nmeshPingBurst <n>   1回に送る数（既定 1。メモリを測るときに流す量を増やす）
 ///   -nmeshTab devices     Debug タブではなく端末の一覧を開く（core はアプリの中で動かしたまま）
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
+///   -nmeshSignerBunker <nmesh|app>  署名役を始めたら bunker:// を bunker.txt に書く（sim-test.sh の署名役の試験）
+///   -nmeshSignerAutoApprove 1       承認の画面の「承認」を自動で押す（Face ID と本人の鍵の操作は本物の道。SignerModel）
+///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
 @MainActor
@@ -39,7 +42,31 @@ final class DebugRunner: ObservableObject {
     private var listenPort = 41960
     private var pingTimer: Timer?
 
+    /// NIP-46 の署名役の承認役（拡張と同じもの。アプリのプロセスの中で、同じ App Group の待ちを使う）。
+    private lazy var signerBridge = SignerBridge(store: SignerRequestStore(directory: dir), notify: false) { [weak self] line in
+        Task { @MainActor in self?.appendLog(line) }
+    }
+    private var debugLog: DebugLogger?
+
     init() { loadID() }
+
+    private func appendLog(_ line: String) { debugLog?.log(line) }
+
+    /// 署名役を始める（本人の鍵を取り込んでいれば）。core の起動を待つので、画面のスレッドでは待たない。
+    func startSigner() {
+        guard running else { return }
+        let bridge = signerBridge
+        let kind = UserDefaults.standard.string(forKey: "nmeshSignerBunker")
+        let dir = self.dir
+        DispatchQueue.global().async {
+            // 名簿に自分が載るまで待つ（署名役のリレーは自分のメッシュ IP で待つ）
+            for _ in 0..<120 where Self.myIP(NmeshStatus()) == nil { Thread.sleep(forTimeInterval: 0.5) }
+            guard bridge.start(), let kind else { return }
+            var err: NSError?
+            let uri = NmeshSignerBunker(dir.path, kind, &err)
+            if err == nil { try? (uri + "\n").write(to: dir.appendingPathComponent("bunker.txt"), atomically: true, encoding: .utf8) }
+        }
+    }
 
     private func loadID() {
         var err: NSError?
@@ -98,7 +125,9 @@ final class DebugRunner: ObservableObject {
 
     func start() {
         guard !running else { return }
-        NmeshSetLogger(DebugLogger(file: dir.appendingPathComponent("debug.log")))
+        let dl = DebugLogger(file: dir.appendingPathComponent("debug.log"))
+        debugLog = dl
+        NmeshSetLogger(dl)
         NmeshSetPacketWriter(pinger)
         // SOCKS と 127.0.0.1 の DNS の待ち受けは使わない（拡張と同じ packetflow の設定）
         let cfg = #"{"mode":"packetflow","socks":"","dns":"","dns_install":false,"mtu":1280,"listen_port":\#(listenPort)}"#
@@ -120,6 +149,7 @@ final class DebugRunner: ObservableObject {
             }
         }
         tick()
+        startSigner()
     }
 
     private func ping() {

@@ -10,9 +10,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = os.Logger(subsystem: StateDirectory.bundleIdentifier, category: "tunnel")
     private var pathMonitor: NWPathMonitor?
     private var running = false
+    /// NIP-46 の署名役の承認役（本人の鍵は持たない。承認と本人の鍵の操作はアプリ、§19.2）。
+    private lazy var signer = SignerBridge(store: SignerRequestStore(directory: StateDirectory.url)) { [weak self] in
+        self?.logLine($0)
+    }
+    private lazy var fileLog = LogFile(StateDirectory.logFile("tunnel.log"))
+
+    private func logLine(_ s: String) {
+        log.info("\(s, privacy: .public)")
+        fileLog.append(s)
+    }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        NmeshSetLogger(GoLogger(log: log, file: LogFile(StateDirectory.logFile("tunnel.log"))))
+        NmeshSetLogger(GoLogger(log: log, file: fileLog))
         NmeshSetPacketWriter(FlowWriter(flow: packetFlow))
         // アプリが providerConfiguration で渡した設定（なければ同じ既定）
         let proto = protocolConfiguration as? NETunnelProviderProtocol
@@ -39,6 +49,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.readPackets()
                 self.watchPath()
                 completionHandler(nil)
+                // 本人の鍵を取り込んでいれば、署名役（メッシュ IP と署名役用のアドレスの 443 の /nip46）を始める
+                DispatchQueue.global().async { self.signer.start() }
             }
         }
     }
@@ -55,6 +67,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     //   "status"         → core の Status の JSON
     //   "ping <名前|IP>" → {"ms":…} か {"error":"…"}
     //   "reload"         → 管理の操作で変えた名簿と鍵を読み直し、メンバーへ合図（{"ok":true}）
+    //   "signer-start"   → 本人の鍵を取り込んだあと、署名役を始める（{"ok":true|false}）
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         let msg = String(data: messageData, encoding: .utf8) ?? ""
         if msg.hasPrefix("ping ") {
@@ -72,6 +85,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             DispatchQueue.global().async {
                 NmeshReload()
                 completionHandler?(Data(#"{"ok":true}"#.utf8))
+            }
+            return
+        }
+        if msg == "signer-start" {
+            DispatchQueue.global().async { [signer] in
+                let ok = signer.start()
+                completionHandler?(Data(#"{"ok":\#(ok)}"#.utf8))
             }
             return
         }

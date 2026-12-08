@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// ⑧ 鍵：本人の鍵（§17、ネットワークの持ち主）と、この端末の鍵を分けて見せる。
+/// ⑧ 鍵：本人の鍵（§17・§19、ネットワークの持ち主）と、この端末の鍵を分けて見せる。
+/// 本人の鍵は取り込むだけ（nsec か ncryptsec）。nmesh は作らない・書き出さない（§19.4）。
 struct KeysView: View {
     var embedded = false
     @EnvironmentObject var model: AppModel
     @State private var importing = false
-    @State private var nsecInput = ""
     @State private var error: String?
-    @State private var confirmGenerate = false
-    @State private var confirmDelete = false
 
     var body: some View {
         if embedded {
@@ -21,30 +19,36 @@ struct KeysView: View {
     private var content: some View {
         Form {
             Section {
-                if let npub = model.ownerNpub {
+                switch model.signer.ownerState {
+                case .ready(let npub):
                     CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Text("Saved in the Keychain (this device only)").font(.footnote).foregroundColor(.secondary)
-                    Button("Delete the owner key", role: .destructive) { confirmDelete = true }
-                } else {
-                    Text("No owner key yet. You need it only to create a network.").foregroundColor(.secondary)
-                    Button { importing = true } label: { Label("Import nsec", systemImage: "square.and.arrow.down") }
-                    Button { confirmGenerate = true } label: { Label("Create new", systemImage: "sparkles") }
+                    Text("Saved in the Keychain of this device. Each use needs Face ID.").font(.footnote).foregroundColor(.secondary)
+                    Button("Remove the owner key (Face ID)", role: .destructive) { remove() }
+                case .needsReimport(let npub):
+                    CopyRow(title: "npub", value: npub, display: shortKey(npub))
+                    Label("Face ID changed, so the owner key can't be used any more. Import it again.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Button { importing = true } label: { Label("Import again", systemImage: "square.and.arrow.down") }
+                case .none:
+                    Text("No owner key yet. You need it to create a network and to sign as the owner.").foregroundColor(.secondary)
+                    Button { importing = true } label: { Label("Import nsec or ncryptsec", systemImage: "square.and.arrow.down") }
                 }
-                if let error { ErrorText(title: "Couldn't save the owner key", detail: error) }
+                if let error { ErrorText(title: "Couldn't change the owner key", detail: error) }
             } header: {
                 Text("Owner key")
             } footer: {
-                Text("The owner key (your Nostr key) decides who owns the network and its name.")
+                Text("Your Nostr key. nmesh doesn't create or export it: keep your own backup outside nmesh.")
             }
             Section {
-                HStack {
-                    Text("Signer (NIP-46)")
-                    Spacer()
-                    Text("Coming soon").foregroundColor(.secondary)
+                NavigationLink(destination: ConnectionsView()) {
+                    HStack {
+                        Text("Signer (NIP-46)")
+                        Spacer()
+                        Text("Connections").foregroundColor(.secondary)
+                    }
                 }
-                .foregroundColor(.secondary)
             } footer: {
-                Text("Receive signing requests from other devices (admin certificates). Coming in a later version.")
+                Text("Other devices in the mesh can ask this iPhone to sign with the owner key. Only from inside the mesh.")
             }
             Section {
                 CopyRow(title: "Device key", value: model.deviceNpub, display: shortKey(model.deviceNpub))
@@ -53,55 +57,116 @@ struct KeysView: View {
             }
         }
         .navigationTitle(Text("Keys"))
-        .sheet(isPresented: $importing) { importSheet }
-        .confirmationDialog(Text("Create a new owner key?"), isPresented: $confirmGenerate, titleVisibility: .visible) {
-            Button("Create new") {
-                do { try model.generateOwnerKey(); error = nil } catch { self.error = error.localizedDescription }
-            }
-        } message: {
-            Text("It is saved only in this device's Keychain. Back it up in a safe place if you need it elsewhere.")
-        }
-        .confirmationDialog(Text("Delete the owner key?"), isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { model.deleteOwnerKey() }
-        } message: {
-            Text("Networks you created keep working, but you can't sign for them on this device until you import the key again.")
-        }
+        .sheet(isPresented: $importing) { OwnerImportView(done: { importing = false }) }
     }
 
-    private var importSheet: some View {
+    private func remove() {
+        Task {
+            do {
+                try await model.removeOwnerKey()
+                error = nil
+            } catch let e as NSError where e.domain == "com.apple.LocalAuthentication" && e.code == -2 {
+                // 取り消した
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// 本人の鍵の取り込み：nsec か ncryptsec（＋パスフレーズ）を貼り、npub を確かめてから保存する。
+struct OwnerImportView: View {
+    let done: () -> Void
+    @EnvironmentObject var model: AppModel
+    @State private var secret = ""
+    @State private var passphrase = ""
+    @State private var preview: String?
+    @State private var error: String?
+    @State private var saving = false
+
+    private var isEncrypted: Bool { secret.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ncryptsec1") }
+
+    var body: some View {
         NavigationView {
             Form {
                 Section {
-                    SecureField("nsec1…", text: $nsecInput).keyField()
-                    Button { if let s = UIPasteboard.general.string { nsecInput = s } } label: {
+                    SecureField("nsec1… / ncryptsec1…", text: $secret).keyField()
+                    Button { if let s = UIPasteboard.general.string { secret = s } } label: {
                         Label("Paste", systemImage: "doc.on.clipboard")
                     }
+                    if isEncrypted {
+                        SecureField("Passphrase", text: $passphrase)
+                    }
                 } footer: {
-                    Text("The nsec is stored only in this device's Keychain. It is never logged or sent.")
+                    Text("Stored only in this device's Keychain, behind Face ID. It is never logged, sent or exported.")
                 }
-                if let error { ErrorText(title: "Couldn't save the owner key", detail: error) }
+                if let preview {
+                    Section {
+                        CopyRow(title: "npub", value: preview, display: shortKey(preview))
+                    } header: {
+                        Text("This key")
+                    } footer: {
+                        Text("Check that this is your npub before saving.")
+                    }
+                }
+                if let error { Section { ErrorText(title: "Couldn't read the key", detail: error) } }
             }
-            .navigationTitle(Text("Import nsec"))
+            .navigationTitle(Text("Import the owner key"))
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: secret) { _ in check() }
+            .onChange(of: passphrase) { _ in preview = nil }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { nsecInput = ""; importing = false }
+                    Button("Cancel") { clear(); done() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        do {
-                            try model.setOwnerKey(nsec: nsecInput)
-                            error = nil
-                            importing = false
-                        } catch {
-                            self.error = error.localizedDescription
-                        }
-                        nsecInput = ""
+                    if preview == nil && isEncrypted {
+                        Button("Decrypt") { check(decrypt: true) }.disabled(passphrase.isEmpty)
+                    } else {
+                        Button("Save") { save() }.disabled(preview == nil || saving)
                     }
-                    .disabled(nsecInput.isEmpty)
                 }
             }
         }
+    }
+
+    /// nsec はすぐ npub を出す。ncryptsec は「解く」を押したときだけ（scrypt が重い）。
+    private func check(decrypt: Bool = false) {
+        preview = nil
+        error = nil
+        let s = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, !isEncrypted || decrypt else { return }
+        let pass = passphrase
+        Task.detached {
+            let r = Result { try Core.parseOwnerSecret(s, passphrase: pass) }
+            await MainActor.run {
+                switch r {
+                case .success(let k): preview = Core.npub(hex: k.pubkey)
+                case .failure(let e): if decrypt || s.count >= 63 { error = e.localizedDescription }
+                }
+            }
+        }
+    }
+
+    private func save() {
+        saving = true
+        let s = secret, p = passphrase
+        Task {
+            do {
+                try await model.importOwnerKey(secret: s, passphrase: p)
+                clear()
+                done()
+            } catch {
+                self.error = error.localizedDescription
+            }
+            saving = false
+        }
+    }
+
+    private func clear() {
+        secret = ""
+        passphrase = ""
+        preview = nil
     }
 }
 
@@ -131,12 +196,7 @@ struct SettingsView: View {
                             Text("\(model.info?.relays?.count ?? 0)").foregroundColor(.secondary)
                         }
                     }
-                    HStack {
-                        Text("Certificate (mesh CA)")
-                        Spacer()
-                        Text("Coming later").foregroundColor(.secondary)
-                    }
-                    .foregroundColor(.secondary)
+                    NavigationLink(destination: CAProfileView()) { Text("Certificate (mesh CA)") }
                     NavigationLink(destination: LogsView()) { Text("Logs") }
                 }
                 if model.joined {
