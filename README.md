@@ -54,4 +54,8 @@ iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署�
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
 
+### iPhone の Nostr の署名役（Amber のように、DESIGN §19.8）
+
+iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に `bunker://…?relay=ws://127.0.0.1:4869&secret=…` を貼るだけで署名を頼める。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。メッシュへの参加も証明書もいらない。
+
 詳しくは [DESIGN.md](DESIGN.md)。状態：開発中（M1）。
