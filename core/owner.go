@@ -309,7 +309,9 @@ func ownerSignerFor(dir, nsecFile string) (OwnerSigner, error) {
 	if err != nil || b == nil {
 		return nil, err
 	}
-	b.OnWait = func() { fmt.Fprintln(os.Stderr, "署名役（iPhone など）で承認してください（3 分待ちます）…") }
+	b.OnWait = func() {
+		fmt.Fprintln(os.Stderr, "署名役（iPhone など）で承認してください（3 分待ちます）…")
+	}
 	return b, nil
 }
 

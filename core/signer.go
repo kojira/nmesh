@@ -759,6 +759,10 @@ func parseNostrConnect(uri string) (client string, relays []string, secret, perm
 // takeNostrConnect は、端末 device の接続が client 宛てを購読したとき、待っている nostrconnect があれば結び、
 // 頼む側へ渡す connect の答え（result は secret）を返す。
 func (s *Signer) takeNostrConnect(ctx context.Context, device, client string) *nostr.Event {
+	var cur signerFile
+	if loadJSON(signerPath(s.dir), &cur) != nil || !slices.ContainsFunc(cur.NostrConnect, func(x signerNostrConnectRec) bool { return x.Client == client }) {
+		return nil // 待っているものがなければ、ファイルは書かない
+	}
 	var rec *signerNostrConnectRec
 	sf, err := updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
 		for i, x := range sf.NostrConnect {

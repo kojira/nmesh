@@ -32,9 +32,14 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   admin show                   名簿を表示
   admin cert <端末名> [--out ディレクトリ]
                                その端末のサーバー証明書と鍵を書き出す（手で写す）
-  owner adopt --test-owner-nsec-file <ファイル> [--yes]
-                               今のネットワークに持ち主を足す（管理者。§19.3）。今はテスト用の道だけ
-                               （手元の nsec。NMESH_TEST_OWNER_NSEC でも可）。本当の道は NIP-46 の署名役
+  owner connect '<bunker://…>'  メッシュの中の NIP-46 の署名役につなぐ（owner-signer.json に保存）
+  owner adopt [--yes]          今のネットワークに持ち主を足す（管理者。§19.3）。署名は owner connect の署名役
+  owner set-admins <端末名>…    管理者の端末の一覧を差し替える（epoch +1。外した端末はメンバーのまま）
+                               テスト用：--test-owner-nsec-file <ファイル> か NMESH_TEST_OWNER_NSEC で手元の nsec
+  signer bunker [--kind nmesh|app]
+                               この端末の署名役につなぐ bunker:// を出す（10 分、1 回限り。デスクトップのテスト用）
+  signer nostrconnect '<nostrconnect://…>' [--kind nmesh|app]
+                               nostrconnect:// を受ける（この端末の署名役のリレーだけ。ほかのリレーは断る）
   ca init                      メッシュの認証局を作り、名簿に載せる（管理者）
   ca show                      名簿の CA を表示
   ca export [--format pem|mobileconfig] [--out ファイル]
@@ -139,8 +144,12 @@ func run(dir string, args []string) error {
 		if err := core.OwnerCommand(dir, args[1:], os.Stdin); err != nil {
 			return err
 		}
-		notifyDaemon(dir, "owner")
+		if len(args) > 1 && args[1] != "connect" {
+			notifyDaemon(dir, "owner")
+		}
 		return nil
+	case "signer":
+		return core.SignerCommand(dir, args[1:])
 	case "serve":
 		return core.ServeCommand(dir, args[1:])
 	case "service":
@@ -203,6 +212,16 @@ func up(dir string, over []byte) error {
 	n, err := core.Start(dir, over, nil)
 	if err != nil {
 		return err
+	}
+	if os.Getenv("NMESH_TEST_ONLY_SIGNER_AUTO_APPROVE") == "1" {
+		// テスト用だけ：手元の nsec（NMESH_TEST_OWNER_NSEC）を本人の鍵にし、署名役の依頼をすべて自動で承認する
+		go func() {
+			if _, err := n.StartTestOnlySigner(os.Getenv("NMESH_TEST_OWNER_NSEC")); err != nil {
+				log.Printf("署名役（テスト用）を始められません: %v", err)
+				return
+			}
+			log.Printf("※ テスト用の署名役：手元の nsec で、すべての依頼を自動で承認します。ふだんは使わないでください")
+		}()
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
