@@ -228,3 +228,70 @@ func OwnerNpub(nsec string) (string, error) { return core.OwnerNpub(nsec) }
 func DefaultDomain(netName, ownerNpub string) (string, error) {
 	return core.DefaultDomain(netName, ownerNpub)
 }
+
+// ---- NIP-46 の署名役（DESIGN.md §19.1・§19.2）----
+// 拡張が StartSigner で始める。本人の鍵は core に渡さない：承認の依頼は Approver.RequestApproval で知らせ、
+// アプリが Face ID のあと SignerApprove で、その 1 つの依頼にだけ使う OwnerKey を渡す。拒否は SignerDeny。
+
+// Approver は承認の依頼を受け取る（Swift 側で実装する）。すぐ戻ること。requestJSON は画面に出す中身。
+type Approver interface {
+	RequestApproval(id string, requestJSON string)
+}
+
+// OwnerKey は本人の鍵の操作（Swift 側で実装する。Face ID のあとにだけ渡す）。scheme は "nip04" か "nip44"。
+type OwnerKey interface {
+	SignEvent(eventJSON string) (string, error)
+	Encrypt(scheme, peerPubkey, plaintext string) (string, error)
+	Decrypt(scheme, peerPubkey, ciphertext string) (string, error)
+}
+
+var signer *core.Signer
+
+// StartSigner は、起動中の nmesh で、持ち主 ownerPubkey（hex）の署名役を始める（起動を待つ）。
+// 署名役の公開鍵（bunker の文字列に使う）を返す。
+func StartSigner(ownerPubkey string, a Approver) (string, error) {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n == nil {
+		return "", errors.New("nmesh が起動していません")
+	}
+	s, err := n.StartSigner(ownerPubkey, a)
+	if err != nil {
+		return "", err
+	}
+	mu.Lock()
+	signer = s
+	mu.Unlock()
+	return s.Pubkey(), nil
+}
+
+// SignerApprove は承認の依頼 id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil）。
+func SignerApprove(id string, key OwnerKey) error {
+	mu.Lock()
+	s := signer
+	mu.Unlock()
+	if s == nil {
+		return errors.New("署名役が動いていません")
+	}
+	if key == nil {
+		return s.Approve(id, nil)
+	}
+	return s.Approve(id, key)
+}
+
+// SignerDeny は承認の依頼 id を断る。
+func SignerDeny(id string) error {
+	mu.Lock()
+	s := signer
+	mu.Unlock()
+	if s == nil {
+		return errors.New("署名役が動いていません")
+	}
+	return s.Deny(id)
+}
+
+// SignerBunker は、この端末の署名役につなぐ bunker:// を出す（kind は "nmesh" か "app"。10 分、1 回限り）。
+func SignerBunker(stateDir, kind string) (string, error) {
+	return core.SignerBunker(stateDir, kind, time.Now())
+}

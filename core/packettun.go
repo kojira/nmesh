@@ -25,7 +25,8 @@ type PacketTun struct {
 	closed  chan struct{}
 	once    sync.Once
 	writer  atomic.Pointer[func([]byte)]
-	filter  func([]byte) bool // true ならその場で処理済み（WireGuard へは渡さない）
+	filter  func([]byte) bool         // true ならその場で処理済み（WireGuard へは渡さない）
+	signer  atomic.Pointer[signerTun] // 署名役の netstack（packetflow で署名役を始めたとき、signertun.go）
 	dropped atomic.Uint64
 
 	// ping（Node.Ping）：自分で入れた ICMP エコーの応答は、OS へ渡さずここで受け取る
@@ -80,14 +81,24 @@ func (t *PacketTun) Inject(pkt []byte) error {
 	if t.filter != nil && t.filter(pkt) {
 		return nil
 	}
-	b := append([]byte(nil), pkt...)
+	if st := t.signer.Load(); st != nil && st.fromOS(pkt) {
+		return nil
+	}
+	t.toMesh(append([]byte(nil), pkt...))
+	return nil
+}
+
+// toMesh は WireGuard へ渡す（b はこちらのもの）。待ちがあふれたら捨てる。
+func (t *PacketTun) toMesh(b []byte) {
 	select {
+	case <-t.closed:
 	case t.in <- b:
 	default:
 		t.dropped.Add(1)
 	}
-	return nil
 }
+
+func (t *PacketTun) setSignerTun(st *signerTun) { t.signer.Store(st) }
 
 // Dropped は、待ちがあふれたか MTU を超えたために捨てたパケットの数。
 func (t *PacketTun) Dropped() uint64 { return t.dropped.Load() }
@@ -232,6 +243,9 @@ func (t *PacketTun) Write(bufs [][]byte, offset int) (int, error) {
 	}
 	for _, b := range bufs {
 		if t.takePingReply(b[offset:]) {
+			continue
+		}
+		if st := t.signer.Load(); st != nil && st.fromMesh(b[offset:]) {
 			continue
 		}
 		t.emit(b[offset:])

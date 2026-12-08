@@ -89,6 +89,9 @@ type Mesh struct {
 	closers   []func()       // Run の終わりに閉じるもの（待ち受けなど）
 	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
 	listenMesh func(port int) (net.Listener, error) // モードが用意する、メッシュ IP での TCP 待ち受け（serve が使う）
+	// listenSigner はモードが用意する、署名役のリレーの待ち受けと送り元の判定（packetflow だけ。ほかは listenMesh(443)）
+	listenSigner func() (net.Listener, func(netip.Addr) (Member, bool), error)
+	signerIP     string // packetflow：署名役用のアドレス（署名役を始めたとき。トンネル内の DNS が自分の名前で答える）
 	serve     *serveServer
 	stats     struct{ outer, req, resp, fin, poke, sent int }
 

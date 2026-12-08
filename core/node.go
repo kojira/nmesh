@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"sync"
 	"time"
@@ -179,6 +180,7 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 	m.mu.Unlock()
 	src, _ := netip.ParseAddr(me.IP)
 	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, src, dst) }
+	m.listenSigner = func() (net.Listener, func(netip.Addr) (Member, bool), error) { return n.startSignerTun(m) }
 	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, dnsIP, domain)
 	return t, nil
 }

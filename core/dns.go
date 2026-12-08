@@ -24,6 +24,7 @@ func (m *Mesh) dnsAnswer(req *dns.Msg) *dns.Msg {
 	resp.Authoritative = true
 	m.mu.Lock()
 	r := m.roster
+	signerIP, _ := netip.ParseAddr(m.signerIP)
 	m.mu.Unlock()
 	if r == nil || len(req.Question) != 1 {
 		resp.Rcode = dns.RcodeServerFailure
@@ -43,6 +44,11 @@ func (m *Mesh) dnsAnswer(req *dns.Msg) *dns.Msg {
 	}
 	if q.Qtype == dns.TypeA || q.Qtype == dns.TypeANY {
 		ip, _ := netip.ParseAddr(mem.IP)
+		if signerIP.IsValid() && mem.Pubkey == m.st.Pub {
+			// packetflow で署名役を始めたら、自分の名前だけ署名役用のアドレスで答える（同じ iPhone の上のアプリが、
+			// 折り返しにならずにトンネルへ出すため。§19.1）
+			ip = signerIP
+		}
 		resp.Answer = append(resp.Answer, &dns.A{
 			Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 30},
 			A:   net.IP(ip.AsSlice()),

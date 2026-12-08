@@ -150,8 +150,9 @@ func (s *serveProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // trackedListener は受けた接続を覚え、名簿が変わったときに、外れた端末の接続を閉じられるようにする。
 type trackedListener struct {
 	net.Listener
-	mu    sync.Mutex
-	conns map[*trackedConn]struct{}
+	mu     sync.Mutex
+	conns  map[*trackedConn]struct{}
+	lookup func(netip.Addr) (Member, bool) // 名簿が変わったときの判定（nil なら Mesh.memberByIP）
 }
 
 type trackedConn struct {
@@ -336,7 +337,11 @@ func (m *Mesh) pruneServe() {
 	srv.mu.Unlock()
 	n := 0
 	for _, l := range ls {
-		n += l.prune(m.memberByIP)
+		lookup := l.lookup
+		if lookup == nil {
+			lookup = m.memberByIP
+		}
+		n += l.prune(lookup)
 	}
 	if n > 0 {
 		m.logf("serve: 名簿から外れた端末の接続を %d 本閉じました", n)

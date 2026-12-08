@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"sync"
@@ -276,12 +277,13 @@ func (r *signerRelay) deliverHeld(c *signerConn, client string) {
 // signerTLSConfig は署名役のリレーの TLS（serve と同じ、HTTP/1.1 だけ）。
 func signerTLSConfig(dir string) *tls.Config { return serveTLSConfig(&certLoader{dir: dir}) }
 
-// startSigner は、メッシュ IP の TCP 443 で署名役のリレーを始める（userspace・tun。packetflow は §19.5 の 3 の残り）。
+// startSigner は、メッシュ IP の TCP 443 で署名役のリレーを始める（userspace・tun は listenMesh、packetflow は
+// core の中の netstack と署名役用のアドレス、signertun.go）。
 func (m *Mesh) startSigner(s *Signer) error {
 	m.mu.Lock()
 	listen, me, r := m.listenMesh, m.me, m.roster
 	m.mu.Unlock()
-	if listen == nil || me == nil {
+	if (listen == nil && m.listenSigner == nil) || me == nil {
 		return errors.New("署名役はまだ使えません（起動していないか、このモードでは使えません）")
 	}
 	s.network = m.st.Cfg.Network
@@ -301,11 +303,19 @@ func (m *Mesh) startSigner(s *Signer) error {
 		}
 		return ""
 	}
-	l, err := listen(443)
+	var l net.Listener
+	var err error
+	lookup := m.memberByIP
+	if m.listenSigner != nil {
+		l, lookup, err = m.listenSigner()
+	} else {
+		l, err = listen(443)
+	}
 	if err != nil {
 		return err
 	}
 	tl := newTrackedListener(l)
+	tl.lookup = lookup
 	m.mu.Lock()
 	if m.serve == nil {
 		m.serve = &serveServer{}
@@ -317,12 +327,12 @@ func (m *Mesh) startSigner(s *Signer) error {
 	srv.mu.Unlock()
 	tlsCfg := signerTLSConfig(m.st.Dir)
 	hs := &http.Server{
-		Handler:           newSignerRelay(s, m.memberByIP, m.logf),
+		Handler:           newSignerRelay(s, lookup, m.logf),
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 30 * time.Second,
 		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
-	go hs.Serve(tls.NewListener(acceptFunc{tl, m.memberByIP}, tlsCfg))
+	go hs.Serve(tls.NewListener(acceptFunc{tl, lookup}, tlsCfg))
 	m.onStop(func() { hs.Close(); l.Close() })
 	m.logf("署名役: wss://%s%s（メッシュのメンバーだけ、署名役の鍵 %s）", memberFQDN(r, me), signerRelayPath, shortKey(s.pub))
 	return nil
