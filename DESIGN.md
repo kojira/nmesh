@@ -1112,7 +1112,34 @@ Go（core と CLI）を先に作り、Mac だけで端から端まで確かめ�
 - **`nmesh owner adopt`**：今はテスト用の道だけ（`--test-owner-nsec-file <ファイル>` か `NMESH_TEST_OWNER_NSEC`。`yes` の確認つき）。署名は `OwnerSigner`（go-nostr の `nostr.Signer` と同じ形）を通すので、NIP-46 のクライアント（`nip46.BunkerClient`）をそのまま差し込める。署名役の答えは、公開鍵・中身・署名を確かめてから使う。
 - 一覧の差し替え（`OwnerSetAdmins`、epoch +1）と更新（`OwnerRenew`、同じ epoch）の関数はあるが、CLI（`owner admins add|rm`、`owner renew`）は §19.5 の 4 で作る。
 - テスト：規則ごとの表（core/owner_test.go）。テスト用のリレーで 3 台（core/owner_e2e_norace_test.go）：前の形で作る → adopt → v1 の端末が持ち主を覚え、v2 の端末は始めから持ち主で確かめる → epoch 2 で 2 台目を管理者に足し、その名簿が通る → epoch 3 で抜くと、抜いた端末の名簿（古い一覧で大きな版、新しい一覧を貼ったもの）は通らない → 起動し直しても同じ。
-- まだ：署名役用のアドレス（19.7 の 2）を `nextIP` で避けること（§19.5 の 3 で）。
+- 署名役用のアドレス（19.7 の 2）は、§19.5 の 3 で `nextIP` が避けるようにした（下）。
+
+### 19.5 の 3 の実装（2026-12-10、Issue #18）
+
+2026-12-10 の kojira の決定：
+- 盗まれた・ロックの外れた端末は OS の仕事（§19.6）。adopt の前の古い管理者の端末も同じ。
+- admin から外す＝格下げ（鍵はそのまま）。端末をネットワークから外す＝従来の remove（鍵を回す）。`nmesh admin remove` は、外す端末が一覧にあれば、同じ変更で一覧からも抜く（epoch +1、`OwnerSigner` で署名。署名役がなければ断る）。
+
+- **署名役**（core/signer.go）：iOS の拡張とデスクトップの常駐で同じもの。署名役の鍵と、つないだ頼む側・許可・まだ使っていない secret は `signer.json`（0600）。
+  - method：`connect`（bunker の secret。128 ビット、10 分、1 回限り。端末ごとに 5 回まちがえたら 1 時間断る）、`ping`、`get_public_key`、`sign_event`、`nip04_*`、`nip44_*`、`switch_relays`（`null`）、`logout`（`ack`、頼む側を消す）。`get_relays`・`create_account`・知らないものは `unknown method`。
+  - 許可：`perms` の `method[:kind]`。本人の鍵を使う 5 つだけを覚える。nmesh の kind（21777〜21780）は「nmesh」の頼む側だけ（「ほかのアプリ」の `perms` からは外す）。許していない依頼は、承認を頼まずに断る。
+  - 21780：このネットワーク宛てで、今の一覧と同じ epoch なら端末も同じであること。
+  - 同じ依頼：依頼の時刻は今の −120 秒〜+60 秒。イベントの id と（頼む側＋依頼の id）は 10 分覚えて、2 回目には答えない。署名する中身の時刻は ±10 分。
+  - 回数：頼む側ごとに 1 分 10 件、待ちは 1 つ（2 つ目は `busy`）、承認の依頼は全体で 1 時間 30 件。
+  - 承認：本人の鍵の要る依頼と `connect` は、`Approver.RequestApproval(id, 中身の JSON)` で知らせ、`Signer.Approve(id, OwnerKey)`・`Deny(id)` を待つ（120 秒で時間切れ）。`OwnerKey`（`SignEvent`・`Encrypt`・`Decrypt`、文字列だけ）は、その 1 つの依頼にだけ使う。core は本人の鍵を持たない。本人の鍵の答え（公開鍵・中身・id・署名）は確かめてから返す。
+  - gomobile：`mobile` に `Approver`・`OwnerKey`（Swift で実装する）、`StartSigner`、`SignerApprove`、`SignerDeny`、`SignerBunker`。iOS のつなぎ込み（Face ID、App Group の待ち、通知）はまだ（§19.5 の 6〜8）。
+- **リレー**（core/signer_relay.go）：メッシュ IP の TCP 443 の `/nip46` だけ。TLS は §18.2 のサーバー証明書。送り元の IP が名簿のメンバーでなければ 403（WebSocket にする前）、名簿から外れたら接続を切る（serve と同じ）。kind 24133 の REQ・EVENT・CLOSE だけ。保存しない。答えは依頼を出した接続へ。切れていたら 120 秒取っておき、同じ端末・同じ頼む側の購読し直しに 1 回だけ渡す。1 つの接続に頼む側は 1 つ。接続は端末ごとに 4、全体で 16、メッセージは 64KB まで。
+  - userspace・tun：`listenMesh(443)`（serve と同じ）。
+  - packetflow（core/signertun.go）：署名役を始めたときだけ netstack を作る。WireGuard から来た「自分のメッシュ IP の TCP 443」と、OS から来た「署名役用のアドレス（範囲の最後から 2 つ目）の TCP 443」を netstack へ入れる。同じ iPhone からの接続は、送り元をトンネル内の DNS のアドレスに書き換えて入れ（netstack は自分のメッシュ IP を持つので、そのままでは捨てられる）、この端末自身として扱う。署名役用のアドレスのほかのポートは捨てる。トンネル内の DNS は、署名役を始めたら自分の名前だけ署名役用のアドレスで答える。
+- **`nextIP`**：範囲の最後の 2 つ（トンネル内の DNS と署名役用のアドレス）を割り当てない。
+- **クライアント**（core/signer_client.go、`BunkerSigner`、`OwnerSigner` の形）：relay は `wss://` で、名簿のメンバーの名前（`名前.ドメイン`）か IP だけ。ほかのホストは、つなぐ前に断る。宛先は名簿の IP に固定し、userspace は起動中の nmesh の SOCKS5、tun は OS の経路でつなぐ。TLS は名簿の `ca` で確かめる。答えが来る前に切れたら、つなぎ直して購読し直す（3 分まで）。
+- **CLI**：
+  - `nmesh signer bunker [--kind nmesh|app]`：この端末の署名役の `bunker://`（デスクトップのテスト用）。
+  - `nmesh signer nostrconnect '<nostrconnect://…>'`：この端末の署名役のリレーだけが書いてあるときに受ける。
+  - `nmesh owner connect '<bunker://…>'`（`owner-signer.json`、0600）、`nmesh owner adopt`、`nmesh owner set-admins <端末名>…`、`nmesh admin remove` は、この署名役で署名する。テスト用の `--test-owner-nsec-file`・`NMESH_TEST_OWNER_NSEC` も残す。
+  - テスト用だけ：`NMESH_TEST_ONLY_SIGNER_AUTO_APPROVE=1 NMESH_TEST_OWNER_NSEC=… nmesh up` で、手元の nsec を本人の鍵にして、すべてを自動で承認する署名役を動かす。
+- テスト：署名役の規則（core/signer_test.go：method ごと、許可、secret、同じ依頼、時刻、回数、nostrconnect のリレー、本人の鍵の答えの検査、`nextIP`、メッシュの外のリレー）。リレー（go-nostr の `nip46` のクライアントでつなぐ、403、kind、1 つの接続に 1 つの頼む側、取っておいた答え）。packetflow の道（メッシュから、同じ iPhone から、DNS）。userspace の 3 台（core/signer_e2e_norace_test.go：a が署名役、b が NIP-46 で owner connect・adopt・set-admins、c は名簿から外すと届かない、外のリレーの bunker と nostrconnect は断る）。
+- まだ：iOS（§19.5 の 6〜8）、`owner renew` と常駐の自動の更新（§19.5 の 4）、メンバーの証明書の自動の配布（§19.5 の 5。今は `admin cert` を手で写す）、実機。
 
 ### 19.6 守れないこと
 

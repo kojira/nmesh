@@ -56,8 +56,8 @@ type signerConn struct {
 	ctx    context.Context
 
 	mu     sync.Mutex
-	client string                  // 最初の EVENT で決まる頼む側の公開鍵
-	subs   map[string]nostr.Filter // 購読
+	client string                   // 最初の EVENT で決まる頼む側の公開鍵
+	subs   map[string]nostr.Filters // 購読
 	wmu    sync.Mutex
 }
 
@@ -94,7 +94,7 @@ func (r *signerRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ws.SetReadLimit(signerMaxMessage)
-	c := &signerConn{r: r, ws: ws, device: mem.Pubkey, ctx: req.Context(), subs: map[string]nostr.Filter{}}
+	c := &signerConn{r: r, ws: ws, device: mem.Pubkey, ctx: req.Context(), subs: map[string]nostr.Filters{}}
 	r.mu.Lock()
 	r.conns[c] = struct{}{}
 	r.mu.Unlock()
@@ -152,10 +152,7 @@ func (c *signerConn) onReq(env *nostr.ReqEnvelope) {
 		}
 	}
 	c.mu.Lock()
-	c.subs[env.SubscriptionID] = nostr.Filter{} // 印（下で入れ直す）
-	if len(env.Filters) > 0 {
-		c.subs[env.SubscriptionID] = env.Filters[0]
-	}
+	c.subs[env.SubscriptionID] = env.Filters
 	c.mu.Unlock()
 	e := nostr.EOSEEnvelope(env.SubscriptionID)
 	c.send(&e)
@@ -236,7 +233,7 @@ func (c *signerConn) deliver(ev *nostr.Event) bool {
 	c.mu.Lock()
 	var sub string
 	for id, f := range c.subs {
-		if f.Matches(ev) {
+		if f.Match(ev) {
 			sub = id
 			break
 		}
