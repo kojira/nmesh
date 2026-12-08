@@ -281,7 +281,11 @@ func Admin(dir string, args []string) error {
 		if len(args) != 2 {
 			return errors.New("nmesh admin remove <端末名>")
 		}
-		res, err = AdminRemove(dir, args[1])
+		var signer OwnerSigner
+		if signer, err = ownerSignerFor(dir, ""); err != nil {
+			return err
+		}
+		res, err = AdminRemoveWithSigner(context.Background(), dir, args[1], signer)
 	case "cert":
 		fs := flag.NewFlagSet("cert", flag.ExitOnError)
 		out := fs.String("out", "", "書き出すディレクトリ（既定 ./<端末名>-cert）")

@@ -61,7 +61,7 @@ func (r *Roster) byName(name string) *Member {
 	return nil
 }
 
-// nextIP は CIDR 内で未使用の最小アドレス（.0 と .1 の網・予約を避ける）を返す。
+// nextIP は CIDR 内で未使用の最小アドレス（.0 と .255、トンネル内の DNS と署名役用のアドレスを避ける）を返す。
 func (r *Roster) nextIP() (netip.Addr, error) {
 	p, err := netip.ParsePrefix(r.CIDR)
 	if err != nil {
@@ -73,6 +73,8 @@ func (r *Roster) nextIP() (netip.Addr, error) {
 			used[a] = true
 		}
 	}
+	// 範囲の最後の 2 つ（トンネル内の DNS と、署名役用のアドレス、§16・§19.1）は、どの端末にも割り当てない
+	used[lastHost(p)], used[signerHost(p)] = true, true
 	a := p.Masked().Addr().Next()
 	for p.Contains(a) {
 		b := a.As4()

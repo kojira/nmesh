@@ -191,3 +191,9 @@ func lastHost(p netip.Prefix) netip.Addr {
 	v--
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
+
+// signerHost は署名役用のアドレス：範囲の最後から 2 つ目（10.77.0.0/16 なら 10.77.255.253、§19.1）。
+// どの端末にも割り当てない。iPhone のトンネル内の DNS は、自分の名前だけこのアドレスで答える。
+func signerHost(p netip.Prefix) netip.Addr {
+	return lastHost(p).Prev()
+}

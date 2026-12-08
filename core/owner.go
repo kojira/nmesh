@@ -282,7 +282,7 @@ func OwnerAdopt(ctx context.Context, dir string, signer OwnerSigner) (*AdminResu
 }
 
 // ownerNsecForTest はテスト用の道の nsec を読む：--test-owner-nsec-file のファイル、なければ環境変数
-// NMESH_TEST_OWNER_NSEC。どちらもなければ空。本当の道は NIP-46 の署名役（§19.5 の 3–4、まだ作っていない）。
+// NMESH_TEST_OWNER_NSEC。どちらもなければ空。本当の道は NIP-46 の署名役（nmesh owner connect）。
 func ownerNsecForTest(file string) (string, error) {
 	if file != "" {
 		b, err := os.ReadFile(file)
@@ -294,47 +294,120 @@ func ownerNsecForTest(file string) (string, error) {
 	return strings.TrimSpace(os.Getenv("NMESH_TEST_OWNER_NSEC")), nil
 }
 
-// OwnerCommand は nmesh owner adopt。
+// ownerSignerFor はコマンドが使う本人の署名役：テスト用の nsec（ファイルか環境変数）があればそれ、
+// なければ nmesh owner connect でつないだ NIP-46 の署名役（メッシュの中だけ）。どちらもなければ nil, nil。
+func ownerSignerFor(dir, nsecFile string) (OwnerSigner, error) {
+	nsec, err := ownerNsecForTest(nsecFile)
+	if err != nil {
+		return nil, err
+	}
+	if nsec != "" {
+		fmt.Fprintln(os.Stderr, "※ テスト用の道：手元の nsec で署名します（NIP-46 の署名役ではありません）。")
+		return newTestOwnerSigner(nsec)
+	}
+	b, err := loadOwnerSigner(dir)
+	if err != nil || b == nil {
+		return nil, err
+	}
+	b.OnWait = func() { fmt.Fprintln(os.Stderr, "署名役（iPhone など）で承認してください（3 分待ちます）…") }
+	return b, nil
+}
+
+var errNoOwnerSigner = errors.New("本人の鍵の署名役がありません。nmesh owner connect '<bunker://…>' で、メッシュの中の署名役につないでください" +
+	"（テストでは --test-owner-nsec-file か NMESH_TEST_OWNER_NSEC）")
+
+// OwnerCommand は nmesh owner connect|adopt|set-admins。
 func OwnerCommand(dir string, args []string, stdin io.Reader) error {
-	const use = "nmesh owner adopt --test-owner-nsec-file <ファイル> [--yes]"
-	if len(args) == 0 || args[0] != "adopt" {
+	const use = "nmesh owner connect '<bunker://…>' / owner adopt [--yes] / owner set-admins <端末名>…（テスト用：--test-owner-nsec-file <ファイル>）"
+	if len(args) == 0 {
 		return errors.New(use)
 	}
-	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
+	fs := flag.NewFlagSet("owner", flag.ContinueOnError)
 	nsecFile := fs.String("test-owner-nsec-file", "", "テスト用：本人の nsec を書いたファイル（本当の道は NIP-46 の署名役）")
 	yes := fs.Bool("yes", false, "確認を出さない")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-		return errors.New(use)
-	}
-	nsec, err := ownerNsecForTest(*nsecFile)
-	if err != nil {
-		return err
-	}
-	if nsec == "" {
-		return errors.New("本人の鍵の署名役がありません。NIP-46 の署名役（nmesh owner connect）はまだありません。" +
-			"テストでは --test-owner-nsec-file か NMESH_TEST_OWNER_NSEC を使ってください")
-	}
-	signer, err := newTestOwnerSigner(nsec)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, "※ テスト用の道：手元の nsec で署名します（NIP-46 の署名役ではありません）。")
-	if !*yes {
-		fmt.Print("本人の鍵（元の nsec など）を、nmesh の外で持っていますか。なくすと管理者の端末の一覧を変えられなくなります。\n" +
-			"持ち主を足すと、元の形には戻せません。続けるなら yes: ")
-		line, _ := bufio.NewReader(stdin).ReadString('\n')
-		if strings.TrimSpace(line) != "yes" {
-			return errors.New("やめました")
+	var pos []string
+	rest := args[1:]
+	for len(rest) > 0 {
+		if err := fs.Parse(rest); err != nil {
+			return errors.New(use)
+		}
+		rest = fs.Args()
+		if len(rest) > 0 {
+			pos = append(pos, rest[0])
+			rest = rest[1:]
 		}
 	}
-	res, err := OwnerAdopt(context.Background(), dir, signer)
-	if err != nil {
-		return err
+	ctx := context.Background()
+	switch args[0] {
+	case "connect":
+		if len(pos) != 1 {
+			return errors.New(use)
+		}
+		fmt.Fprintln(os.Stderr, "署名役につないでいます。署名役（iPhone など）で、この端末からのつなぎを許してください…")
+		owner, err := OwnerConnect(ctx, dir, pos[0], nil)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("署名役につなぎました。本人の鍵: %s\n", Npub(owner))
+		return nil
+	case "adopt":
+		if len(pos) != 0 {
+			return errors.New(use)
+		}
+		signer, err := ownerSignerFor(dir, *nsecFile)
+		if err != nil {
+			return err
+		}
+		if signer == nil {
+			return errNoOwnerSigner
+		}
+		if !*yes {
+			fmt.Print("本人の鍵（元の nsec など）を、nmesh の外で持っていますか。なくすと管理者の端末の一覧を変えられなくなります。\n" +
+				"持ち主を足すと、元の形には戻せません。続けるなら yes: ")
+			line, _ := bufio.NewReader(stdin).ReadString('\n')
+			if strings.TrimSpace(line) != "yes" {
+				return errors.New("やめました")
+			}
+		}
+		res, err := OwnerAdopt(ctx, dir, signer)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("持ち主 %s を名簿 v%d に足しました（管理者の端末の一覧 epoch 1、期限 1 年）。\n"+
+			"新しい nmesh のメンバーは、名簿が届くと持ち主を覚えます。前の版のメンバーは、今までどおり admins で確かめます。\n"+
+			"全員が新しい nmesh になるまで、名簿に署名するのは今の管理者の端末だけにしてください。\n", Npub(res.Roster.Owner), res.Roster.Version)
+		return nil
+	case "set-admins":
+		if len(pos) == 0 {
+			return errors.New(use)
+		}
+		r, err := loadAdminRoster(dir)
+		if err != nil {
+			return err
+		}
+		var pubs []string
+		for _, name := range pos {
+			mem := r.byName(name)
+			if mem == nil {
+				return fmt.Errorf("見つかりません: %s", name)
+			}
+			pubs = append(pubs, mem.Pubkey)
+		}
+		signer, err := ownerSignerFor(dir, *nsecFile)
+		if err != nil {
+			return err
+		}
+		if signer == nil {
+			return errNoOwnerSigner
+		}
+		res, err := OwnerSetAdmins(ctx, dir, signer, pubs)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("管理者の端末の一覧を epoch %d にしました（名簿 v%d）。一覧から外した端末はメンバーのままです（鍵はそのまま）。\n", res.Roster.adminEpoch(), res.Roster.Version)
+		return nil
 	}
-	fmt.Printf("持ち主 %s を名簿 v%d に足しました（管理者の端末の一覧 epoch 1、期限 1 年）。\n"+
-		"新しい nmesh のメンバーは、名簿が届くと持ち主を覚えます。前の版のメンバーは、今までどおり admins で確かめます。\n"+
-		"全員が新しい nmesh になるまで、名簿に署名するのは今の管理者の端末だけにしてください。\n", Npub(res.Roster.Owner), res.Roster.Version)
-	return nil
+	return errors.New(use)
 }
 
 // OwnerSetAdmins は、管理者の端末の一覧を差し替える（端末を足す・抜く）。epoch を 1 上げ、本人に署名してもらい、
