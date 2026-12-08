@@ -21,7 +21,7 @@ import (
 //  1. a が前の形のネットワークを作り、b を足す（招待 v1）→ adopt（持ち主を足す）→ c を足す（招待 v2）
 //  2. 起動。b は a の名簿で持ち主を覚え、c ははじめから持ち主で確かめる
 //  3. 本人が一覧（epoch 2）で b を管理者に足す → b が配った名簿を c が受け入れる
-//  4. 本人が b を抜いた一覧（epoch 3）を出す → b が古い一覧（epoch 2）で大きな版の名簿を出しても、c は断る
+//  4. 本人が b を抜いた一覧（epoch 3）を出す（格下げ）→ 古い一覧（epoch 2）で大きな版の名簿が届いても、c は断る
 func TestOwnerAdminSetEndToEnd(t *testing.T) {
 	relay := newFakeRelay(t, false)
 	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()
@@ -147,7 +147,7 @@ func TestOwnerAdminSetEndToEnd(t *testing.T) {
 		t.Fatal("c の名簿が b の署名ではない")
 	}
 
-	// 4. b を盗まれた：本人が b を抜いた一覧（epoch 3）を出し、a が配る
+	// 4. 本人が b を一覧から抜く（epoch 3、格下げ）。a が配る
 	time.Sleep(5 * time.Millisecond) // 版（ミリ秒）を b のものより大きく
 	if _, err := OwnerSetAdmins(context.Background(), a, signer, []string{pa}); err != nil {
 		t.Fatal(err)
@@ -155,12 +155,12 @@ func TestOwnerAdminSetEndToEnd(t *testing.T) {
 	na.Reload(context.Background())
 	waitFor("c が epoch 3 の名簿を受け入れる", 30*time.Second, epochIs(nc, 3))
 	cur := rosterOf(nc)
-	// 盗んだ人：b の鍵と古い一覧（epoch 2）で、とても大きな版の名簿を出す（メンバーから a を外す）
-	stolen := *r
-	stolen.Version = cur.Version * 1000
-	stolen.Members = []Member{*stolen.member(pb), *stolen.member(pc)}
+	// b の鍵と古い一覧（epoch 2）で、とても大きな版の名簿（メンバーから a を外す）が後から届く
+	late := *r
+	late.Version = cur.Version * 1000
+	late.Members = []Member{*late.member(pb), *late.member(pc)}
 	sb := mustState(t, b)
-	ev, err := stolen.sign(sb.Keys.NostrSK)
+	ev, err := late.sign(sb.Keys.NostrSK)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +171,8 @@ func TestOwnerAdminSetEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 新しい一覧（epoch 3）を貼り付けても、b は一覧にないので通らない
-	stolen.AdminSet = cur.AdminSet
-	ev2, _ := stolen.sign(sb.Keys.NostrSK)
+	late.AdminSet = cur.AdminSet
+	ev2, _ := late.sign(sb.Keys.NostrSK)
 	if nc.m.offerRoster(&ev2) {
 		t.Fatal("c が一覧にない端末の名簿を受け入れた")
 	}

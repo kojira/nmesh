@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,8 +158,8 @@ func TestAcceptRosterOwnerRules(t *testing.T) {
 		{"同じ epoch・同じ一覧・新しい版", f.roster(bSK, 101, set2, now), f.ownerTrust(), cur2, false, ""},
 		{"同じ epoch・同じ一覧・同じ版", f.roster(bSK, 100, set2, now), f.ownerTrust(), cur2, false, "古い版"},
 		{"同じ epoch の古い一覧", f.roster(aSK, 101, f.set(f.ownerSK, f.net, 2, []string{a, b}, now.Add(-time.Hour), now.Add(time.Hour)), now), f.ownerTrust(), cur2, false, "同じ epoch 2 の古い一覧"},
-		// 盗まれた端末（b）：一覧から抜かれたあと（epoch 3）、古い一覧（epoch 2）で大きな版を出す
-		{"盗まれた端末の先回り", f.roster(bSK, 1_000_000_000_000, set2, now), f.ownerTrust(), f.mustCur(f.roster(aSK, 1, f.okSet(3, a), now), f.ownerTrust()), false, "古い epoch"},
+		// 抜かれた端末（b）：一覧から抜かれたあと（epoch 3）、古い一覧（epoch 2）で大きな版の名簿が届く
+		{"抜かれた端末の古い一覧の名簿", f.roster(bSK, 1_000_000_000_000, set2, now), f.ownerTrust(), f.mustCur(f.roster(aSK, 1, f.okSet(3, a), now), f.ownerTrust()), false, "古い epoch"},
 		{"抜かれた端末が新しい一覧で署名", f.roster(bSK, 1_000_000_000_000, f.okSet(3, a), now), f.ownerTrust(), nil, false, "一覧にない"},
 	}
 	for _, tc := range cases {
@@ -455,5 +456,73 @@ func TestSaveConfigOwnerKeepsOtherFields(t *testing.T) {
 	loadJSON(filepath.Join(dir, "config.json"), &raw)
 	if raw["owner"] != strings.Repeat("ab", 32) || raw["mode"] != "tun" || raw["future_field"] != "keep" {
 		t.Fatal(raw)
+	}
+}
+
+// 一覧から抜く（OwnerSetAdmins）は格下げ：メンバーのまま、鍵の世代はそのまま。
+// admin remove で管理者の端末を外すと、鍵を回し、同じ変更で一覧（epoch +1）からも抜く。署名役がなければ断る。
+func TestOwnerDemoteAndRemoveAdmin(t *testing.T) {
+	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, d := range []string{a, b, c} {
+		Init(d)
+	}
+	if err := Admin(a, []string{"create", "a"}); err != nil {
+		t.Fatal(err)
+	}
+	pb, pc := mustState(t, b).Pub, mustState(t, c).Pub
+	pa := mustState(t, a).Pub
+	AdminAdd(a, pb, "b")
+	AdminAdd(a, pc, "c")
+	signer, _ := newTestOwnerSigner(nostr.GeneratePrivateKey())
+	ctx := context.Background()
+	if _, err := OwnerAdopt(ctx, a, signer); err != nil {
+		t.Fatal(err)
+	}
+	res, err := OwnerSetAdmins(ctx, a, signer, []string{pa, pb, pc})
+	if err != nil || res.Roster.adminEpoch() != 2 {
+		t.Fatal(res, err)
+	}
+	gen0 := res.Gen
+	// 格下げ：c を一覧から抜く。メンバーのまま、鍵の世代はそのまま
+	res, err = OwnerSetAdmins(ctx, a, signer, []string{pa, pb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Roster.adminEpoch() != 3 || res.Roster.member(pc) == nil || res.Gen != gen0 {
+		t.Fatal("格下げで鍵の世代が変わった、またはメンバーから外れた", res.Roster.adminEpoch(), res.Gen, gen0)
+	}
+	if slices.Contains(res.Roster.adminSetBody().pubkeys(), pc) {
+		t.Fatal("c が一覧に残っている")
+	}
+	// 一覧にいない端末の remove は、署名役なしでよい（今までどおり）。鍵を回す
+	res, err = AdminRemove(a, "c")
+	if err != nil || res.Gen == gen0 || res.Roster.member(pc) != nil || res.Roster.adminEpoch() != 3 {
+		t.Fatal("一覧にない端末の remove", res, err)
+	}
+	gen1 := res.Gen
+	// 一覧にいる端末（b）の remove：署名役がなければ断る（名簿も鍵も変えない）
+	if _, err := AdminRemove(a, "b"); err == nil || !strings.Contains(err.Error(), "本人の署名") {
+		t.Fatal(err)
+	}
+	if r, _ := loadAdminRoster(a); r.member(pb) == nil || r.adminEpoch() != 3 {
+		t.Fatal("断ったのに名簿が変わった")
+	}
+	// 署名役があれば：メンバーから外し、鍵を回し、一覧からも抜く（epoch +1）
+	res, err = AdminRemoveWithSigner(ctx, a, "b", signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Roster.member(pb) != nil || res.Gen == gen1 || res.Roster.adminEpoch() != 4 {
+		t.Fatal(res.Roster.adminEpoch(), res.Gen)
+	}
+	if set := res.Roster.adminSetBody(); len(set.Admins) != 1 || set.Admins[0].Pubkey != pa {
+		t.Fatal(set)
+	}
+	// メンバーは新しい名簿を受け入れる
+	st := mustState(t, a)
+	var ev nostr.Event
+	loadJSON(filepath.Join(a, "roster-event.json"), &ev)
+	if _, err := acceptRoster(&ev, st.trust(), nil, time.Now(), false); err != nil {
+		t.Fatal(err)
 	}
 }

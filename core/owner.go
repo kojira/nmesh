@@ -339,7 +339,8 @@ func OwnerCommand(dir string, args []string, stdin io.Reader) error {
 
 // OwnerSetAdmins は、管理者の端末の一覧を差し替える（端末を足す・抜く）。epoch を 1 上げ、本人に署名してもらい、
 // この端末の鍵で名簿（版を上げる）に署名する。この端末は新しい一覧に入っていなければならない。
-// ネットワーク鍵の世代は変えない（メンバーは変わらない。盗まれた端末をメンバーからも外すのは admin remove）。
+// 一覧から抜くのは格下げ（端末はメンバーのまま）なので、ネットワーク鍵の世代は変えない（§19.3）。
+// 端末をネットワークから外すのは admin remove（鍵を回し、一覧からも抜く）。
 // CLI（nmesh owner admins add|rm）は §19.5 の 4 で作る。
 func OwnerSetAdmins(ctx context.Context, dir string, signer OwnerSigner, admins []string) (*AdminResult, error) {
 	st, r, cur, err := loadOwnedAdminRoster(dir)
@@ -398,4 +399,32 @@ func loadOwnedAdminRoster(dir string) (*State, *Roster, *AdminSet, error) {
 		return nil, nil, nil, err
 	}
 	return st, r, cur, nil
+}
+
+// adminSetWithout は、名簿の今の一覧から pub を抜いた一覧（epoch +1）を本人に署名してもらう（admin remove で、
+// 外す端末が一覧にあるとき）。owner のない名簿や、pub が一覧にないときは nil を返す（一覧はそのまま）。
+func adminSetWithout(ctx context.Context, signer OwnerSigner, r *Roster, pub string, now time.Time) (*nostr.Event, error) {
+	if r.Owner == "" {
+		return nil, nil
+	}
+	cur, err := verifyAdminSet(r.AdminSet, r.Owner, r.Network, r.AdminSet.CreatedAt.Time(), now)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(cur.pubkeys(), pub) {
+		return nil, nil
+	}
+	var keep []AdminSetEntry
+	for _, a := range cur.Admins {
+		if a.Pubkey != pub {
+			keep = append(keep, a)
+		}
+	}
+	if len(keep) == 0 {
+		return nil, errors.New("最後の管理者の端末は外せません")
+	}
+	if signer == nil {
+		return nil, errors.New("外す端末は管理者の端末の一覧にあります。一覧から抜くには本人の署名が要ります（nmesh owner connect で署名役につないでから、もう一度）")
+	}
+	return newAdminSet(ctx, signer, r.Owner, r.Network, cur.Epoch+1, keep, now)
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -114,7 +115,14 @@ func AdminAdd(dir, pubkey, name string) (*AdminResult, error) {
 }
 
 // AdminRemove は名前（または 名前.ドメイン）の端末を名簿から外す。自分は外せない。
+// 持ち主のあるネットワークで、外す端末が管理者の端末の一覧にあるときは、本人の署名が要る（AdminRemoveWithSigner）。
 func AdminRemove(dir, name string) (*AdminResult, error) {
+	return AdminRemoveWithSigner(context.Background(), dir, name, nil)
+}
+
+// AdminRemoveWithSigner は AdminRemove と同じく端末を外し、ネットワーク鍵を新しい世代にする。外す端末が
+// 管理者の端末の一覧にあれば、同じ変更で、その端末を抜いた一覧（epoch +1）を signer に署名してもらう（§19.3）。
+func AdminRemoveWithSigner(ctx context.Context, dir, name string, signer OwnerSigner) (*AdminResult, error) {
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -135,6 +143,13 @@ func AdminRemove(dir, name string) (*AdminResult, error) {
 		if x.Pubkey != mem.Pubkey {
 			keep = append(keep, x)
 		}
+	}
+	setEv, err := adminSetWithout(ctx, signer, r, mem.Pubkey, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if setEv != nil {
+		r.AdminSet = setEv
 	}
 	r.Members = keep
 	return adminCommit(st, r)

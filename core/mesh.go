@@ -523,7 +523,7 @@ func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 
 // rosterNewer は、名簿 (epoch e, 版 v) が相手の (re, rv) より新しいか（§19.3 の比べ方）。
 // 相手が epoch を送らない（前の版の端末、または owner のない名簿しか持たない）ときは、版だけで比べる。
-// 盗まれた管理者の端末が大きな版で先回りしていても、epoch の大きい名簿を渡せるように。
+// 一覧を差し替えたあと、古い一覧で版の大きい名簿を持つ相手にも、epoch の大きい名簿を渡せるように。
 func rosterNewer(e, v, re, rv int64) bool {
 	if re == 0 {
 		return v > rv
