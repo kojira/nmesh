@@ -44,8 +44,6 @@
 	<string>$(NMESH_BUNDLE_ID).tunnel</string>
 	<key>NMeshAppGroup</key>
 	<string>group.$(NMESH_BUNDLE_ID)</string>
-	<key>NMeshAppKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID)</string>
 	<key>NMeshKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared</string>
 	<key>UILaunchScreen</key>

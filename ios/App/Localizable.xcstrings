@@ -1390,16 +1390,6 @@
         }
       }
     },
-    "Import again": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取り込み直す"
-          }
-        }
-      }
-    },
     "Import nsec or ncryptsec": {
       "localizations": {
         "ja": {
@@ -2358,16 +2348,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "これらは確かめずに署名します。"
-          }
-        }
-      }
-    },
-    "This version stores the key differently. Import it again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この版では鍵の置き方が変わりました。取り込み直してください。"
           }
         }
       }

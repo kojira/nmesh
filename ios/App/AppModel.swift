@@ -68,7 +68,6 @@ final class AppModel: ObservableObject {
             bootError = error.localizedDescription
             log.append("device key: \(error.localizedDescription)")
         }
-        OwnerKeyStore.migrateLegacy { try Core.parseOwnerSecret($0, passphrase: "") }
         signer.start()
         reloadOwnerKey()
         reloadInfo()
@@ -92,7 +91,7 @@ final class AppModel: ObservableObject {
         signer.reloadOwner()
         switch signer.ownerState {
         case .none: ownerNpub = nil
-        case .ready(let npub), .needsReimport(let npub): ownerNpub = npub
+        case .ready(let npub): ownerNpub = npub
         }
     }
 

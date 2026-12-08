@@ -25,11 +25,6 @@ struct KeysView: View {
                     CopyRow(title: "npub", value: npub, display: shortKey(npub))
                     Text("Saved only in this iPhone's Keychain (not synced, not backed up).").font(.footnote).foregroundColor(.secondary)
                     Button("Remove the owner key", role: .destructive) { confirmRemove = true }
-                case .needsReimport(let npub):
-                    CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Label("This version stores the key differently. Import it again.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundColor(.orange)
-                    Button { importing = true } label: { Label("Import again", systemImage: "square.and.arrow.down") }
                 case .none:
                     Text("No owner key yet. You need it to create a network and to sign as the owner.").foregroundColor(.secondary)
                     Button { importing = true } label: { Label("Import nsec or ncryptsec", systemImage: "square.and.arrow.down") }
