@@ -37,6 +37,9 @@ type signerRelay struct {
 	signer *Signer
 	lookup func(netip.Addr) (Member, bool)
 	logf   func(string, ...any)
+	path   string
+	// origin は、この iPhone の中のリレーだけ：HTTP の Origin を確かめて整える（断るならエラー）。nil なら Origin は見ない。
+	origin func(*http.Request) (string, error)
 
 	mu    sync.Mutex
 	conns map[*signerConn]struct{}
@@ -53,6 +56,7 @@ type signerConn struct {
 	r      *signerRelay
 	ws     *websocket.Conn
 	device string
+	origin string // つないだときの HTTP の Origin（この iPhone の中のリレーだけ）
 	ctx    context.Context
 
 	mu     sync.Mutex
@@ -62,7 +66,7 @@ type signerConn struct {
 }
 
 func newSignerRelay(s *Signer, lookup func(netip.Addr) (Member, bool), logf func(string, ...any)) *signerRelay {
-	return &signerRelay{signer: s, lookup: lookup, logf: logf, conns: map[*signerConn]struct{}{}}
+	return &signerRelay{signer: s, lookup: lookup, logf: logf, path: signerRelayPath, conns: map[*signerConn]struct{}{}}
 }
 
 func (r *signerRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -71,9 +75,17 @@ func (r *signerRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "nmesh: not a member of this network", http.StatusForbidden)
 		return
 	}
-	if req.URL.Path != signerRelayPath {
+	if req.URL.Path != r.path {
 		http.NotFound(w, req)
 		return
+	}
+	origin := ""
+	if r.origin != nil {
+		var err error
+		if origin, err = r.origin(req); err != nil {
+			http.Error(w, "nmesh: "+err.Error(), http.StatusForbidden)
+			return
+		}
 	}
 	r.mu.Lock()
 	n := 0
@@ -94,7 +106,7 @@ func (r *signerRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ws.SetReadLimit(signerMaxMessage)
-	c := &signerConn{r: r, ws: ws, device: mem.Pubkey, ctx: req.Context(), subs: map[string]nostr.Filters{}}
+	c := &signerConn{r: r, ws: ws, device: mem.Pubkey, origin: origin, ctx: req.Context(), subs: map[string]nostr.Filters{}}
 	r.mu.Lock()
 	r.conns[c] = struct{}{}
 	r.mu.Unlock()
@@ -205,7 +217,7 @@ func (c *signerConn) onEvent(ev *nostr.Event) {
 	ok(true, "")
 	go func() {
 		// 承認の待ち（最大 120 秒）は、接続が切れても続ける（答えは取っておく）
-		if out := c.r.signer.handle(context.Background(), c.device, ev); out != nil {
+		if out := c.r.signer.handleFrom(context.Background(), c.device, c.origin, ev); out != nil {
 			c.r.reply(c, ev.PubKey, out)
 		}
 	}()

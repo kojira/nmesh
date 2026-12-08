@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -289,29 +290,109 @@ func StartSigner(ownerPubkey string, a Approver) (string, error) {
 	return s.Pubkey(), nil
 }
 
+// signers は動いている署名役（この iPhone の中のと、メッシュの）。承認の待ちの id はどちらかにある。
+func signers() []*core.Signer {
+	mu.Lock()
+	defer mu.Unlock()
+	var out []*core.Signer
+	if localSigner != nil {
+		out = append(out, localSigner.Signer)
+	}
+	if signer != nil {
+		out = append(out, signer)
+	}
+	return out
+}
+
+// eachSigner は、承認の待ち id を持つ署名役に f を使う。
+func eachSigner(f func(*core.Signer) error) error {
+	err := errors.New("署名役が動いていません")
+	for _, s := range signers() {
+		if err = f(s); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // SignerApprove は承認の依頼 id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil）。
 func SignerApprove(id string, key OwnerKey) error {
-	mu.Lock()
-	s := signer
-	mu.Unlock()
-	if s == nil {
-		return errors.New("署名役が動いていません")
-	}
-	if key == nil {
-		return s.Approve(id, nil)
-	}
-	return s.Approve(id, key)
+	return eachSigner(func(s *core.Signer) error {
+		if key == nil {
+			return s.Approve(id, nil)
+		}
+		return s.Approve(id, key)
+	})
+}
+
+// SignerApproveConnect は connect の依頼 id を、頼む側の決まり policy（"auto" か "ask"）で許す。
+func SignerApproveConnect(id, policy string) error {
+	return eachSigner(func(s *core.Signer) error { return s.ApproveConnect(id, policy) })
 }
 
 // SignerDeny は承認の依頼 id を断る。
 func SignerDeny(id string) error {
+	return eachSigner(func(s *core.Signer) error { return s.Deny(id) })
+}
+
+// ---- この iPhone の中の署名役（Amber のように、同じ iPhone のアプリと web アプリから。DESIGN.md §19.8）----
+
+// LocalSignerPort は ws://127.0.0.1 のポート（決まった値）。
+const LocalSignerPort = core.SignerLocalPort
+
+var localSigner *core.LocalSigner
+
+// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
+// 操作（決まりが auto の頼む側に、承認なしで使う）。署名役の公開鍵を返す。もう動いていれば何もしない。
+func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
 	mu.Lock()
-	s := signer
-	mu.Unlock()
-	if s == nil {
-		return errors.New("署名役が動いていません")
+	defer mu.Unlock()
+	if localSigner != nil {
+		return localSigner.Pubkey(), nil
 	}
-	return s.Deny(id)
+	var logf func(string, ...any)
+	if l := logger; l != nil {
+		logf = func(f string, args ...any) { l.Log(fmt.Sprintf(f, args...)) }
+	}
+	ls, err := core.StartLocalSigner(stateDir, ownerPubkey, LocalSignerPort, a, key, logf)
+	if err != nil {
+		return "", err
+	}
+	localSigner = ls
+	return ls.Pubkey(), nil
+}
+
+// StopLocalSigner は、この iPhone の中の署名役を止める（本人の鍵を消したとき・VPN を止めたとき）。
+func StopLocalSigner() {
+	mu.Lock()
+	ls := localSigner
+	localSigner = nil
+	mu.Unlock()
+	if ls != nil {
+		ls.Close()
+	}
+}
+
+// LocalSignerRunning は、この iPhone の中の署名役が動いているか。
+func LocalSignerRunning() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return localSigner != nil
+}
+
+// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1、10 分、1 回限り）。
+func LocalSignerBunker(stateDir string) (string, error) {
+	return core.LocalSignerBunker(stateDir, LocalSignerPort, time.Now())
+}
+
+// SignerSetPolicy は頼む側 client の決まり（"auto" か "ask"）を変える（同じ Origin の頼む側もまとめて）。
+func SignerSetPolicy(stateDir, client, policy string) error {
+	return core.SignerSetPolicy(stateDir, client, policy)
+}
+
+// SignerSetPerms は頼む側 client の許す perms（"sign_event:1,nip44_encrypt" の形）を変える（同じ Origin もまとめて）。
+func SignerSetPerms(stateDir, client, perms string) error {
+	return core.SignerSetPerms(stateDir, client, perms)
 }
 
 // SignerBunker は、この端末の署名役につなぐ bunker:// を出す（kind は "nmesh" か "app"。10 分、1 回限り）。

@@ -96,6 +96,10 @@ type SignerClient struct {
 	Kind       string   `json:"kind"`
 	Perms      []string `json:"perms"`
 	Added      int64    `json:"added"`
+	Origin     string   `json:"origin,omitempty"`
+	Policy     string   `json:"policy"`
+	LastUsed   int64    `json:"last_used,omitempty"`
+	Count      int64    `json:"count"`
 }
 
 // SignerClients はつないだ頼む側の一覧。端末の名前は手元の名簿から引く（なければ空）。
@@ -110,7 +114,10 @@ func SignerClients(dir string) ([]SignerClient, error) {
 	}
 	out := []SignerClient{}
 	for _, c := range sf.Clients {
-		sc := SignerClient{Client: c.Client, Device: c.Device, Kind: c.Kind, Perms: c.Perms, Added: c.Added}
+		sc := SignerClient{Client: c.Client, Device: c.Device, Kind: c.Kind, Perms: c.Perms, Added: c.Added, Origin: c.Origin, Policy: c.Policy, LastUsed: c.LastUsed, Count: c.Count}
+		if sc.Policy == "" {
+			sc.Policy = SignerPolicyAsk
+		}
 		if r != nil {
 			if m := r.member(c.Device); m != nil {
 				sc.DeviceName = m.Name

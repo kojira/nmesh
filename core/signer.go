@@ -88,6 +88,8 @@ type SignerApprovalRequest struct {
 	// （App Group の待ちのファイルに入り、答えたら消す。画面には Preview だけを出す）。
 	Input    string        `json:"input,omitempty"`
 	AdminSet *AdminSetDiff `json:"admin_set,omitempty"` // 21780：今の一覧からの差（§19.4）
+	// Origin は、この iPhone の中のリレー（ws://127.0.0.1）へのつなぎの HTTP の Origin（ブラウザが付け、ページは偽れない）。
+	Origin string `json:"origin,omitempty"`
 }
 
 // ---- 手元のファイル（signer.json、0600）----
@@ -96,11 +98,23 @@ type SignerApprovalRequest struct {
 
 type signerClientRec struct {
 	Client string   `json:"client"` // 頼む側の公開鍵
-	Device string   `json:"device"` // つないだ端末の鍵（名簿）。nostrconnect でまだ結んでいなければ空
+	Device string   `json:"device"` // つないだ端末の鍵（名簿）。この iPhone の中なら signerLocalDevice。nostrconnect でまだ結んでいなければ空
 	Kind   string   `json:"kind"`
 	Perms  []string `json:"perms"`
 	Added  int64    `json:"added"`
+	// Origin はつないだときの HTTP の Origin（ブラウザの web アプリ）。同じ Origin の頼む側は許可と決まりを共にする。
+	Origin string `json:"origin,omitempty"`
+	// Policy は SignerPolicyAuto（承認なしで署名・暗号化）か SignerPolicyAsk（毎回アプリで確かめる）。空は ask。
+	Policy   string `json:"policy,omitempty"`
+	LastUsed int64  `json:"last_used,omitempty"`
+	Count    int64  `json:"count,omitempty"` // 本人の鍵を使った依頼の数
 }
+
+// 頼む側ごとの決まり（Amber と同じ）。auto は、許した perms の中なら承認なしで本人の鍵を使う（Signer.key があるとき）。
+const (
+	SignerPolicyAuto = "auto"
+	SignerPolicyAsk  = "ask"
+)
 
 type signerSecretRec struct {
 	Hash string `json:"hash"` // sha256(secret) の hex
@@ -187,6 +201,17 @@ func parsePerms(s string) []string {
 // grantPerms は、頼まれた perms から、頼む側の種類で許せるものだけを残す。頼まれていなければ種類の既定。
 // 「ほかのアプリ」には nmesh の kind を許さない（perms に入っていても外す、§19.1）。
 func grantPerms(kind string, requested []string) []string {
+	return grantPermsFor(kind, requested, false)
+}
+
+// signerLocalDefaultPerms は、この iPhone の中の頼む側（ws://127.0.0.1）が perms を頼まなかったときの既定。
+// sign_event はどの kind でも（nmesh の kind は signEvent で断る）、暗号化と復号も。
+var signerLocalDefaultPerms = []string{"sign_event", "nip04_encrypt", "nip04_decrypt", "nip44_encrypt", "nip44_decrypt"}
+
+func grantPermsFor(kind string, requested []string, local bool) []string {
+	if len(requested) == 0 && local && kind == SignerClientApp {
+		return slices.Clone(signerLocalDefaultPerms)
+	}
 	if len(requested) == 0 {
 		if kind == SignerClientNmesh {
 			return []string{"sign_event:" + strconv.Itoa(KindAdminSet)}
@@ -224,10 +249,13 @@ type Signer struct {
 	owner    string // 本人の公開鍵（get_public_key に答える。鍵は持たない）
 	sk, pub  string // 署名役の鍵（やりとりの暗号化）
 	approver Approver
-	now      func() time.Time
-	adminSet func() *AdminSet           // 今の名簿の管理者の端末の一覧（なければ nil）
-	devName  func(device string) string // 端末の鍵 → 名簿の名前（画面に出す）
-	logf     func(string, ...any)
+	key      OwnerKey // 本人の鍵（決まりが auto の頼む側に、承認なしで使う）。nil なら、いつもアプリに頼む
+	// ratePerMin は頼む側ごとの 1 分の依頼の数（0 なら signerRatePerMin）。
+	ratePerMin int
+	now        func() time.Time
+	adminSet   func() *AdminSet           // 今の名簿の管理者の端末の一覧（なければ nil）
+	devName    func(device string) string // 端末の鍵 → 名簿の名前（画面に出す）
+	logf       func(string, ...any)
 
 	mu        sync.Mutex
 	pending   map[string]*signerPending // 承認の id → 待ち
@@ -243,8 +271,9 @@ type signerPending struct {
 }
 
 type signerDecision struct {
-	ok  bool
-	key OwnerKey
+	ok     bool
+	key    OwnerKey
+	policy string // connect：頼む側の決まり（SignerPolicyAuto か SignerPolicyAsk）
 }
 
 type signerFails struct {
@@ -279,6 +308,14 @@ func (s *Signer) Pubkey() string { return s.pub }
 // Approve は承認の待ち id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil でよい）。
 func (s *Signer) Approve(id string, key OwnerKey) error {
 	return s.decide(id, signerDecision{ok: true, key: key})
+}
+
+// ApproveConnect は connect の承認の待ち id を、頼む側の決まり policy（auto か ask）で許す。
+func (s *Signer) ApproveConnect(id, policy string) error {
+	if policy != SignerPolicyAuto && policy != SignerPolicyAsk {
+		return errors.New("署名役: 決まりは auto か ask")
+	}
+	return s.decide(id, signerDecision{ok: true, policy: policy})
 }
 
 // Deny は承認の待ち id を断る。
@@ -327,6 +364,11 @@ type nip46Response struct {
 // handle は、端末 device（名簿の端末の鍵）から来た依頼 ev に答える。答えのイベント（nil なら答えない）を返す。
 // 承認の待ちのあいだ戻らない（最大 120 秒）。
 func (s *Signer) handle(ctx context.Context, device string, ev *nostr.Event) *nostr.Event {
+	return s.handleFrom(ctx, device, "", ev)
+}
+
+// handleFrom は handle と同じ。origin はつなぎの HTTP の Origin（なければ空）。
+func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nostr.Event) *nostr.Event {
 	if s.checkRequestEvent(ev) != nil {
 		return nil
 	}
@@ -345,7 +387,7 @@ func (s *Signer) handle(ctx context.Context, device string, ev *nostr.Event) *no
 	if !s.markRequest("event", ev.ID) || !s.markRequest(ev.PubKey, req.ID) {
 		return nil // 同じ依頼をもう一度（答えない）
 	}
-	result, err := s.dispatch(ctx, device, ev.PubKey, req)
+	result, err := s.dispatch(ctx, device, origin, ev.PubKey, req)
 	resp := nip46Response{ID: req.ID, Result: result}
 	if err != nil {
 		resp = nip46Response{ID: req.ID, Error: err.Error()}
@@ -392,7 +434,11 @@ func (s *Signer) allowRate(client string) bool {
 	defer s.mu.Unlock()
 	now := s.now()
 	ts := slices.DeleteFunc(s.rate[client], func(t time.Time) bool { return now.Sub(t) >= time.Minute })
-	if len(ts) >= signerRatePerMin {
+	limit := signerRatePerMin
+	if s.ratePerMin > 0 {
+		limit = s.ratePerMin
+	}
+	if len(ts) >= limit {
 		s.rate[client] = ts
 		return false
 	}
@@ -413,12 +459,12 @@ func (s *Signer) client(client string) *signerClientRec {
 	return nil
 }
 
-func (s *Signer) dispatch(ctx context.Context, device, client string, req nip46Request) (string, error) {
+func (s *Signer) dispatch(ctx context.Context, device, origin, client string, req nip46Request) (string, error) {
 	if !s.allowRate(client) {
 		return "", errors.New("rate limited")
 	}
 	if req.Method == "connect" {
-		return s.connect(ctx, device, client, req.Params)
+		return s.connect(ctx, device, origin, client, req.Params)
 	}
 	c := s.client(client)
 	if c == nil || c.Device == "" {
@@ -426,6 +472,13 @@ func (s *Signer) dispatch(ctx context.Context, device, client string, req nip46R
 	}
 	if c.Device != device {
 		return "", errors.New("this client is connected from another device")
+	}
+	if c.Origin != origin {
+		return "", errors.New("this client is connected from another origin")
+	}
+	switch req.Method {
+	case "get_public_key", "sign_event", "nip04_encrypt", "nip04_decrypt", "nip44_encrypt", "nip44_decrypt":
+		s.markUsed(client)
 	}
 	switch req.Method {
 	case "ping":
@@ -453,13 +506,16 @@ func (s *Signer) dispatch(ctx context.Context, device, client string, req nip46R
 }
 
 // connect は bunker の secret で頼む側を結ぶ（端末 + 頼む側の公開鍵）。画面で確かめる（Face ID はいらない）。
-func (s *Signer) connect(ctx context.Context, device, client string, params []string) (string, error) {
+func (s *Signer) connect(ctx context.Context, device, origin, client string, params []string) (string, error) {
 	if len(params) < 1 || params[0] != s.pub {
 		return "", errors.New("connect: wrong remote-signer-pubkey")
 	}
 	if c := s.client(client); c != nil && c.Device != "" {
 		if c.Device != device {
 			return "", errors.New("this client is connected from another device")
+		}
+		if c.Origin != origin {
+			return "", errors.New("this client is connected from another origin")
 		}
 		return "ack", nil // もうつないでいる（つなぎ直し）
 	}
@@ -506,24 +562,79 @@ func (s *Signer) connect(ctx context.Context, device, client string, params []st
 		s.mu.Unlock()
 		return "", errors.New("connect: invalid or expired secret")
 	}
+	if device == signerLocalDevice && kind != SignerClientApp {
+		return "", errors.New("connect: only app clients on this device")
+	}
 	requested := []string(nil)
 	if len(params) >= 3 {
 		requested = parsePerms(params[2])
 	}
-	perms := grantPerms(kind, requested)
-	if _, err := s.approve(ctx, client, SignerApprovalRequest{Method: "connect", DevicePubkey: device, ClientPubkey: client, ClientKind: kind, Perms: perms}); err != nil {
-		return "", err
+	perms := grantPermsFor(kind, requested, device == signerLocalDevice)
+	var policy string
+	// 同じ Origin（同じ web アプリ）をもう許していれば、その許可と決まりを使う（ログインし直しで、もう一度は聞かない）。
+	// secret はそれでも要る（Origin を偽れるのはブラウザの外のアプリだけだが、secret がその門）。
+	if prev := s.originRec(device, origin, kind); prev != nil {
+		perms, policy = prev.Perms, prev.Policy
+	} else {
+		d, err := s.approveDecision(ctx, client, SignerApprovalRequest{Method: "connect", DevicePubkey: device, ClientPubkey: client, ClientKind: kind, Perms: perms, Origin: origin})
+		if err != nil {
+			return "", err
+		}
+		policy = d.policy
+	}
+	if policy == "" {
+		policy = SignerPolicyAsk
 	}
 	_, err := updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
 		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Client == client })
-		sf.Clients = append(sf.Clients, signerClientRec{Client: client, Device: device, Kind: kind, Perms: perms, Added: s.now().Unix()})
+		sf.Clients = append(sf.Clients, signerClientRec{Client: client, Device: device, Kind: kind, Perms: perms, Added: s.now().Unix(), Origin: origin, Policy: policy})
 		return nil
 	})
 	if err != nil {
 		return "", errors.New("internal error")
 	}
-	s.logf("署名役: 頼む側 %s をつなぎました（%s、%s）", shortKey(client), kind, strings.Join(perms, ","))
+	s.logf("署名役: 頼む側 %s をつなぎました（%s、%s、%s %s）", shortKey(client), kind, strings.Join(perms, ","), policy, origin)
 	return "ack", nil
+}
+
+// originRec は、同じ端末・同じ Origin・同じ種類で、もう許した頼む側の記録（Origin が空なら nil）。
+func (s *Signer) originRec(device, origin, kind string) *signerClientRec {
+	if origin == "" {
+		return nil
+	}
+	var sf signerFile
+	if loadJSON(signerPath(s.dir), &sf) != nil {
+		return nil
+	}
+	for i := range sf.Clients {
+		if c := &sf.Clients[i]; c.Origin == origin && c.Device == device && c.Kind == kind {
+			return c
+		}
+	}
+	return nil
+}
+
+// markUsed は、頼む側の最後に使った時刻と数を記録する（つなぎ先の画面に出す）。
+func (s *Signer) markUsed(client string) {
+	updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
+		for i := range sf.Clients {
+			if sf.Clients[i].Client == client {
+				sf.Clients[i].LastUsed = s.now().Unix()
+				sf.Clients[i].Count++
+			}
+		}
+		return nil
+	})
+}
+
+// ownerKeyFor は、頼む側 c の依頼 req に使う本人の鍵。決まりが auto で本人の鍵を持っていれば承認なしで、
+// そうでなければ Approver に頼む。
+func (s *Signer) ownerKeyFor(ctx context.Context, c *signerClientRec, req SignerApprovalRequest) (OwnerKey, error) {
+	if c.Policy == SignerPolicyAuto && s.key != nil {
+		return s.key, nil
+	}
+	req.Origin = c.Origin
+	return s.approve(ctx, c.Client, req)
 }
 
 func shortKey(k string) string {
@@ -565,7 +676,7 @@ func (s *Signer) signEvent(ctx context.Context, c *signerClientRec, params []str
 	if ev.Kind == KindAdminSet {
 		areq.AdminSet = adminSetDiff(ev.Content, s.adminSet())
 	}
-	key, err := s.approve(ctx, c.Client, areq)
+	key, err := s.ownerKeyFor(ctx, c, areq)
 	if err != nil {
 		return "", err
 	}
@@ -624,7 +735,7 @@ func (s *Signer) crypt(ctx context.Context, c *signerClientRec, method string, p
 	if op == "encrypt" {
 		req.Preview = preview(params[1])
 	}
-	key, err := s.approve(ctx, c.Client, req)
+	key, err := s.ownerKeyFor(ctx, c, req)
 	if err != nil {
 		return "", err
 	}
@@ -651,18 +762,23 @@ func preview(s string) string {
 // approve は Approver に承認を頼み、承認・拒否・時間切れまで待つ。頼む側ごとに待ちは 1 つ（2 つ目は busy）、
 // 承認の依頼は全体で 1 時間 30 件まで。承認なら、渡された本人の鍵の操作を返す。
 func (s *Signer) approve(ctx context.Context, client string, req SignerApprovalRequest) (OwnerKey, error) {
+	d, err := s.approveDecision(ctx, client, req)
+	return d.key, err
+}
+
+func (s *Signer) approveDecision(ctx context.Context, client string, req SignerApprovalRequest) (signerDecision, error) {
 	s.mu.Lock()
 	for _, p := range s.pending {
 		if p.client == client {
 			s.mu.Unlock()
-			return nil, errors.New("busy")
+			return signerDecision{}, errors.New("busy")
 		}
 	}
 	now := s.now()
 	s.approvals = slices.DeleteFunc(s.approvals, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
 	if len(s.approvals) >= signerApprovalsPerHour {
 		s.mu.Unlock()
-		return nil, errors.New("rate limited")
+		return signerDecision{}, errors.New("rate limited")
 	}
 	s.approvals = append(s.approvals, now)
 	id := randHex(16)
@@ -679,19 +795,19 @@ func (s *Signer) approve(ctx context.Context, client string, req SignerApprovalR
 	select {
 	case d := <-p.done:
 		if !d.ok {
-			return nil, errors.New("denied")
+			return signerDecision{}, errors.New("denied")
 		}
 		if req.Method != "connect" && d.key == nil {
-			return nil, errors.New("denied")
+			return signerDecision{}, errors.New("denied")
 		}
-		return d.key, nil
+		return d, nil
 	case <-timer.C:
 	case <-ctx.Done():
 	}
 	s.mu.Lock()
 	delete(s.pending, id)
 	s.mu.Unlock()
-	return nil, errors.New("timeout")
+	return signerDecision{}, errors.New("timeout")
 }
 
 // ---- nostrconnect://（頼む側が先に文字列を出す形）----
@@ -812,7 +928,7 @@ func (s *Signer) takeNostrConnect(ctx context.Context, device, client string) *n
 
 // ---- 手元の鍵での OwnerKey と、テスト用の承認役（自動の承認は、配る nmesh のふつうの道では使わない）----
 
-// localOwnerKey は手元の hex の秘密鍵で OwnerKey をする（テストと、iOS のアプリが Face ID のあとに 1 回だけ使う）。
+// localOwnerKey は手元の hex の秘密鍵で OwnerKey をする（テストと、iOS のアプリ）。
 type localOwnerKey struct{ sk string }
 
 func (k localOwnerKey) SignEvent(eventJSON string) (string, error) {
