@@ -337,12 +337,12 @@ func SignerDeny(id string) error {
 
 // ---- この iPhone の中の署名役（Amber のように、同じ iPhone のアプリと web アプリから。DESIGN.md §19.8）----
 
-// LocalSignerPort は ws://127.0.0.1 のポート（決まった値）。
+// LocalSignerPort は wss://127.0.0.1 のポート（決まった値）。
 const LocalSignerPort = core.SignerLocalPort
 
 var localSigner *core.LocalSigner
 
-// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
+// StartLocalSigner は、wss://127.0.0.1:LocalSignerPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
 // 操作（決まりが auto の頼む側に、承認なしで使う）。署名役の公開鍵を返す。もう動いていれば何もしない。
 func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
 	mu.Lock()
@@ -380,7 +380,7 @@ func LocalSignerRunning() bool {
 	return localSigner != nil
 }
 
-// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1、10 分、1 回限り）。
+// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1、10 分、1 回限り）。
 func LocalSignerBunker(stateDir string) (string, error) {
 	return core.LocalSignerBunker(stateDir, LocalSignerPort, time.Now())
 }
@@ -446,4 +446,22 @@ func ServeCAProfile(stateDir string, lifetimeSec int) (string, error) {
 		return "", err
 	}
 	return core.ServeProfileOnce(b, "ca.mobileconfig", time.Duration(lifetimeSec)*time.Second)
+}
+
+// ---- この iPhone だけの CA（署名役の wss://127.0.0.1 の証明書、DESIGN.md §19.8）----
+
+// LocalCAInfo は、この iPhone だけの CA の要約（core.CAInfo の JSON）。なければ作る。
+func LocalCAInfo(stateDir string) (string, error) { return toJSON(core.DescribeLocalCA(stateDir)) }
+
+// LocalCAProfile は、この iPhone だけの CA の構成プロファイル（.mobileconfig）。
+func LocalCAProfile(stateDir string) ([]byte, error) { return core.LocalCAMobileConfig(stateDir) }
+
+// ServeLocalCAProfile は、この iPhone だけの CA の構成プロファイルを http://127.0.0.1:<port>/local-ca.mobileconfig で
+// lifetimeSec 秒の間だけ出し、その URL を返す。
+func ServeLocalCAProfile(stateDir string, lifetimeSec int) (string, error) {
+	b, err := core.LocalCAMobileConfig(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return core.ServeProfileOnce(b, "local-ca.mobileconfig", time.Duration(lifetimeSec)*time.Second)
 }

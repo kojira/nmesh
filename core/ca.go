@@ -489,13 +489,17 @@ func xmlEsc(s string) string {
 // 識別子はネットワーク ID から作る（nmesh.<ネットワークID>）。名前は CA の CN（「証明書信頼設定」に出る名前と同じ）。
 // 入れたあと「証明書信頼設定」でオンにする必要がある。
 func MobileConfig(caPEM []byte, network, domain string) ([]byte, error) {
+	return mobileConfig(caPEM, "nmesh."+network, "Root certificate of the nmesh network "+network+" (only valid for *."+domain+" and the mesh addresses)")
+}
+
+// mobileConfig は、CA caPEM を入れる構成プロファイル。識別子は id、証明書の説明は desc。UUID は id と CA の指紋から決める。
+func mobileConfig(caPEM []byte, id, desc string) ([]byte, error) {
 	c, err := parseCertPEM(caPEM)
 	if err != nil {
 		return nil, err
 	}
 	fp := sha256.Sum256(c.Raw)
-	seed := network + "/" + hex.EncodeToString(fp[:])
-	id := "nmesh." + network
+	seed := strings.TrimPrefix(id, "nmesh.") + "/" + hex.EncodeToString(fp[:])
 	name := c.Subject.CommonName
 	der := base64.StdEncoding.EncodeToString(c.Raw)
 	var b strings.Builder
@@ -511,7 +515,7 @@ func MobileConfig(caPEM []byte, network, domain string) ([]byte, error) {
 			<key>PayloadContent</key>
 			<data>` + der + `</data>
 			<key>PayloadDescription</key>
-			<string>` + xmlEsc("Root certificate of the nmesh network "+network+" (only valid for *."+domain+" and the mesh addresses)") + `</string>
+			<string>` + xmlEsc(desc) + `</string>
 			<key>PayloadDisplayName</key>
 			<string>` + xmlEsc(name) + `</string>
 			<key>PayloadIdentifier</key>

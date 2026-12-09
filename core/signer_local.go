@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -16,8 +17,9 @@ import (
 
 // ---- この iPhone の中の NIP-46（Amber のような署名役、DESIGN.md §19.8）----
 //
-// 本人の鍵は nmesh に、頼む側は同じ iPhone の Safari の web アプリなど。メッシュも証明書も使わない。
-//   - リレーは ws://127.0.0.1:<SignerLocalPort>/ だけ（0.0.0.0 では待たない。送り元が loopback でなければ 403）。
+// 本人の鍵は nmesh に、頼む側は同じ iPhone の Safari の web アプリなど。メッシュは使わない。
+//   - リレーは wss://127.0.0.1:<SignerLocalPort>/ だけ（0.0.0.0 では待たない。送り元が loopback でなければ 403）。
+//     証明書は、この iPhone だけの CA から出す（signer_local_tls.go）。平文の ws:// では待たない。
 //   - bunker の secret は 10 分・1 回限り、種類は「ほかのアプリ」だけ（nmesh の kind は断る）。
 //   - connect はアプリで 1 回だけ許す（決まり auto か ask を選ぶ）。auto の頼む側は、許した perms の中なら
 //     承認なしで本人の鍵を使う。ask の頼む側は毎回アプリで確かめる。
@@ -34,7 +36,15 @@ const signerLocalDevice = "local"
 const signerLocalRatePerMin = 600
 
 // signerLocalRelayURL は bunker に書くリレー。
-func signerLocalRelayURL(port int) string { return "ws://127.0.0.1:" + strconv.Itoa(port) }
+func signerLocalRelayURL(port int) string { return "wss://127.0.0.1:" + strconv.Itoa(port) }
+
+// signerLocalLookup は送り元を確かめる：loopback だけを、この iPhone の中の頼む側にする。
+func signerLocalLookup(ip netip.Addr) (Member, bool) {
+	if !ip.IsLoopback() {
+		return Member{}, false
+	}
+	return Member{Pubkey: signerLocalDevice}, true
+}
 
 // signerLocalOrigin は HTTP の Origin を確かめ、scheme://host[:port] に整える。なければ空（ブラウザでないアプリ）。
 func signerLocalOrigin(r *http.Request) (string, error) {
@@ -73,7 +83,8 @@ func (ls *LocalSigner) Close() error {
 // Addr は待っているアドレス（テスト用。port 0 で始めたとき）。
 func (ls *LocalSigner) Addr() string { return ls.l.Addr().String() }
 
-// StartLocalSigner は、dir の signer.json の署名役を、127.0.0.1:port の ws:// で始める（TLS なし）。
+// StartLocalSigner は、dir の signer.json の署名役を、127.0.0.1:port の wss:// で始める。
+// 証明書は、この iPhone だけの CA（なければ作る）から出したもの。
 // owner は本人の公開鍵（hex）。key は本人の鍵（決まりが auto の頼む側に使う。nil ならいつも approver に頼む）。
 func StartLocalSigner(dir, owner string, port int, approver Approver, key OwnerKey, logf func(string, ...any)) (*LocalSigner, error) {
 	s, err := newSigner(dir, "", owner, approver)
@@ -86,21 +97,23 @@ func StartLocalSigner(dir, owner string, port int, approver Approver, key OwnerK
 		s.logf = logf
 	}
 	s.devName = func(string) string { return "" }
+	certs := &localCertSource{dir: dir, now: time.Now}
+	if _, err := certs.get(nil); err != nil {
+		return nil, fmt.Errorf("署名役: 証明書: %w", err)
+	}
 	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		return nil, fmt.Errorf("署名役: 127.0.0.1:%d で待てません: %w", port, err)
 	}
-	lookup := func(ip netip.Addr) (Member, bool) {
-		if !ip.IsLoopback() {
-			return Member{}, false
-		}
-		return Member{Pubkey: signerLocalDevice}, true
-	}
-	r := newSignerRelay(s, lookup, s.logf)
+	r := newSignerRelay(s, signerLocalLookup, s.logf)
 	r.path = "/"
 	r.origin = signerLocalOrigin
-	hs := &http.Server{Handler: r, ReadHeaderTimeout: 30 * time.Second}
-	go hs.Serve(l)
+	hs := &http.Server{
+		Handler:           r,
+		ReadHeaderTimeout: 30 * time.Second,
+		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){}, // HTTP/1.1 だけ（WebSocket）
+	}
+	go hs.Serve(tls.NewListener(l, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
 	s.logf("署名役: %s（この端末の中だけ、署名役の鍵 %s）", signerLocalRelayURL(port), shortKey(s.pub))
 	return &LocalSigner{Signer: s, hs: hs, l: l}, nil
 }
