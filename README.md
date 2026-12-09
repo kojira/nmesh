@@ -59,6 +59,7 @@ iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署�
 
 ### iPhone の Nostr の署名役（Amber のように、DESIGN §19.8）
 
-iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に `bunker://…?relay=wss://127.0.0.1:4869&secret=…` を貼るだけで署名を頼める。Safari のウェブアプリから使うときは、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。メッシュへの参加はいらない。
+iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
+Safari のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。メッシュへの参加はいらない。
 
 詳しくは [DESIGN.md](DESIGN.md)。状態：開発中（M1）。
