@@ -18,6 +18,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         self?.logLine($0)
     }
     private lazy var fileLog = LogFile(StateDirectory.logFile("tunnel.log"))
+    /// 切れた・つながったの通知（設定 → 通知）。
+    private lazy var notifier = ConnectionNotifier { [weak self] in self?.logLine($0) }
 
     private func logLine(_ s: String) {
         log.info("\(s, privacy: .public)")
@@ -60,6 +62,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 self.readPackets()
                 self.watchPath()
+                self.notifier.start()
                 completionHandler(nil)
                 // 本人の鍵を取り込んでいれば、署名役（メッシュ IP と署名役用のアドレスの 443 の /nip46）を始める
                 DispatchQueue.global().async { self.signer.start() }
@@ -68,12 +71,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        logLine("tunnel: stop (reason \(reason.rawValue))")
+        // 利用者が止めたのでも、設定を消した・替えたのでも、ネットワークがないのでもない：「nmesh の VPN が止まりました」
+        if running, !Self.isExpectedStop(reason) { ConnectionNotifier.postTunnelStopped { [weak self] in self?.logLine($0) } }
+        notifier.stop()
         running = false
         pathMonitor?.cancel()
         pathMonitor = nil
         NmeshStopLocalSigner()
         NmeshStop()
         completionHandler()
+    }
+
+    /// 止めたのが利用者・設定・OS の決まった事情（ネットワークがない、スリープ）のときは知らせない。
+    static func isExpectedStop(_ reason: NEProviderStopReason) -> Bool {
+        switch reason {
+        case .userInitiated, .providerDisabled, .configurationDisabled, .configurationRemoved, .superceded,
+             .userLogout, .userSwitch, .appUpdate, .noNetworkAvailable, .sleep:
+            return true
+        default:
+            return false
+        }
     }
 
     // アプリからの問い合わせ（ctl.sock の代わり）。
@@ -191,7 +209,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// NWPathMonitor の変化を core に知らせる（5秒ごとの見回りを待たない）。
     private func watchPath() {
         let m = NWPathMonitor()
-        m.pathUpdateHandler = { _ in NmeshNetworkChanged() }
+        m.pathUpdateHandler = { [weak self] path in
+            NmeshNetworkChanged()
+            self?.notifier.setOnline(path.status == .satisfied)
+        }
         m.start(queue: DispatchQueue(label: "nmesh.path"))
         pathMonitor = m
     }

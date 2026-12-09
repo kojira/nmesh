@@ -5,6 +5,6 @@
 NMESH_BUNDLE_ID = com.example.nmesh
 DEVELOPMENT_TEAM =
 // 版：配るたびに両方上げる（iOS は版が同じだと入れ替えないことがある）。
-MARKETING_VERSION = 0.7
-CURRENT_PROJECT_VERSION = 7
+MARKETING_VERSION = 0.8
+CURRENT_PROJECT_VERSION = 8
 #include? "Local.xcconfig"

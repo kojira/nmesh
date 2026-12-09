@@ -173,16 +173,6 @@
         }
       }
     },
-    "Coming in a later version.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "次の版で入ります。"
-          }
-        }
-      }
-    },
     "Coming later": {
       "localizations": {
         "ja": {
@@ -632,16 +622,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "切れたら通知"
-          }
-        }
-      }
-    },
-    "Notify when removed from the member list": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名簿から外されたら通知"
           }
         }
       }
@@ -2818,6 +2798,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Safari のウェブアプリから %@ を使えます。"
+          }
+        }
+      }
+    },
+    "Lost connection to %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ と切れました"
+          }
+        }
+      }
+    },
+    "Connected to %@ again": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ とつながりました"
+          }
+        }
+      }
+    },
+    "The nmesh VPN stopped": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nmesh の VPN が止まりました"
+          }
+        }
+      }
+    },
+    "Notifies when a device has been unreachable for more than 3 minutes, and when the VPN stops by itself. Not while this iPhone has no network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの端末と 3 分以上つながらないときと、VPN が勝手に止まったときに知らせます。この iPhone がネットワークにつながっていない間は知らせません。"
           }
         }
       }

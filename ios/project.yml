@@ -51,7 +51,8 @@ targets:
       Release: Config.xcconfig
     type: app-extension
     platform: iOS
-    sources: [PacketTunnel, Shared]
+    # 通知の文字（切れた・署名の依頼）の日本語は、アプリと同じ Localizable.xcstrings から
+    sources: [PacketTunnel, Shared, App/Localizable.xcstrings]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID).tunnel
@@ -71,6 +72,7 @@ targets:
     sources:
       - Tests
       - Shared/SignerRequestStore.swift
+      - Shared/ConnectionWatch.swift
       - App/CATrust.swift
     settings:
       base:

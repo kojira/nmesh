@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// ⑧ 鍵：本人の鍵（§17・§19、ネットワークの持ち主）と、この端末の鍵を分けて見せる。
 /// 本人の鍵は取り込むだけ（nsec か ncryptsec）。nmesh は作らない・書き出さない（§19.4）。
@@ -168,23 +169,32 @@ struct OwnerImportView: View {
     }
 }
 
-/// ⑩ 設定：リレー、Safari で開けるようにする（CA の案内）、ログ、抜ける。通知は次の版。
+/// ⑩ 設定：通知、リレー、Safari で開けるようにする（CA の案内）、ログ、抜ける。
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmLeave = false
+    @State private var notifyDisconnected = NotificationSettings.disconnected
+    @State private var notifyConnected = NotificationSettings.connected
     @State private var error: String?
 
     var body: some View {
         NavigationView {
             Form {
                 Section {
-                    Toggle("Notify when connected", isOn: .constant(false)).disabled(true)
-                    Toggle("Notify when disconnected", isOn: .constant(false)).disabled(true)
-                    Toggle("Notify when removed from the member list", isOn: .constant(false)).disabled(true)
+                    Toggle("Notify when disconnected", isOn: $notifyDisconnected)
+                        .onChange(of: notifyDisconnected) { on in
+                            NotificationSettings.disconnected = on
+                            if on { Self.askPermission() }
+                        }
+                    Toggle("Notify when connected", isOn: $notifyConnected)
+                        .onChange(of: notifyConnected) { on in
+                            NotificationSettings.connected = on
+                            if on { Self.askPermission() }
+                        }
                 } header: {
                     Text("Notifications")
                 } footer: {
-                    Text("Coming in a later version.")
+                    Text("Notifies when a device has been unreachable for more than 3 minutes, and when the VPN stops by itself. Not while this iPhone has no network.")
                 }
                 Section {
                     NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
@@ -215,6 +225,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle(Text("Settings"))
+            .onAppear {
+                notifyDisconnected = NotificationSettings.disconnected
+                notifyConnected = NotificationSettings.connected
+            }
             .confirmationDialog(Text("Leave the network?"), isPresented: $confirmLeave, titleVisibility: .visible) {
                 Button("Leave", role: .destructive) {
                     Task {
@@ -226,6 +240,11 @@ struct SettingsView: View {
             }
         }
         .navigationViewStyle(.stack)
+    }
+
+    /// 通知をオンにしたとき、まだ決めていなければ許可を聞く（断っていたら iOS の設定で変える）。
+    private static func askPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 }
 
