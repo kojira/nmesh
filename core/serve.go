@@ -255,10 +255,34 @@ func serveTLSConfig(cl *certLoader) *tls.Config {
 
 // ---- Mesh から使う ----
 
-// serveServer は動いている転送の一覧（名簿が変わったら prune する）。
+// serveServer は動いている転送（ポートごと）。serve の追加・削除は、メッシュを止めずにここで反映する。
 type serveServer struct {
-	mu        sync.Mutex
-	listeners []*trackedListener
+	mu      sync.Mutex
+	meIP    string
+	tlsCfg  *tls.Config
+	running map[int]*serveRunning
+}
+
+// serveRunning は1つの待ち受け。
+type serveRunning struct {
+	to string
+	tl *trackedListener
+	hs *http.Server
+}
+
+// stop は待ち受けと、開いている接続（WebSocket などの乗っ取られた接続も）を閉じる。
+func (r *serveRunning) stop() {
+	r.hs.Close()
+	r.tl.Close()
+	r.tl.mu.Lock()
+	cs := make([]*trackedConn, 0, len(r.tl.conns))
+	for c := range r.tl.conns {
+		cs = append(cs, c)
+	}
+	r.tl.mu.Unlock()
+	for _, c := range cs {
+		c.Close()
+	}
 }
 
 func (m *Mesh) memberByIP(ip netip.Addr) (Member, bool) {
@@ -276,51 +300,127 @@ func (m *Mesh) memberByIP(ip netip.Addr) (Member, bool) {
 	return Member{}, false
 }
 
-// startServe は config.json の serve を、m.listenMesh（モードが用意した、メッシュ IP での TCP 待ち受け）で始める。
+// startServe は serve の待ち受けを用意し、config.json の serve を始める。
+// m.listenMesh（モードが用意した、メッシュ IP での TCP 待ち受け）を使う。
 func (m *Mesh) startServe(me *Member) error {
-	if len(m.st.Cfg.Serve) == 0 {
-		return nil
-	}
+	n := len(m.serveConfig())
 	if m.listenMesh == nil {
+		if n == 0 {
+			return nil
+		}
 		return fmt.Errorf("serve は %s モードでは使えません（tun か userspace）", m.st.Cfg.Mode)
 	}
-	if _, err := os.Stat(filepath.Join(m.st.Dir, tlsCertFile)); err != nil {
-		m.logf("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください", filepath.Join(m.st.Dir, tlsCertFile))
+	if n > 0 {
+		if _, err := os.Stat(filepath.Join(m.st.Dir, tlsCertFile)); err != nil {
+			m.logf("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください", filepath.Join(m.st.Dir, tlsCertFile))
+		}
 	}
-	tlsCfg := serveTLSConfig(&certLoader{dir: m.st.Dir})
-	srv := &serveServer{}
+	srv := &serveServer{meIP: me.IP, tlsCfg: serveTLSConfig(&certLoader{dir: m.st.Dir}), running: map[int]*serveRunning{}}
 	m.mu.Lock()
 	m.serve = srv
 	m.mu.Unlock()
-	for _, e := range m.st.Cfg.Serve {
-		port, err := servePort(e.Listen, me.IP)
-		if err != nil {
-			return err
+	m.onStop(func() {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		for _, r := range srv.running {
+			r.stop()
 		}
-		target, err := serveTarget(e.To)
-		if err != nil {
-			return err
+		srv.running = nil // 止めたあとは、追加しても始めない
+	})
+	return m.syncServe()
+}
+
+// serveApply は serve の一覧を差し替え、動いているメッシュにすぐ反映する（再起動はいらない）。
+// まだ起動の途中なら、起動したときに反映する。
+func (m *Mesh) serveApply(list []Serve) error {
+	m.mu.Lock()
+	m.serveList, m.serveListSet = append([]Serve(nil), list...), true
+	srv := m.serve
+	m.mu.Unlock()
+	if srv == nil {
+		if m.st.Cfg.Mode == "packetflow" && len(list) > 0 {
+			return fmt.Errorf("serve は %s モードでは使えません（tun か userspace）", m.st.Cfg.Mode)
 		}
+		return nil
+	}
+	return m.syncServe()
+}
+
+// serveConfig は今の serve の一覧（serveApply のあとはそれ、前は起動したときの config.json）。
+// m.st.Cfg は書き換えない（Run が錠なしで写すため）。
+func (m *Mesh) serveConfig() []Serve {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.serveListSet {
+		return append([]Serve{}, m.serveList...)
+	}
+	return append([]Serve{}, m.st.Cfg.Serve...)
+}
+
+// syncServe は、動いている待ち受けを serveConfig に合わせる。
+// 変わらない項目はそのまま（開いている接続も切らない）。消えた項目と、転送先が変わった項目は閉じる。
+func (m *Mesh) syncServe() error {
+	m.mu.Lock()
+	srv := m.serve
+	m.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	// 一覧は srv.mu の中で読む（続けて来た変更のうち、最後のものが残るように）
+	list := m.serveConfig()
+	if srv.running == nil {
+		return nil // 止まったあと
+	}
+	var errs []error
+	want := map[int]Serve{}
+	for _, e := range list {
+		port, err := servePort(e.Listen, srv.meIP)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if _, err := serveTarget(e.To); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if _, dup := want[port]; dup {
+			errs = append(errs, fmt.Errorf("serve: ポート %d が2回あります", port))
+			continue
+		}
+		want[port] = e
+	}
+	for port, r := range srv.running {
+		if e, ok := want[port]; !ok || e.To != r.to {
+			r.stop()
+			delete(srv.running, port)
+			m.logf("serve: https://%s:%d を止めました", srv.meIP, port)
+		}
+	}
+	for port, e := range want {
+		if _, ok := srv.running[port]; ok {
+			continue
+		}
+		target, _ := serveTarget(e.To)
 		l, err := m.listenMesh(port)
 		if err != nil {
-			return fmt.Errorf("serve %s:%d: %w", me.IP, port, err)
+			errs = append(errs, fmt.Errorf("serve %s:%d: %w", srv.meIP, port, err))
+			continue
 		}
 		tl := newTrackedListener(l)
-		srv.mu.Lock()
-		srv.listeners = append(srv.listeners, tl)
-		srv.mu.Unlock()
 		hs := &http.Server{
 			Handler:           newServeProxy(m.st.Cfg.Network, target, m.memberByIP, m.logf),
-			TLSConfig:         tlsCfg,
+			TLSConfig:         srv.tlsCfg,
 			ReadHeaderTimeout: 30 * time.Second,
 			// HTTP/2 は出さない（WebSocket が h2 の extended CONNECT で来ると、ReverseProxy では転送できないため）
 			TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 		}
-		go hs.Serve(tls.NewListener(acceptFunc{tl, m.memberByIP}, tlsCfg))
-		m.onStop(func() { hs.Close(); l.Close() })
-		m.logf("serve: https://%s:%d → %s（名簿のメンバーだけ）", me.IP, port, target)
+		go hs.Serve(tls.NewListener(acceptFunc{tl, m.memberByIP}, srv.tlsCfg))
+		srv.running[port] = &serveRunning{to: e.To, tl: tl, hs: hs}
+		m.logf("serve: https://%s:%d → %s（名簿のメンバーだけ）", srv.meIP, port, target)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // pruneServe は、名簿から外れた端末の serve の接続を閉じる（applyRoster のあと）。
@@ -332,7 +432,10 @@ func (m *Mesh) pruneServe() {
 		return
 	}
 	srv.mu.Lock()
-	ls := append([]*trackedListener(nil), srv.listeners...)
+	var ls []*trackedListener
+	for _, r := range srv.running {
+		ls = append(ls, r.tl)
+	}
 	srv.mu.Unlock()
 	n := 0
 	for _, l := range ls {
@@ -360,9 +463,90 @@ func (m *Mesh) maintainCert() {
 	}
 }
 
+// ---- 起動中の nmesh への serve add|rm|list（ctl.sock から。DESIGN §18.3） ----
+
+// ServeAdd は config.json の serve に足して保存し（ServeAdd と同じ検査）、すぐ待ち受けを始める。
+// 始められなければ（ポートが使用中など）、config.json を元に戻してエラーを返す。
+func (n *Node) ServeAdd(listen, to string) error {
+	n.serveMu.Lock()
+	defer n.serveMu.Unlock()
+	m := n.m
+	prev, err := ServeList(m.st.Dir)
+	if err != nil {
+		return err
+	}
+	if err := ServeAdd(m.st.Dir, listen, to); err != nil {
+		return err
+	}
+	if err := n.serveReload(); err != nil {
+		if !m.serveRunning(listen, to) {
+			n.serveRestore(prev)
+			return err
+		}
+		m.logf("serve: %v", err)
+	}
+	return nil
+}
+
+// ServeRemove は config.json の serve から消して保存し、すぐ待ち受けを閉じる。
+func (n *Node) ServeRemove(listen string) error {
+	n.serveMu.Lock()
+	defer n.serveMu.Unlock()
+	if err := ServeRemove(n.m.st.Dir, listen); err != nil {
+		return err
+	}
+	if err := n.serveReload(); err != nil {
+		n.m.logf("serve: %v", err) // 消した項目は閉じている。残りの項目の誤り
+	}
+	return nil
+}
+
+// ServeList は、起動中の nmesh の serve の一覧。
+func (n *Node) ServeList() []Serve { return n.m.serveConfig() }
+
+// serveReload は config.json の serve を読み、動いているメッシュへ反映する。
+func (n *Node) serveReload() error {
+	l, err := ServeList(n.m.st.Dir)
+	if err != nil {
+		return err
+	}
+	return n.m.serveApply(l)
+}
+
+// serveRestore は、反映できなかった変更の前の serve へ戻す。
+func (n *Node) serveRestore(prev []Serve) {
+	st, err := loadState(n.m.st.Dir)
+	if err == nil {
+		st.Cfg.Serve = prev
+		err = st.saveConfig()
+	}
+	if err != nil {
+		n.m.logf("serve: config.json を元に戻せません: %v", err)
+	}
+	n.m.serveApply(prev)
+}
+
+// serveRunning は、listen で to への転送が動いているか。
+func (m *Mesh) serveRunning(listen, to string) bool {
+	m.mu.Lock()
+	srv := m.serve
+	m.mu.Unlock()
+	if srv == nil {
+		return false
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	port, err := servePort(listen, srv.meIP)
+	if err != nil {
+		return false
+	}
+	r, ok := srv.running[port]
+	return ok && r.to == to
+}
+
 // ---- CLI の serve add|rm|list ----
 
-// ServeAdd は config.json の serve に足す（同じ listen があれば置き換える）。起動中なら再起動で反映。
+// ServeAdd は config.json の serve に足す（同じ listen があれば置き換える）。起動中の nmesh には反映しない（Node.ServeAdd を使う）。
 func ServeAdd(dir, listen, to string) error {
 	st, err := loadState(dir)
 	if err != nil {

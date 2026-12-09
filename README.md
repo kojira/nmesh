@@ -38,8 +38,8 @@ nmesh status                                      # admin グループのユー�
 # 管理者の端末で、メッシュの認証局を作る（名簿に CA の証明書が載る。自分のサーバー証明書は自動で出る）
 sudo nmesh ca init
 # メッシュ IP の :443 で HTTPS を受け、手元のアプリへ転送する（送り主を Nmesh-* ヘッダーで渡す）
-sudo nmesh serve add :443 http://127.0.0.1:8780
-sudo nmesh service restart
+# 常駐が動いていれば、admin のユーザーは sudo なしで、再起動せずにすぐ反映される
+nmesh serve add :443 http://127.0.0.1:8780
 # iPhone に入れる CA の構成プロファイル（入れたあと「証明書信頼設定」でオンにする）
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
 # ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
