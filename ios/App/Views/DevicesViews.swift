@@ -18,6 +18,9 @@ struct HomeView: View {
                         #endif
                     }
                 }
+                if model.roster?.ca != nil && model.caTrust != .trusted {
+                    Section { CAGuideCard() }
+                }
                 Section {
                     if model.deviceRows.isEmpty {
                         Text(model.roster == nil ? "Waiting for the member list…" : "No other devices yet.")
@@ -36,6 +39,8 @@ struct HomeView: View {
             }
             .listStyle(.insetGrouped)
             .refreshable { await model.refresh() }
+            .onAppear { model.refreshCATrust() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshCATrust() }
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -161,7 +166,9 @@ struct DeviceDetailView: View {
             } header: {
                 Text("Open in Safari")
             } footer: {
-                Text("https needs the mesh certificate authority or another certificate.")
+                if model.roster?.ca != nil && model.caTrust != .trusted {
+                    Text("For https, first trust this network's certificate: the card on the Devices screen.")
+                }
             }
             if !shortcuts.isEmpty {
                 Section {

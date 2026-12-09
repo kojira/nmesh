@@ -5,6 +5,8 @@
 #   ./build-app.sh device-signed 実機用、署名する（-allowProvisioningUpdates。DEVELOPMENT_TEAM が要る）
 #   CONFIGURATION=Debug ./build-app.sh   Debug（アプリの中で core を動かす画面つき。sim-test.sh が使う）
 #   NMESH_SKIP_CORE=1 ./build-app.sh     xcframework を作り直さない
+#   SIM_ADHOC_SIGN=1 ./build-app.sh      シミュレータ用を ad-hoc で署名する（entitlements が効く：Keychain、App Group。
+#                                        sim-local-signer-test.sh が使う。状態ディレクトリは App Group のコンテナになる）
 # ID とチームは Config.xcconfig（既定）と Local.xcconfig（自分の値、git に入れない）から。
 # 環境変数 NMESH_BUNDLE_ID・DEVELOPMENT_TEAM でも上書きできる。
 # 出力: ios/DerivedData/Build/Products/（git には入れない）
@@ -16,7 +18,7 @@ export DEVELOPER_DIR
 dest='generic/platform=iOS Simulator'
 sign='CODE_SIGNING_ALLOWED=NO'
 case "${1:-}" in
-"") ;;
+"") if [ -n "${SIM_ADHOC_SIGN:-}" ]; then sign='CODE_SIGN_IDENTITY=-'; fi ;;
 device) dest='generic/platform=iOS' ;;
 device-signed)
 	dest='generic/platform=iOS'
@@ -35,5 +37,6 @@ xcodegen generate --quiet
 set -- -project NMesh.xcodeproj -scheme NMesh -configuration "$CONFIGURATION" \
   -destination "$dest" -derivedDataPath DerivedData NMESH_BUNDLE_ID="$bundle" "$sign"
 case "$sign" in DEVELOPMENT_TEAM=*) set -- "$@" -allowProvisioningUpdates ;; esac
+case "$sign" in CODE_SIGN_IDENTITY=-) set -- "$@" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ;; esac
 xcodebuild "$@" build | grep -E "error:|warning:|BUILD" || true
 test -n "$(find DerivedData/Build/Products -path "*$CONFIGURATION-iphone*/NMesh.app/PlugIns/PacketTunnel.appex/PacketTunnel" -newer project.yml)"

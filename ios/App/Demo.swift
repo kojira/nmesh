@@ -5,18 +5,18 @@ import SwiftUI
 ///
 ///   xcrun simctl launch booted <NMESH_BUNDLE_ID> -nmeshDemo home -AppleLanguages "(ja)"
 ///
-/// 画面：welcome join confirm create home detail admin add keys settings logs
+/// 画面：welcome join confirm create home detail admin add keys settings logs caguide
 /// 見本の状態は別のディレクトリ（Application Support/nmesh-demo、StateDirectory）に、毎回作り直す。
 /// 名簿・招待・鍵は Go の API で本当に作る（鍵はその場で作る使い捨て）。接続の状態と ping だけ見本の値。
 /// 本人の鍵は Keychain に入れない。
 @MainActor
 enum Demo {
     enum Screen: String {
-        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs
+        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs, caguide
 
         var tab: AppModel.Tab? {
             switch self {
-            case .home, .detail: return .devices
+            case .home, .detail, .caguide: return .devices
             case .admin, .add: return .admin
             case .keys: return .keys
             case .settings, .logs: return .settings
@@ -38,7 +38,7 @@ enum Demo {
         }
         do {
             let device = try Core.ensureDeviceKey()
-            let owner = try Core.ownerNpub(nsec: Core.generateOwnerKey())
+            let owner = try Demo.randomNpub()
             let domain = try Core.defaultDomain(network: "home", ownerNpub: owner)
             var status: CoreStatus?
             var ping: [String: Double] = [:]
@@ -56,11 +56,12 @@ enum Demo {
                 ownerShown = nil
             default:
                 _ = try Core.adminCreate(deviceName: "iphone", networkName: "home", domain: domain)
+                try Core.caInit()
                 var peerStatus: [CoreStatus.Peer] = []
                 let now = ISO8601DateFormatter().string(from: Date())
                 let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 86400))
                 for (name, code, ms) in peers {
-                    let r = try Core.adminAdd(pubkey: Core.ownerNpub(nsec: Core.generateOwnerKey()), name: name)
+                    let r = try Core.adminAdd(pubkey: Demo.randomNpub(), name: name)
                     guard let m = r.roster.memberList.last else { continue }
                     peerStatus.append(CoreStatus.Peer(name: m.name, ip: m.ip, pubkey: m.pubkey, state: code, state_code: code,
                                                       endpoint: nil, last_handshake: code == "direct" ? now : (name == "old-mac" ? old : nil),
@@ -71,7 +72,7 @@ enum Demo {
                 status = CoreStatus(network: info.network, roster_version: info.roster?.version, me: info.me, external: ["192.0.2.10:41820"],
                                     peers: peerStatus, cidr: info.roster?.cidr, domain: info.roster?.domain, dns_ip: "10.77.255.254")
                 model.tunnel.setDemoOn()
-                if screen == .add { addDeviceID = try Core.ownerNpub(nsec: Core.generateOwnerKey()) }
+                if screen == .add { addDeviceID = try Demo.randomNpub() }
                 if screen == .logs {
                     let log = LogFile(StateDirectory.logFile("tunnel.log"))
                     for l in ["起動: packetflow", "名簿 v12 を適用（メンバー 5）", "mac-a: ハンドシェイク", "linux-box: ハンドシェイク"] { log.append(l) }
@@ -83,6 +84,12 @@ enum Demo {
         } catch {
             model.bootError = error.localizedDescription
         }
+    }
+
+    /// 見本の端末の鍵（その場の乱数。本物の鍵ではない）。nmesh は本人の鍵を作らないので、見本の中だけで使う。
+    static func randomNpub() throws -> String {
+        let hex = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        return Core.npub(hex: try Core.parseOwnerSecret(hex, passphrase: "").pubkey)
     }
 
     private static var inviteForConfirm = ""
@@ -108,6 +115,7 @@ enum Demo {
         case .add:
             return AnyView(NavigationView { AddDeviceView(deviceID: addDeviceID, name: "tablet", addOnAppear: true) }.navigationViewStyle(.stack))
         case .logs: return AnyView(NavigationView { LogsView() }.navigationViewStyle(.stack))
+        case .caguide: return AnyView(NavigationView { CAGuideView() }.navigationViewStyle(.stack))
         default: return nil
         }
     }

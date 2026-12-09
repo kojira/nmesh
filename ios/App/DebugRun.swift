@@ -16,6 +16,11 @@ import SwiftUI
 ///   -nmeshPingBurst <n>   1回に送る数（既定 1。メモリを測るときに流す量を増やす）
 ///   -nmeshTab devices     Debug タブではなく端末の一覧を開く（core はアプリの中で動かしたまま）
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
+///   -nmeshSignerAutoApprove 1       承認の画面の「承認」・「許可」を自動で押す（connect は「自動で署名」。SignerModel）
+///   -nmeshLocalSigner 1             メッシュなしで、この iPhone の中の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870）
+///                                   だけをアプリの中で始め、bunker:// を local-bunker.txt（ws://）と local-bunker-tls.txt（wss://）
+///                                   に書く（sim-local-signer-test.sh）
+///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
 @MainActor
@@ -39,7 +44,36 @@ final class DebugRunner: ObservableObject {
     private var listenPort = 41960
     private var pingTimer: Timer?
 
+    /// NIP-46 の署名役の承認役（拡張と同じもの。アプリのプロセスの中で、同じ App Group の待ちを使う）。
+    private lazy var signerBridge = SignerBridge(store: SignerRequestStore(directory: dir), notify: false) { [weak self] line in
+        Task { @MainActor in self?.appendLog(line) }
+    }
+    private var debugLog: DebugLogger?
+
     init() { loadID() }
+
+    private func appendLog(_ line: String) { debugLog?.log(line) }
+
+    /// メッシュなしで、この iPhone の中の署名役だけをアプリのプロセスで始める（-nmeshLocalSigner 1）。
+    func startLocalSignerOnly() {
+        let bridge = signerBridge
+        let dir = self.dir
+        DispatchQueue.global().async {
+            guard bridge.startLocal() else { return }
+            for (tls, name) in [(true, "local-bunker-tls.txt"), (false, "local-bunker.txt")] {
+                var err: NSError?
+                let uri = NmeshLocalSignerBunker(dir.path, tls, &err)
+                if err == nil { try? (uri + "\n").write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+            }
+        }
+    }
+
+    /// この iPhone の中の署名役を始める（本人の鍵を取り込んでいれば）。画面のスレッドでは待たない。
+    func startSigner() {
+        guard running else { return }
+        let bridge = signerBridge
+        DispatchQueue.global().async { bridge.startLocal() }
+    }
 
     private func loadID() {
         var err: NSError?
@@ -98,7 +132,9 @@ final class DebugRunner: ObservableObject {
 
     func start() {
         guard !running else { return }
-        NmeshSetLogger(DebugLogger(file: dir.appendingPathComponent("debug.log")))
+        let dl = DebugLogger(file: dir.appendingPathComponent("debug.log"))
+        debugLog = dl
+        NmeshSetLogger(dl)
         NmeshSetPacketWriter(pinger)
         // SOCKS と 127.0.0.1 の DNS の待ち受けは使わない（拡張と同じ packetflow の設定）
         let cfg = #"{"mode":"packetflow","socks":"","dns":"","dns_install":false,"mtu":1280,"listen_port":\#(listenPort)}"#
@@ -120,6 +156,7 @@ final class DebugRunner: ObservableObject {
             }
         }
         tick()
+        startSigner()
     }
 
     private func ping() {
