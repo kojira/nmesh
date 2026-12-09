@@ -33,6 +33,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID)
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/NMesh.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         # アプリも core を使う（鍵・招待・管理の操作は Go の API）。core を動かすのは拡張だけ。
         # Debug ビルドだけ、core をアプリの中で動かす画面がある（App/DebugRun.swift）
