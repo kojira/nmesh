@@ -40,7 +40,10 @@ sudo nmesh ca init
 # メッシュ IP の :443 で HTTPS を受け、手元のアプリへ転送する（送り主を Nmesh-* ヘッダーで渡す）
 sudo nmesh serve add :443 http://127.0.0.1:8780
 sudo nmesh service restart
-# iPhone に入れる CA の構成プロファイル（入れたあと「証明書信頼設定」でオンにする）
+# CA の名前と指紋（iPhone の案内の画面の指紋と見比べる）
+nmesh ca show
+# iPhone は、アプリの「端末」の画面の「Safari で開けるようにする（最初に1回）」から CA を入れる。
+# アプリを使わないときは、構成プロファイルを書き出して渡す（入れたあと「証明書信頼設定」でオンにする）
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
 # ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
 sudo nmesh admin cert linux1
