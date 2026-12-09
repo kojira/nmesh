@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var adminRoster: AdminResult?
     @Published private(set) var ownerNpub: String?
     @Published var pingMs: [String: Double] = [:]
+    /// この iPhone が、名簿の CA を信頼しているか（ホームの「Safari で開けるようにする」のカード）。CA がなければ nil。
+    @Published private(set) var caTrust: CATrust.Local?
     /// 読み取った・リンクで開いた招待。入ると参加の確認を出す。
     @Published var pendingInvite: String?
     @Published var bootError: String?
@@ -85,6 +87,15 @@ final class AppModel: ObservableObject {
         info = try? Core.info()
         adminRoster = isAdmin ? try? Core.adminShow() : nil
         if !isAdmin && tab == .admin { tab = .devices }
+    }
+
+    /// 名簿の CA を、この iPhone が信頼しているか見直す（ホームを開いたとき、アプリに戻ったとき）。
+    func refreshCATrust() {
+        guard roster?.ca != nil, let der = (try? Core.caInfo())?.der else { caTrust = nil; return }
+        Task {
+            let t = await Task.detached { CATrust.evaluate(der: der) }.value
+            caTrust = t
+        }
     }
 
     func reloadOwnerKey() {

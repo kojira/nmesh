@@ -168,7 +168,7 @@ struct OwnerImportView: View {
     }
 }
 
-/// ⑩ 設定：リレー、ログ、抜ける。通知と証明書は次の版。
+/// ⑩ 設定：リレー、Safari で開けるようにする（CA の案内）、ログ、抜ける。通知は次の版。
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmLeave = false
@@ -194,7 +194,9 @@ struct SettingsView: View {
                             Text("\(model.info?.relays?.count ?? 0)").foregroundColor(.secondary)
                         }
                     }
-                    NavigationLink(destination: CAProfileView()) { Text("Certificate (mesh CA)") }
+                    if model.roster?.ca != nil {
+                        NavigationLink(destination: CAGuideView()) { Text("Open in Safari (certificate)") }
+                    }
                     NavigationLink(destination: LogsView()) { Text("Logs") }
                 }
                 if model.joined {

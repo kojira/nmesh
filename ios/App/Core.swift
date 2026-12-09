@@ -18,6 +18,8 @@ struct Roster: Codable, Hashable {
     let domain: String
     let admins: [String]
     let members: [Member]?
+    /// メッシュの認証局の証明書（PEM、§18.2）。管理者が nmesh ca init をしていなければ nil。
+    let ca: String?
 
     var memberList: [Member] { members ?? [] }
     func fqdn(_ name: String) -> String { domain.isEmpty ? name : "\(name).\(domain)" }
@@ -33,6 +35,22 @@ struct NetworkInfo: Codable {
     let is_admin: Bool
     let roster: Roster?
     let me: Member?
+}
+
+/// core.CAInfo：名簿の CA の要約（nmesh ca show と同じ指紋）。
+struct CAInfo: Codable, Hashable {
+    let name: String
+    let fingerprint_short: String
+    let fingerprint: String
+    let created: Int64
+    let expires: Int64
+    let dns: [String]?
+    let ip_ranges: [String]?
+    let admin_device: String?
+    /// CA の証明書（DER、JSON では base64）。
+    let der: Data
+
+    var createdDate: Date { Date(timeIntervalSince1970: TimeInterval(created)) }
 }
 
 /// core.InviteSummary：参加の確認の画面に出す招待の中身（鍵は入らない）。
@@ -281,6 +299,23 @@ enum Core {
         let d = NmeshCAProfile(dir, &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
         return d ?? Data()
+    }
+
+    /// 名簿の CA の要約。名簿に CA がなければエラー。
+    static func caInfo() throws -> CAInfo { try decode(CAInfo.self, call { NmeshCAInfo(dir, $0) }) }
+
+    /// 構成プロファイルを http://127.0.0.1:<port>/ca.mobileconfig で seconds 秒だけ出し、その URL を返す。
+    static func serveCAProfile(seconds: Int) throws -> URL {
+        let s = try call { NmeshServeCAProfile(dir, seconds, $0) }
+        guard let url = URL(string: s) else { throw CoreError(detail: s) }
+        return url
+    }
+
+    /// 管理者の端末で CA を作る（nmesh ca init）。見本の画面だけが使う。
+    static func caInit() throws {
+        var err: NSError?
+        NmeshCAInit(dir, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
     }
     static func defaultDomain(network: String, ownerNpub: String) throws -> String {
         try call { NmeshDefaultDomain(network, ownerNpub, $0) }

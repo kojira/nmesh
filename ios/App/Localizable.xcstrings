@@ -163,16 +163,6 @@
         }
       }
     },
-    "Certificate (mesh CA)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "証明書（メッシュの認証局）"
-          }
-        }
-      }
-    },
     "Check that you know the owner's npub.": {
       "localizations": {
         "ja": {
@@ -1139,16 +1129,6 @@
     "home": {
       "shouldTranslate": false
     },
-    "https needs the mesh certificate authority or another certificate.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "https には、メッシュの認証局（§9.1）か、ほかの証明書が必要です。"
-          }
-        }
-      }
-    },
     "iOS asks once to add a VPN configuration.": {
       "localizations": {
         "ja": {
@@ -1286,16 +1266,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "本人の鍵を変えられませんでした"
-          }
-        }
-      }
-    },
-    "Couldn't make the profile": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プロファイルを作れませんでした"
           }
         }
       }
@@ -1460,16 +1430,6 @@
         }
       }
     },
-    "Mesh CA": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メッシュの認証局"
-          }
-        }
-      }
-    },
     "Method": {
       "localizations": {
         "ja": {
@@ -1506,16 +1466,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "署名の許可なし"
-          }
-        }
-      }
-    },
-    "Open the Files app and tap the profile. iOS says “Profile Downloaded”.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「ファイル」アプリでプロファイルを開きます。「プロファイルがダウンロードされました」と出ます。"
           }
         }
       }
@@ -1586,56 +1536,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "このつなぎ先を外しますか？"
-          }
-        }
-      }
-    },
-    "Safari reaches the signer only while the VPN is on and when it uses the VPN's DNS. iCloud Private Relay or another VPN may prevent it.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari から署名役に届くのは、VPN がオンで、VPN の DNS を使うときだけです。iCloud プライベートリレーやほかの VPN があると届かないことがあります。"
-          }
-        }
-      }
-    },
-    "Save the CA profile": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "認証局のプロファイルを保存"
-          }
-        }
-      }
-    },
-    "Save the profile: tap the button and choose “Save to Files”.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ボタンを押し、「\"ファイル\"に保存」を選んでプロファイルを保存します。"
-          }
-        }
-      }
-    },
-    "Settings › General › About › Certificate Trust Settings › turn on full trust for the nmesh CA.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定 › 一般 › 情報 › 証明書信頼設定 で、nmesh の認証局を「全面的に信頼」にします。"
-          }
-        }
-      }
-    },
-    "Settings › General › VPN & Device Management › nmesh CA › Install.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定 › 一般 › VPN とデバイス管理 › nmesh の認証局 › インストール。"
           }
         }
       }
@@ -1736,16 +1636,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "宛先"
-          }
-        }
-      }
-    },
-    "To log in from Safari on this iPhone with the bunker:// string, this iPhone must trust the mesh's certificate authority (CA). The CA can only issue certificates for names inside this network.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone の Safari から bunker:// でログインするには、この iPhone がメッシュの認証局（CA）を信頼している必要があります。この認証局は、このネットワークの中の名前にだけ証明書を出せます。"
           }
         }
       }
@@ -2398,6 +2288,386 @@
           "stringUnit": {
             "state": "translated",
             "value": "あとで「つなぎ先」で変えたり外したりできます。"
+          }
+        }
+      }
+    },
+    "1. Install the profile": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. プロファイルを入れる"
+          }
+        }
+      }
+    },
+    "2. Install it in Settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 設定で入れる"
+          }
+        }
+      }
+    },
+    "3. Turn on trust": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 証明書信頼設定"
+          }
+        }
+      }
+    },
+    "4. Check": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. 確かめる"
+          }
+        }
+      }
+    },
+    "Certificate Trust Settings is at the very bottom of About.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「証明書信頼設定」は「情報」のいちばん下にあります。"
+          }
+        }
+      }
+    },
+    "Check": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確かめる"
+          }
+        }
+      }
+    },
+    "Check that it is the same as the fingerprint on the admin device's screen (on a Mac: nmesh ca show; on an iPhone: the Admin tab). Tap the fingerprint to see all of it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者の端末の画面の指紋と同じか確かめてください（Mac なら nmesh ca show、iPhone なら「管理」タブ）。指紋を押すと全部を出します。"
+          }
+        }
+      }
+    },
+    "Check the fingerprint": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指紋を確かめる"
+          }
+        }
+      }
+    },
+    "Couldn't open the profile": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロファイルを開けませんでした"
+          }
+        }
+      }
+    },
+    "Created": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作った日"
+          }
+        }
+      }
+    },
+    "Fingerprint (SHA-256)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指紋（SHA-256）"
+          }
+        }
+      }
+    },
+    "For https, first trust this network's certificate: the card on the Devices screen.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https で開くには、先にこのネットワークの証明書を信頼してください（端末の画面のカードから）。"
+          }
+        }
+      }
+    },
+    "If Safari doesn't show it: save the profile to Files instead": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari で出ないとき：プロファイルを「ファイル」に保存する"
+          }
+        }
+      }
+    },
+    "Install the profile": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロファイルを入れる"
+          }
+        }
+      }
+    },
+    "It only works for names under %@ (and %@). It cannot make certificates for any other site.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ の名前（と %2$@）にしか使えません。ほかのサイトの証明書は作れません。"
+          }
+        }
+      }
+    },
+    "It only works for names under %@. It cannot make certificates for any other site.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の名前にしか使えません。ほかのサイトの証明書は作れません。"
+          }
+        }
+      }
+    },
+    "Made on": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作った端末"
+          }
+        }
+      }
+    },
+    "Make devices open in Safari (once)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari で開けるようにする（最初に1回）"
+          }
+        }
+      }
+    },
+    "Members check this on their iPhone before trusting the certificate.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メンバーは、証明書を信頼する前に、iPhone の画面でこの指紋と同じか確かめます。"
+          }
+        }
+      }
+    },
+    "Network certificate": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークの証明書"
+          }
+        }
+      }
+    },
+    "Not yet. Install the profile (steps 1 and 2) and turn it on in Certificate Trust Settings (step 3).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだです。プロファイルを入れて（1・2）、証明書信頼設定でオンにしてください（3）。"
+          }
+        }
+      }
+    },
+    "Only for": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使える範囲"
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を開く"
+          }
+        }
+      }
+    },
+    "Open in Safari (certificate)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari で開けるようにする（証明書）"
+          }
+        }
+      }
+    },
+    "Ready. Safari can open https://%@/.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備できました。Safari で https://%@/ を開けます。"
+          }
+        }
+      }
+    },
+    "Ready. This iPhone trusts the certificate.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備できました。この iPhone は証明書を信頼しています。"
+          }
+        }
+      }
+    },
+    "Safari can then open https://<device>.%@/ of this network, for example a Mac running Mac Window Remote.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これで Safari から、このネットワークの https://<端末>.%@/ を開けます（例：Mac Window Remote の Mac）。"
+          }
+        }
+      }
+    },
+    "Settings › General › About › Certificate Trust Settings › turn on “%@”": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 › 一般 › 情報 › 証明書信頼設定 › 「%@」をオンにする"
+          }
+        }
+      }
+    },
+    "Settings › General › VPN & Device Management › %@ › Install": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 › 一般 › VPN とデバイス管理 › %@ › インストール"
+          }
+        }
+      }
+    },
+    "Tap the button. Safari opens and asks about a configuration profile: tap “Allow”. iOS says “Profile Downloaded”. Tap “Close”, then come back here.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ボタンを押すと Safari が開き、構成プロファイルのダウンロードを聞かれます。「許可」を押すと「プロファイルがダウンロードされました」と出ます。「閉じる」を押して、ここへ戻ってください。"
+          }
+        }
+      }
+    },
+    "The network's certificate can't be read.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークの証明書を読めません。"
+          }
+        }
+      }
+    },
+    "This certificate was made by the network admin's device (%@) for this network only. It is not built into the app.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この証明書は、このネットワークの管理者の端末（%@）が、このネットワークのために作ったものです。アプリに最初から入っているものではありません。"
+          }
+        }
+      }
+    },
+    "This iPhone trusts the certificate, but %@ didn't answer. Turn on the VPN and check that the device serves https.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone は証明書を信頼していますが、%@ から答えがありません。VPN をオンにして、その端末が https を出しているか確かめてください。"
+          }
+        }
+      }
+    },
+    "This network has no certificate yet": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークには、まだ証明書がありません"
+          }
+        }
+      }
+    },
+    "Trust this network's certificate so https://<device>.<domain>/ opens without warnings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークの証明書を信頼すると、https://<端末>.<ドメイン>/ を警告なしで開けます。"
+          }
+        }
+      }
+    },
+    "What this certificate is": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この証明書について"
+          }
+        }
+      }
+    },
+    "iOS asks for the passcode and shows a warning about root certificates. This certificate only covers this network's names (see above).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスコードを聞かれ、ルート証明書の注意が出ます。この証明書は、このネットワークの名前にしか使えません（上を参照）。"
+          }
+        }
+      }
+    },
+    "the admin's device": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者の端末"
           }
         }
       }

@@ -5,18 +5,18 @@ import SwiftUI
 ///
 ///   xcrun simctl launch booted <NMESH_BUNDLE_ID> -nmeshDemo home -AppleLanguages "(ja)"
 ///
-/// 画面：welcome join confirm create home detail admin add keys settings logs
+/// 画面：welcome join confirm create home detail admin add keys settings logs caguide
 /// 見本の状態は別のディレクトリ（Application Support/nmesh-demo、StateDirectory）に、毎回作り直す。
 /// 名簿・招待・鍵は Go の API で本当に作る（鍵はその場で作る使い捨て）。接続の状態と ping だけ見本の値。
 /// 本人の鍵は Keychain に入れない。
 @MainActor
 enum Demo {
     enum Screen: String {
-        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs
+        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs, caguide
 
         var tab: AppModel.Tab? {
             switch self {
-            case .home, .detail: return .devices
+            case .home, .detail, .caguide: return .devices
             case .admin, .add: return .admin
             case .keys: return .keys
             case .settings, .logs: return .settings
@@ -56,6 +56,7 @@ enum Demo {
                 ownerShown = nil
             default:
                 _ = try Core.adminCreate(deviceName: "iphone", networkName: "home", domain: domain)
+                try Core.caInit()
                 var peerStatus: [CoreStatus.Peer] = []
                 let now = ISO8601DateFormatter().string(from: Date())
                 let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 86400))
@@ -114,6 +115,7 @@ enum Demo {
         case .add:
             return AnyView(NavigationView { AddDeviceView(deviceID: addDeviceID, name: "tablet", addOnAppear: true) }.navigationViewStyle(.stack))
         case .logs: return AnyView(NavigationView { LogsView() }.navigationViewStyle(.stack))
+        case .caguide: return AnyView(NavigationView { CAGuideView() }.navigationViewStyle(.stack))
         default: return nil
         }
     }

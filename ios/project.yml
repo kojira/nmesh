@@ -71,6 +71,7 @@ targets:
     sources:
       - Tests
       - Shared/SignerRequestStore.swift
+      - App/CATrust.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID).tests
