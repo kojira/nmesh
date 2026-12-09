@@ -49,6 +49,21 @@ enum CATrust {
         }
     }
 
+    /// url（wss://）へ WebSocket でつないでみる（5 秒、システムの信頼の設定）。ping が返れば ok。
+    static func probeWebSocket(_ url: URL) async -> Probe {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        let task = session.webSocketTask(with: req)
+        task.resume()
+        defer { task.cancel(with: .normalClosure, reason: nil) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 6) { task.cancel() } // ping が返らないとき
+        let error: Error? = await withCheckedContinuation { cont in
+            task.sendPing { cont.resume(returning: $0) }
+        }
+        return classify(error)
+    }
+
     /// url へ HTTPS でつないでみる（5 秒）。
     static func probe(_ url: URL) async -> Probe {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)

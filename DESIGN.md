@@ -732,7 +732,7 @@ sudo nmesh admin cert <端末名> [--out ディレクトリ]
   - 2. 設定 › 一般 › VPN とデバイス管理 › <CA の名前> › インストール（「設定を開く」のボタン）。
   - 3. 設定 › 一般 › 情報 › 証明書信頼設定 › <CA の名前> をオンにする。
   - 4. 確かめる：CA の証明書だけで、システムの信頼の設定に照らす（`SecTrustEvaluateWithError`、SSL の決まり、ネットワークは使わない）。信頼していれば、CA を作った管理者の端末（自分でなければ）の `https://<端末>.<ドメイン>/` へ HEAD でつないでみる。答えがあれば「準備できました」、なければ VPN と serve を見るように出す。
-  - 署名役（§19.8）は ws://127.0.0.1 なので、CA はいらない（前の、署名役の画面の CA の案内は消した）。
+  - 署名役（§19.8）は、このネットワークの CA ではなく、この iPhone だけの CA（127.0.0.1 と localhost だけ）を使う。案内の流れは同じ（つなぎ先の画面のカードから）。
 - **テスト**：制限の中の名前と IP は通り、ドメインの外（`www.example.com`、接尾辞だけ同じ `evilhome.mesh`）と範囲の外の IP は、CA の鍵で署名できても検証で落ちる。発行と出し直し（31日残りでは出さず、29日なら出す。名前が変わったら出す）。`ca` つきの名簿の往復と、前の版の形での読み込み。
 
 ### 18.3 `nmesh serve`
@@ -1198,7 +1198,7 @@ Go（core と CLI）を先に作り、Mac だけで端から端まで確かめ�
 
 ### 19.8 この iPhone の中の署名役（Amber のように、2026-12-11、Issue #18）
 
-**ひとことで**：nmesh は iPhone の上の Amber。本人の Nostr の鍵は nmesh に、頼む側は同じ iPhone のアプリや Safari の web アプリ（例：`bunker://` を貼れる web のチャット）。VPN の拡張（Packet Tunnel）は後ろでも動き続けるので、拡張の中に NIP-46 の小さなリレーを置き、`ws://127.0.0.1:4869/` で待つ。頼む側は `bunker://<署名役の公開鍵>?relay=ws://127.0.0.1:4869&secret=…` を貼るだけ。メッシュ、証明書、ほかの端末はいらない。
+**ひとことで**：nmesh は iPhone の上の Amber。本人の Nostr の鍵は nmesh に、頼む側は同じ iPhone のアプリや Safari の web アプリ（例：`bunker://` を貼れる web のチャット）。VPN の拡張（Packet Tunnel）は後ろでも動き続けるので、拡張の中に NIP-46 の小さなリレーを置き、`wss://127.0.0.1:4869/` で待つ。頼む側は `bunker://<署名役の公開鍵>?relay=wss://127.0.0.1:4869&secret=…` を貼るだけ。メッシュ、ほかの端末はいらない。証明書は、この iPhone の上で nmesh が作る（下の「TLS」）。
 
 kojira の決定（2026-12-11）：
 - **Face ID はどこにも使わない**。端末の守りは OS の仕事（ロックを解いた iPhone を持つ人は持ち主。§19.6 と同じ考え）。鍵の取り込み・消す、頼む側の許可、決まりの変更は、ふつうのタップと確認だけ。§19.2・§19.5 の Face ID の決まりは、これで置き換える。
@@ -1213,6 +1213,16 @@ kojira の決定（2026-12-11）：
 - 回数の制限：頼む側ごとに 1 分 600 件（DM を開くと復号がまとめて来る）。承認の依頼は今までどおり 1 時間 30 件。
 - つなぎ先の画面：bunker（コピーと QR）、許したアプリ（Origin ごと）、決まり、最後に使った時刻と回数、外す、kind の制限。
 
+**TLS（2026-12-12、実機で確かめたことから）**
+- 実機（iOS 26 の Safari、https のページ）では、`ws://127.0.0.1:4869` は mixed content として止められ（nmesh まで届かない）、`wss://127.0.0.1:4869` は TCP は届くが平文なので TLS で落ちた。メッシュの名前（`wss://<自分>.<ドメイン>/nip46`）は自分の証明書がなく、自分のメッシュ IP は OS の中で回って届かない。ネイティブのアプリは ws:// でつながった。
+- そこで署名役は **TLS だけ**で待つ（ポートは 1 つ、平文の ws:// は出さない）。
+- 証明書は、nmesh がこの iPhone で初めて使うときに作る**この iPhone だけの CA**から出す（`core/signer_local_tls.go`）：
+  - CA：ECDSA P-256、10 年、CN「nmesh この iPhone の署名役 CA」。Name Constraints（critical）で IP `127.0.0.1/32` と DNS `localhost` だけ。中間 CA は作れない。
+  - CA の鍵は App Group の状態ディレクトリの `local-ca-key.pem`（0600）。書き出さない。CA の証明書は `local-ca.pem`。
+  - サーバー証明書：IP `127.0.0.1` と DNS `localhost`、1 年（`local-tls-cert.pem`・`local-tls-key.pem`）。残りが 30 日を切ったら、待ち受けたまま出し直す。
+- 案内（つなぎ先の画面）：この CA をまだ信頼していなければ、カード「Safari のウェブアプリから使う（最初に1回）／Safari のウェブアプリから使うには、最初に1回この証明書を入れます」。中身は §18.2 の案内と同じ流れ（127.0.0.1 で 2 分だけ出すプロファイル、設定、証明書信頼設定、確かめる）。「この証明書は nmesh がこの iPhone の上で作ったもの、127.0.0.1 と localhost にだけ使える」と指紋を出す。「確かめる」は `SecTrustEvaluateWithError` と、アプリから `wss://127.0.0.1:4869/` へシステムの信頼の設定で WebSocket（ping）。
+- ネイティブのアプリも、iOS ではシステムの信頼の設定を使う（URLSession、Network.framework）ので、プロファイルを信頼したあとは `wss://127.0.0.1:4869` につながる。自前の CA の束を持つクライアント（Go の既定の束を埋め込んだものなど）は、その束に CA を入れる必要がある。go-nostr の nip46 のクライアントは、CA を信頼した TLS の設定でつながることをテストで確かめた。nostr-tools（ブラウザの WebSocket）は Safari の信頼の設定に従う。
+
 **鍵の置き場所**（§19.2 を置き換える）
 - 本人の鍵：Keychain の**共有のアクセスグループ**（アプリと拡張）、`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、同期しない、生体認証の制御なし。拡張は「自動で署名」の頼む側に、この鍵を承認なしで使う（1 回の操作の間だけ読む）。書き出さない、ログに出さない。
 - 前の版の生体認証つきの項目は読まない（Face ID を出さない）。公開鍵だけ読めるので「取り込み直す」を出す。§16 アプリ v1 の項目（生体認証なし）は、そのまま新しい項目へ移す。
@@ -1223,11 +1233,12 @@ kojira の決定（2026-12-11）：
 - core：`core/signer_local.go`（`StartLocalSigner`、`LocalSignerBunker`、`SignerSetPolicy`、`SignerSetPerms`）。頼む側の記録（signer.json）に `origin`・`policy`・`last_used`・`count` を足した。
 
 **テスト**
-- Go（`core/signer_local_norace_test.go`）：go-nostr の nip46 のクライアントが `ws://127.0.0.1` に bunker でつなぎ、`get_public_key`・`sign_event`（kind 27333・9734・1）・`nip44_encrypt`。「自動で署名」なら connect のあと承認役は呼ばれない。「毎回確認」は sign_event のたびに呼ばれ、決まりを変えると呼ばれない。kind の制限。同じ Origin の 2 つ目の頼む側は承認なしで同じ決まり、ちがう Origin は新しく承認。Origin の `null` などは 403。127.0.0.1 だけで待つ。
-- シミュレータ（`ios/sim-local-signer-test.sh`）：拡張は動かないので、Debug のアプリの中で同じ署名役を動かす。Mac の `nak` が bunker でつなぎ（シミュレータの 127.0.0.1 は Mac と同じ）、kind 1 と 27333 に署名させる。アプリの承認は connect の 1 回だけ。
+- Go（`core/signer_local_tls_test.go`）：この iPhone だけの CA の Name Constraints（127.0.0.1/32 と localhost、critical）、制限の外の証明書は検証で落ちる、CA の鍵は 0600、サーバー証明書の SAN と 1 年、30 日前の出し直し（CA は同じ）、構成プロファイル。
+- Go（`core/signer_local_norace_test.go`）：go-nostr の nip46 のクライアントが CA を信頼して `wss://127.0.0.1` に bunker でつなぎ、`get_public_key`・`sign_event`（kind 27333・9734・1）・`nip44_encrypt`。「自動で署名」なら connect のあと承認役は呼ばれない。「毎回確認」は sign_event のたびに呼ばれ、決まりを変えると呼ばれない。kind の制限。同じ Origin の 2 つ目の頼む側は承認なしで同じ決まり、ちがう Origin は新しく承認。Origin の `null` などは 403。127.0.0.1 だけで待つ。平文の ws:// と、CA を信頼していないクライアントはつながらない。loopback でない送り元は 403。
+- シミュレータ（`ios/sim-local-signer-test.sh`）：拡張は動かないので、Debug のアプリの中で同じ署名役を動かす。アプリが作った `local-ca.pem` で 127.0.0.1:4869 の証明書を検証し（openssl）、それだけを信頼した Go の nip46 のクライアントが bunker でつなぎ（シミュレータの 127.0.0.1 は Mac と同じ。Mac の信頼の設定は変えない）、kind 1 と 27333 に署名させる。アプリの承認は connect の 1 回だけ。
 
 **守れないこと・確かめること**
-- **Safari の mixed content**：https のページから `ws://127.0.0.1` へつなぐのを、Safari が止めるかもしれない。新しい WebKit は loopback を「信頼できるかもしれない」として通すが、実機ではまだ確かめていない。止められたら、そのページからは使えない（ネイティブのアプリと http のページからは使える）。
+- **Safari の mixed content**：実機で `ws://127.0.0.1` は止められた（上の「TLS」）。wss:// とこの iPhone だけの CA で、プロファイルを信頼したあと Safari から使えるかは、実機で確かめる。
 - **拡張が待てるか**：Packet Tunnel の拡張で `127.0.0.1` の TCP を待つこと、ほかのアプリからそこへ届くことは、実機でまだ確かめていない。だめなら、アプリが前に出ている間だけアプリの中で待つ形に戻す（そのときは後ろでは答えられない）。
 - **VPN がオフ**なら署名役もいない（オンデマンドで上げるのは次の版）。ほかの VPN を使っている間は、nmesh の VPN は動かない（iOS は VPN を 1 つだけ動かす）。
 - 同じ iPhone の上のほかのアプリも `127.0.0.1:4869` に届く。つなぐには secret（10 分・1 回限り）が要り、Origin（web サイト）は偽れないが、ネイティブのアプリは Origin を好きに付けられる。許すときに見せる Origin は、Safari からのときだけ確か。

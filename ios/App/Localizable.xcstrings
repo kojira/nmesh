@@ -2671,6 +2671,106 @@
           }
         }
       }
+    },
+    "Use from Safari web apps (once)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari のウェブアプリから使う（最初に1回）"
+          }
+        }
+      }
+    },
+    "To use this from web apps in Safari, install this certificate once first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari のウェブアプリから使うには、最初に1回この証明書を入れます"
+          }
+        }
+      }
+    },
+    "Safari web apps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari のウェブアプリ"
+          }
+        }
+      }
+    },
+    "nmesh made this certificate on this iPhone. It is not built into the app and never leaves this iPhone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この証明書は、nmesh がこの iPhone の上で作ったものです。アプリに入っているものではなく、この iPhone の外には出ません。"
+          }
+        }
+      }
+    },
+    "It only works for 127.0.0.1 and localhost (this iPhone itself). It cannot make certificates for any other site.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "127.0.0.1 と localhost（この iPhone 自身）にだけ使えます。ほかのサイトの証明書は作れません。"
+          }
+        }
+      }
+    },
+    "Web apps in Safari can then connect to the signer at wss://127.0.0.1:%lld. Apps on this iPhone use it too.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入れると、Safari のウェブアプリが wss://127.0.0.1:%lld の署名役につなげます。この iPhone のアプリも同じところにつなぎます。"
+          }
+        }
+      }
+    },
+    "Settings shows the same name when you install it. Tap the fingerprint to see all of it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストールするとき、設定にも同じ名前が出ます。指紋をタップすると全部を表示します。"
+          }
+        }
+      }
+    },
+    "iOS asks for the passcode and shows a warning about root certificates. This certificate only covers 127.0.0.1 and localhost (see above).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS がパスコードを聞き、ルート証明書についての警告を出します。この証明書は 127.0.0.1 と localhost だけのものです（上を参照）。"
+          }
+        }
+      }
+    },
+    "Ready. Web apps in Safari can use %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備できました。Safari のウェブアプリから %@ を使えます。"
+          }
+        }
+      }
+    },
+    "This iPhone trusts the certificate, but the signer didn't answer. Turn on nmesh (VPN) and check again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone は証明書を信頼していますが、署名役から答えがありません。nmesh（VPN）をオンにして、もう一度確かめてください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

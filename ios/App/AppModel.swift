@@ -27,6 +27,8 @@ final class AppModel: ObservableObject {
     @Published var pingMs: [String: Double] = [:]
     /// この iPhone が、名簿の CA を信頼しているか（ホームの「Safari で開けるようにする」のカード）。CA がなければ nil。
     @Published private(set) var caTrust: CATrust.Local?
+    /// この iPhone が、この iPhone だけの CA（署名役の wss://127.0.0.1）を信頼しているか（つなぎ先の画面のカード）。
+    @Published private(set) var localCATrust: CATrust.Local?
     /// 読み取った・リンクで開いた招待。入ると参加の確認を出す。
     @Published var pendingInvite: String?
     @Published var bootError: String?
@@ -95,6 +97,15 @@ final class AppModel: ObservableObject {
         Task {
             let t = await Task.detached { CATrust.evaluate(der: der) }.value
             caTrust = t
+        }
+    }
+
+    /// この iPhone だけの CA を、この iPhone が信頼しているか見直す（つなぎ先の画面を開いたとき、アプリに戻ったとき）。
+    func refreshLocalCATrust() {
+        guard let der = (try? Core.localCAInfo())?.der else { localCATrust = nil; return }
+        Task {
+            let t = await Task.detached { CATrust.evaluate(der: der) }.value
+            localCATrust = t
         }
     }
 

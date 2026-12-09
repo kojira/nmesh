@@ -262,7 +262,7 @@ enum Core {
     /// bunker://（kind は "nmesh" か "app"。10 分、1 回限り）。
     static func signerBunker(kind: String) throws -> String { try call { NmeshSignerBunker(dir, kind, $0) } }
 
-    /// この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1:4869、10 分、1 回限り）。
+    /// この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1:4869、10 分、1 回限り）。
     static func localSignerBunker() throws -> String { try call { NmeshLocalSignerBunker(dir, $0) } }
 
     static var localSignerPort: Int { Int(NmeshLocalSignerPort) }
@@ -307,6 +307,24 @@ enum Core {
     /// 構成プロファイルを http://127.0.0.1:<port>/ca.mobileconfig で seconds 秒だけ出し、その URL を返す。
     static func serveCAProfile(seconds: Int) throws -> URL {
         let s = try call { NmeshServeCAProfile(dir, seconds, $0) }
+        guard let url = URL(string: s) else { throw CoreError(detail: s) }
+        return url
+    }
+
+    /// この iPhone だけの CA（署名役の wss://127.0.0.1 の証明書を出す）の要約。なければ作る。
+    static func localCAInfo() throws -> CAInfo { try decode(CAInfo.self, call { NmeshLocalCAInfo(dir, $0) }) }
+
+    /// この iPhone だけの CA の構成プロファイル（.mobileconfig）。
+    static func localCAProfile() throws -> Data {
+        var err: NSError?
+        let d = NmeshLocalCAProfile(dir, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+        return d ?? Data()
+    }
+
+    /// この iPhone だけの CA の構成プロファイルを http://127.0.0.1:<port>/local-ca.mobileconfig で seconds 秒だけ出す。
+    static func serveLocalCAProfile(seconds: Int) throws -> URL {
+        let s = try call { NmeshServeLocalCAProfile(dir, seconds, $0) }
         guard let url = URL(string: s) else { throw CoreError(detail: s) }
         return url
     }

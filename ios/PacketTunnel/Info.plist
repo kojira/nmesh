@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>NMeshTunnelBundleID</key>
 	<string>$(NMESH_BUNDLE_ID).tunnel</string>
 	<key>NMeshAppGroup</key>

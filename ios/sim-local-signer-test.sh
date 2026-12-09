@@ -1,19 +1,20 @@
 #!/bin/sh
-# iOS シミュレータで、この iPhone の中の NIP-46 の署名役（ws://127.0.0.1:4869、DESIGN.md §19.8）を確かめる。
+# iOS シミュレータで、この iPhone の中の NIP-46 の署名役（wss://127.0.0.1:4869、DESIGN.md §19.8）を確かめる。
 #
 #   DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ios/sim-local-signer-test.sh [シミュレータの名前か UDID]
 #
 # シミュレータでは Packet Tunnel の拡張は動かないので、Debug のアプリの中で同じ署名役を動かす（-nmeshLocalSigner 1）。
 # 承認役は拡張と同じ SignerBridge、本人の鍵は拡張と同じ Keychain の項目（KeychainOwnerKey）。メッシュも参加もいらない。
-# シミュレータの 127.0.0.1 は Mac と同じなので、Mac の nak（NIP-46 のクライアント）から bunker:// でつなぐ。
+# シミュレータの 127.0.0.1 は Mac と同じなので、Mac から bunker:// でつなぐ。
 #
 #   1. 使い捨ての本人の鍵を owner-import.txt に置き、アプリが Keychain に取り込む
-#   2. アプリが ws://127.0.0.1:4869 で署名役を始め、bunker:// を local-bunker.txt に書く
-#   3. nak が bunker で connect（アプリの「許可」を -nmeshSignerAutoApprove 1 で押す。決まりは「自動で署名」）
-#   4. nak が kind 1 に署名させる。署名が本人の鍵のもので、正しいこと
-#   5. もう一度（同じ頼む側）：自動で署名なので、承認の画面を通らないこと（アプリのログに承認が 1 回だけ）
+#   2. アプリが wss://127.0.0.1:4869 で署名役を始め、bunker:// を local-bunker.txt に書く
+#   3. 127.0.0.1:4869 の TLS の証明書を、アプリが作った local-ca.pem で検証する（openssl）
+#   4. Go の nip46 のクライアントが local-ca.pem を信頼して wss:// の bunker で connect（アプリの「許可」を
+#      -nmeshSignerAutoApprove 1 で押す。決まりは「自動で署名」）、kind 1 と 27333 に署名させる。本人の鍵のもので、正しいこと
+#   5. 自動で署名なので、承認の画面は connect の 1 回だけ（アプリのログ）
 #
-# 要るもの: nak（go install github.com/fiatjaf/nak@latest）。インターネットはいらない。
+# 要るもの: nak（go install github.com/fiatjaf/nak@latest、鍵の公開鍵を出すだけ）、go、openssl。インターネットはいらない。
 # 環境変数: NMESH_BUNDLE_ID、NMESH_SKIP_BUILD=1、WAIT=秒（既定 60）、KEEP=1
 set -eu
 cd "$(dirname "$0")"
@@ -89,30 +90,25 @@ while [ ! -s "$STATE/local-bunker.txt" ]; do
 done
 grep -q '^ok ' "$STATE/owner-import.result" || { echo "失敗: 本人の鍵の取り込み: $(hide <"$STATE/owner-import.result")" >&2; exit 1; }
 BUNKER=$(cat "$STATE/local-bunker.txt")
-case "$BUNKER" in bunker://*\?relay=ws://127.0.0.1:4869\&secret=*) ;; *) echo "失敗: bunker の形: $(echo "$BUNKER" | hide)" >&2; exit 1 ;; esac
+case "$BUNKER" in bunker://*\?relay=wss://127.0.0.1:4869\&secret=*) ;; *) echo "失敗: bunker の形: $(echo "$BUNKER" | hide)" >&2; exit 1 ;; esac
 echo "署名役が始まりました: $(echo "$BUNKER" | hide)"
 lsof -nP -iTCP:4869 -sTCP:LISTEN | awk 'NR>1 {print "  待ち受け: " $9}'
 lsof -nP -iTCP:4869 -sTCP:LISTEN | awk 'NR>1 {print $9}' | grep -qv '^127.0.0.1:4869$' && { echo "失敗: 127.0.0.1 以外で待っている" >&2; exit 1; }
 
-CLIENT=$(openssl rand -hex 32)
-sign() {
-	NOSTR_CLIENT_KEY=$CLIENT nak event --sec "$1" -k "$2" -c "$3" 2>"$TMP/nak.err"
-}
-EV=$(sign "$BUNKER" 1 "hello from the simulator") || { echo "失敗: nak: $(hide <"$TMP/nak.err")" >&2; hide <"$STATE/app.log" | tail -10 >&2; exit 1; }
-echo "$EV" | python3 -c '
-import json, sys
-ev = json.loads(sys.stdin.read()); assert ev["pubkey"] == sys.argv[1] and ev["kind"] == 1 and ev["sig"], ev
-' "$OWNER_PUB" || { echo "失敗: 署名した鍵か中身が違う" >&2; exit 1; }
-echo "$EV" | nak verify >/dev/null 2>&1 || { echo "失敗: 署名が正しくない" >&2; exit 1; }
-echo "kind 1: 本人の鍵で署名されました（connect の許可は 1 回、決まりは「自動で署名」）"
-
-# 同じ頼む側でもう一度（getupchat が使う kind 27333）。bunker の secret は 1 回限りだが、つないだ頼む側は secret なしで使える
-SECONDARY=$(echo "$BUNKER" | sed -E 's/&secret=[0-9a-f]+//')
-EV2=$(sign "$SECONDARY" 27333 "") || { echo "失敗: 2 回目: $(hide <"$TMP/nak.err")" >&2; exit 1; }
-echo "$EV2" | nak verify >/dev/null 2>&1 || { echo "失敗: 2 回目の署名が正しくない" >&2; exit 1; }
+# 署名役は TLS だけ（この iPhone だけの CA）。Mac のシステムの信頼の設定は変えず、Go の nip46 のクライアントに
+# アプリの状態ディレクトリの local-ca.pem だけを信頼させてつなぐ（core の TestLocalSignerExternal）。
+[ -s "$STATE/local-ca.pem" ] || { echo "失敗: local-ca.pem がない" >&2; exit 1; }
+openssl s_client -connect 127.0.0.1:4869 -CAfile "$STATE/local-ca.pem" -verify_return_error -verify_ip 127.0.0.1 </dev/null >"$TMP/tls.txt" 2>&1 \
+	|| { echo "失敗: TLS の検証: $(tail -3 "$TMP/tls.txt")" >&2; exit 1; }
+echo "TLS: 127.0.0.1:4869 の証明書は、この iPhone だけの CA で検証できました"
+(cd .. && NMESH_LOCAL_BUNKER=$BUNKER NMESH_LOCAL_CA="$STATE/local-ca.pem" NMESH_LOCAL_OWNER=$OWNER_PUB \
+	go test ./core -run '^TestLocalSignerExternal$' -count=1 -v) >"$TMP/go.txt" 2>&1 \
+	|| { echo "失敗: nip46 のクライアント:" >&2; hide <"$TMP/go.txt" | tail -15 >&2; hide <"$STATE/app.log" | tail -10 >&2; exit 1; }
+grep -q -- "--- PASS: TestLocalSignerExternal" "$TMP/go.txt" || { echo "失敗: テストが動かなかった" >&2; hide <"$TMP/go.txt" >&2; exit 1; }
+echo "kind 1 と 27333: wss:// で、本人の鍵で署名されました（決まりは「自動で署名」）"
 N=$(grep -c "signer: approved" "$STATE/app.log" || true)
 [ "$N" = 1 ] || { echo "失敗: 承認の画面を $N 回通った（connect の 1 回だけのはず）" >&2; grep signer "$STATE/app.log" | hide >&2; exit 1; }
-echo "kind 27333: 承認なしで署名されました（アプリの承認は connect の 1 回だけ）"
+echo "アプリの承認は connect の 1 回だけでした"
 echo "アプリのログ:"
 grep -E "signer|owner" "$STATE/app.log" | cut -d' ' -f2- | hide | sed 's/^/  /'
 echo "完了"

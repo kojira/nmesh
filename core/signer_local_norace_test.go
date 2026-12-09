@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -303,5 +305,43 @@ func TestLocalSignerRejectsNonLoopback(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
+	}
+}
+
+// ios/sim-local-signer-test.sh から：シミュレータのアプリの署名役（wss://127.0.0.1:4869）に、アプリの状態ディレクトリの
+// local-ca.pem を信頼して bunker でつなぎ、kind 1 と 27333 に署名させる（本人の鍵 NMESH_LOCAL_OWNER のものか確かめる）。
+// 環境変数がなければ飛ばす。
+func TestLocalSignerExternal(t *testing.T) {
+	bunker, caFile, owner := os.Getenv("NMESH_LOCAL_BUNKER"), os.Getenv("NMESH_LOCAL_CA"), os.Getenv("NMESH_LOCAL_OWNER")
+	if bunker == "" || caFile == "" || owner == "" {
+		t.Skip("NMESH_LOCAL_BUNKER / NMESH_LOCAL_CA / NMESH_LOCAL_OWNER がない")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(mustRead(t, caFile)) {
+		t.Fatal("CA が読めない")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	pool := nostr.NewSimplePool(ctx)
+	defer pool.Close("done")
+	url := "wss://127.0.0.1:" + strconv.Itoa(SignerLocalPort)
+	rl := nostr.NewRelay(context.Background(), url)
+	if err := rl.ConnectWithTLS(ctx, &tls.Config{RootCAs: roots}); err != nil {
+		t.Fatal(err)
+	}
+	pool.Relays.Store(nostr.NormalizeURL(url), rl)
+	bc, err := nip46.ConnectBunker(ctx, nostr.GeneratePrivateKey(), bunker, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []int{1, 27333} {
+		ev := &nostr.Event{Kind: k, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "hello from the simulator"}
+		if err := bc.SignEvent(ctx, ev); err != nil || ev.PubKey != owner {
+			t.Fatal(k, err)
+		}
+		if ok, _ := ev.CheckSignature(); !ok {
+			t.Fatal("署名が不正", k)
+		}
+		t.Logf("kind %d: 本人の鍵で署名されました", k)
 	}
 }

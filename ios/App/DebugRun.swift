@@ -18,7 +18,7 @@ import SwiftUI
 ///   -nmeshPort <n>        WireGuard の UDP ポート（既定 41960。シミュレータは Mac と同じポートの空間を使う）
 ///   -nmeshSignerBunker <nmesh|app>  署名役を始めたら bunker:// を bunker.txt に書く（sim-test.sh の署名役の試験）
 ///   -nmeshSignerAutoApprove 1       承認の画面の「承認」・「許可」を自動で押す（connect は「自動で署名」。SignerModel）
-///   -nmeshLocalSigner 1             メッシュなしで、この iPhone の中の署名役（ws://127.0.0.1:4869）だけをアプリの中で始め、
+///   -nmeshLocalSigner 1             メッシュなしで、この iPhone の中の署名役（wss://127.0.0.1:4869）だけをアプリの中で始め、
 ///                                   bunker:// を local-bunker.txt に書く（sim-local-signer-test.sh）
 ///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。

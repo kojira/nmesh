@@ -88,7 +88,7 @@ type SignerApprovalRequest struct {
 	// （App Group の待ちのファイルに入り、答えたら消す。画面には Preview だけを出す）。
 	Input    string        `json:"input,omitempty"`
 	AdminSet *AdminSetDiff `json:"admin_set,omitempty"` // 21780：今の一覧からの差（§19.4）
-	// Origin は、この iPhone の中のリレー（ws://127.0.0.1）へのつなぎの HTTP の Origin（ブラウザが付け、ページは偽れない）。
+	// Origin は、この iPhone の中のリレー（wss://127.0.0.1）へのつなぎの HTTP の Origin（ブラウザが付け、ページは偽れない）。
 	Origin string `json:"origin,omitempty"`
 }
 
@@ -204,7 +204,7 @@ func grantPerms(kind string, requested []string) []string {
 	return grantPermsFor(kind, requested, false)
 }
 
-// signerLocalDefaultPerms は、この iPhone の中の頼む側（ws://127.0.0.1）が perms を頼まなかったときの既定。
+// signerLocalDefaultPerms は、この iPhone の中の頼む側（wss://127.0.0.1）が perms を頼まなかったときの既定。
 // sign_event はどの kind でも（nmesh の kind は signEvent で断る）、暗号化と復号も。
 var signerLocalDefaultPerms = []string{"sign_event", "nip04_encrypt", "nip04_decrypt", "nip44_encrypt", "nip44_decrypt"}
 

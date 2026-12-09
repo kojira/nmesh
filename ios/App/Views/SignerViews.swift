@@ -221,7 +221,8 @@ struct SignerApprovalView: View {
     }
 }
 
-/// つなぎ先（Amber のように）：この iPhone の中の署名役につなぐ bunker://（ws://127.0.0.1、コピーと QR、10 分・1 回限り）、
+/// つなぎ先（Amber のように）：この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1、コピーと QR、10 分・1 回限り）、
+/// この iPhone だけの CA をまだ信頼していなければ、その案内のカード、
 /// 許したアプリ（web アプリは Origin ごと）の決まり・最後に使った時刻・回数、外す・種類を絞る。
 struct ConnectionsView: View {
     @EnvironmentObject var model: AppModel
@@ -258,6 +259,9 @@ struct ConnectionsView: View {
                     Text("Import the owner key first (Keys).").foregroundColor(.secondary)
                 }
             }
+            if model.localCATrust != nil && model.localCATrust != .trusted {
+                Section { LocalCAGuideCard() }
+            }
             Section {
                 if let bunker, bunkerExpires > Date() {
                     QRCodeView(text: bunker).frame(maxWidth: 260).frame(maxWidth: .infinity)
@@ -290,7 +294,11 @@ struct ConnectionsView: View {
             if let error { Section { ErrorText(title: "Couldn't change the connections", detail: error) } }
         }
         .navigationTitle(Text("Connections"))
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            model.refreshLocalCATrust()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshLocalCATrust() }
         .refreshable { load() }
     }
 

@@ -33,4 +33,10 @@ final class CATrustTests: XCTestCase {
         XCTAssertEqual(CATrust.classify(URLError(.cannotFindHost)), .unreachable)
         XCTAssertEqual(CATrust.classify(NSError(domain: "x", code: 1)), .unreachable)
     }
+
+    /// 待っている人のいない 127.0.0.1 のポートへの wss:// は、信頼ではなく「つながらない」。
+    func testProbeWebSocketClosedPortIsUnreachable() async {
+        let r = await CATrust.probeWebSocket(URL(string: "wss://127.0.0.1:9/")!)
+        XCTAssertEqual(r, .unreachable)
+    }
 }
