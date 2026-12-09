@@ -454,7 +454,23 @@ func ServeCAProfile(stateDir string, lifetimeSec int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return core.ServeProfileOnce(b, "ca.mobileconfig", time.Duration(lifetimeSec)*time.Second)
+	return serveProfile(b, "ca.mobileconfig", lifetimeSec)
+}
+
+// profileServed は、ServeCAProfile・ServeLocalCAProfile の URL のうち、もう出したもの（Safari が受け取った）。
+var profileServed sync.Map
+
+func serveProfile(b []byte, name string, lifetimeSec int) (string, error) {
+	var url string
+	url, err := core.ServeProfileOnce(b, name, time.Duration(lifetimeSec)*time.Second, func() { profileServed.Store(url, true) })
+	return url, err
+}
+
+// ProfileServed は、url（ServeCAProfile・ServeLocalCAProfile が返したもの）のプロファイルを、もう出したか
+// （案内の画面の「1. ダウンロード」の ✓。アプリが見に来る）。
+func ProfileServed(url string) bool {
+	_, ok := profileServed.Load(url)
+	return ok
 }
 
 // ---- この iPhone だけの CA（署名役の wss://127.0.0.1 の証明書、DESIGN.md §19.8）----
@@ -472,5 +488,5 @@ func ServeLocalCAProfile(stateDir string, lifetimeSec int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return core.ServeProfileOnce(b, "local-ca.mobileconfig", time.Duration(lifetimeSec)*time.Second)
+	return serveProfile(b, "local-ca.mobileconfig", lifetimeSec)
 }

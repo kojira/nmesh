@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,7 +314,8 @@ func TestCAInitNamesAdminDevice(t *testing.T) {
 }
 
 func TestServeProfileOnce(t *testing.T) {
-	url, err := ServeProfileOnce([]byte("<plist/>"), "ca.mobileconfig", 2*time.Second)
+	var served atomic.Int32
+	url, err := ServeProfileOnce([]byte("<plist/>"), "ca.mobileconfig", 2*time.Second, func() { served.Add(1) })
 	if err != nil || !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.HasSuffix(url, "/ca.mobileconfig") {
 		t.Fatal(url, err)
 	}
@@ -328,6 +330,9 @@ func TestServeProfileOnce(t *testing.T) {
 	}
 	if resp, err := http.Get(strings.TrimSuffix(url, "ca.mobileconfig") + "other"); err != nil || resp.StatusCode != 404 {
 		t.Fatal("ほかのパスが 404 でない", err)
+	}
+	if served.Load() != 1 {
+		t.Fatal("出したことが伝わらない", served.Load())
 	}
 	time.Sleep(2500 * time.Millisecond)
 	if _, err := http.Get(url); err == nil {

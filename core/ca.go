@@ -603,8 +603,9 @@ func CACommand(dir string, args []string) error {
 
 // ServeProfileOnce は、構成プロファイル profile を http://127.0.0.1:<空いたポート>/<name> で lifetime の間だけ出し、その URL を返す。
 // iPhone のアプリが Safari に開かせる（Safari が application/x-apple-aspen-config を受けると、iOS がプロファイルを取り込む）。
-// 待ち受けは 127.0.0.1 だけ。ほかのパスは 404。
-func ServeProfileOnce(profile []byte, name string, lifetime time.Duration) (string, error) {
+// 待ち受けは 127.0.0.1 だけ。ほかのパスは 404。served（nil でもよい）は、プロファイルを出したときに呼ぶ（案内の画面の
+// 「1. ダウンロード」の ✓）。
+func ServeProfileOnce(profile []byte, name string, lifetime time.Duration, served func()) (string, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", err
@@ -614,7 +615,9 @@ func ServeProfileOnce(profile []byte, name string, lifetime time.Duration) (stri
 		w.Header().Set("Content-Type", "application/x-apple-aspen-config")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(profile)
+		if _, err := w.Write(profile); err == nil && served != nil {
+			served()
+		}
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
