@@ -413,11 +413,37 @@ func SignerRunning() bool {
 	return signer != nil
 }
 
-// CAProfile は名簿の CA の構成プロファイル（.mobileconfig）。同じ iPhone の Safari が wss:// でつなぐために入れる（§19.7）。
+// CAProfile は名簿の CA の構成プロファイル（.mobileconfig）。
 func CAProfile(stateDir string) ([]byte, error) {
 	caPEM, r, err := core.RosterCA(stateDir)
 	if err != nil {
 		return nil, err
 	}
 	return core.MobileConfig(caPEM, r.Network, r.Domain)
+}
+
+// CAInfo は名簿の CA の要約（core.CAInfo の JSON）。iPhone の案内の画面に出す。名簿に CA がなければエラー。
+func CAInfo(stateDir string) (string, error) {
+	caPEM, r, err := core.RosterCA(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(core.DescribeCA(caPEM, r))
+}
+
+// CAInit は管理者の端末で CA を作る（nmesh ca init）。iPhone のアプリでは Debug の見本の画面だけが使う。
+func CAInit(stateDir string) error {
+	_, err := core.CAInit(stateDir)
+	return err
+}
+
+// ServeCAProfile は、名簿の CA の構成プロファイルを http://127.0.0.1:<port>/ca.mobileconfig で、
+// lifetimeSec 秒の間だけ出す（Safari で開くと、iOS が「プロファイルがダウンロードされました」を出す）。
+// 待ち受けは 127.0.0.1 だけ。返すのは URL。
+func ServeCAProfile(stateDir string, lifetimeSec int) (string, error) {
+	b, err := CAProfile(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return core.ServeProfileOnce(b, "ca.mobileconfig", time.Duration(lifetimeSec)*time.Second)
 }

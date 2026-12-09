@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -91,9 +92,22 @@ func parseECKeyPEM(b []byte) (*ecdsa.PrivateKey, error) {
 	return ek, nil
 }
 
-// newCA は名簿のネットワーク用の CA を作る。ECDSA P-256、自己署名、10年。
+// caAdminDevicePrefix は、CA を作った管理者の端末の名前を CA の証明書の OU に書くときの前置き。
+const caAdminDevicePrefix = "admin-device="
+
+// caCommonName は新しい CA の名前（CN）。構成プロファイルの名前と、iPhone の「証明書信頼設定」に出る名前も同じ。
+// 例：nmesh home CA (home.mesh)。ネットワーク名がなければ nmesh CA (home.mesh)。
+func caCommonName(r *Roster) string {
+	if n := strings.TrimSpace(r.Name); n != "" {
+		return "nmesh " + n + " CA (" + r.Domain + ")"
+	}
+	return "nmesh CA (" + r.Domain + ")"
+}
+
+// newCA は名簿のネットワーク用の CA を、管理者の端末 adminDevice の上で作る。ECDSA P-256、自己署名、10年。
 // Name Constraints（critical）で、DNS 名は r.Domain の中、IP は r.CIDR の中だけに限る。中間 CA は作れない（MaxPathLen 0）。
-func newCA(r *Roster, now time.Time) (certPEM, keyPEM []byte, err error) {
+// 作った端末の名前は OU に "admin-device=<名前>" で残す（iPhone の案内に出す）。
+func newCA(r *Roster, adminDevice string, now time.Time) (certPEM, keyPEM []byte, err error) {
 	if r.Domain == "" {
 		return nil, nil, errors.New("名簿にドメインがありません")
 	}
@@ -107,10 +121,13 @@ func newCA(r *Roster, now time.Time) (certPEM, keyPEM []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cn := "nmesh CA " + r.Network
+	ou := []string{r.Domain}
+	if adminDevice != "" {
+		ou = append(ou, caAdminDevicePrefix+adminDevice)
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber:                randSerial(),
-		Subject:                     pkix.Name{CommonName: cn, Organization: []string{"nmesh"}, OrganizationalUnit: []string{r.Domain}},
+		Subject:                     pkix.Name{CommonName: caCommonName(r), Organization: []string{"nmesh"}, OrganizationalUnit: ou},
 		NotBefore:                   now.Add(-time.Hour),
 		NotAfter:                    now.Add(caValidity),
 		IsCA:                        true,
@@ -311,7 +328,11 @@ func CAInit(dir string) (*AdminResult, error) {
 	if _, err := os.Stat(filepath.Join(dir, caKeyFile)); err == nil {
 		return nil, fmt.Errorf("%s が既にあります", filepath.Join(dir, caKeyFile))
 	}
-	certPEM, keyPEM, err := newCA(r, time.Now())
+	device := ""
+	if me := r.member(st.Pub); me != nil {
+		device = me.Name
+	}
+	certPEM, keyPEM, err := newCA(r, device, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -372,22 +393,78 @@ func RosterCA(dir string) ([]byte, *Roster, error) {
 	return []byte(r.CA), r, nil
 }
 
-// CADescribe は CA の証明書の要約（nmesh ca show）。
-func CADescribe(caPEM []byte) (string, error) {
+// CAInfo は CA の証明書の要約。nmesh ca show と、iPhone の案内の画面（mobile.CAInfo）が同じものを出す。
+type CAInfo struct {
+	Name             string   `json:"name"`                   // CN。構成プロファイルの名前も同じ
+	FingerprintShort string   `json:"fingerprint_short"`      // SHA-256 の先頭16バイト（4桁×8組）。管理者の端末の画面と見比べる
+	Fingerprint      string   `json:"fingerprint"`            // SHA-256 の全部（4桁×16組）
+	Created          int64    `json:"created"`                // Unix 秒
+	Expires          int64    `json:"expires"`                // Unix 秒
+	DNS              []string `json:"dns"`                    // Name Constraints の DNS 名（この中だけ）
+	IPRanges         []string `json:"ip_ranges"`              // Name Constraints の IP の範囲（この中だけ）
+	AdminDevice      string   `json:"admin_device,omitempty"` // CA を作った管理者の端末の名前
+	DER              []byte   `json:"der"`                    // CA の証明書（iPhone が信頼されているか確かめる）
+}
+
+// caFingerprint は DER の SHA-256 を、大文字の16進で4桁ずつ空白で区切る（全部と、先頭16バイト）。
+func caFingerprint(der []byte) (full, short string) {
+	sum := sha256.Sum256(der)
+	h := strings.ToUpper(hex.EncodeToString(sum[:]))
+	var groups []string
+	for i := 0; i < len(h); i += 4 {
+		groups = append(groups, h[i:i+4])
+	}
+	return strings.Join(groups, " "), strings.Join(groups[:8], " ")
+}
+
+// DescribeCA は caPEM の CA の要約を作る。作った端末の名前は証明書の OU から読む。
+// OU にない CA（名前を残す前に作ったもの）は、名簿 r の管理者の端末の名前（1つだけのとき）にする。
+func DescribeCA(caPEM []byte, r *Roster) (*CAInfo, error) {
+	c, err := parseCertPEM(caPEM)
+	if err != nil {
+		return nil, err
+	}
+	full, short := caFingerprint(c.Raw)
+	info := &CAInfo{Name: c.Subject.CommonName, Fingerprint: full, FingerprintShort: short, DER: c.Raw,
+		Created: c.NotBefore.Add(time.Hour).Unix(), Expires: c.NotAfter.Unix(), DNS: c.PermittedDNSDomains}
+	for _, n := range c.PermittedIPRanges {
+		info.IPRanges = append(info.IPRanges, n.String())
+	}
+	for _, ou := range c.Subject.OrganizationalUnit {
+		if d, ok := strings.CutPrefix(ou, caAdminDevicePrefix); ok {
+			info.AdminDevice = d
+		}
+	}
+	if info.AdminDevice == "" && r != nil && len(r.Admins) == 1 {
+		if m := r.member(r.Admins[0]); m != nil {
+			info.AdminDevice = m.Name
+		}
+	}
+	return info, nil
+}
+
+// CADescribe は CA の証明書の要約（nmesh ca show）。指紋の先頭は iPhone の案内の画面と同じ形。
+func CADescribe(caPEM []byte, r *Roster) (string, error) {
 	c, err := parseCertPEM(caPEM)
 	if err != nil {
 		return "", err
 	}
-	fp := sha256.Sum256(c.Raw)
-	var ips []string
-	for _, n := range c.PermittedIPRanges {
-		ips = append(ips, n.String())
+	info, err := DescribeCA(caPEM, r)
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
+	fmt.Fprintf(&b, "Name:        %s\n", info.Name)
+	fmt.Fprintf(&b, "Fingerprint: %s   （iPhone の画面の指紋と同じか見比べる）\n", info.FingerprintShort)
+	fmt.Fprintf(&b, "SHA-256:     %s\n", info.Fingerprint)
+	if info.AdminDevice != "" {
+		fmt.Fprintf(&b, "Created:     %s on %s\n", time.Unix(info.Created, 0).Format("2006-01-02"), info.AdminDevice)
+	} else {
+		fmt.Fprintf(&b, "Created:     %s\n", time.Unix(info.Created, 0).Format("2006-01-02"))
+	}
 	fmt.Fprintf(&b, "Subject:     %s\n", c.Subject.String())
-	fmt.Fprintf(&b, "SHA-256:     %s\n", strings.ToUpper(hex.EncodeToString(fp[:])))
 	fmt.Fprintf(&b, "Valid:       %s 〜 %s\n", c.NotBefore.UTC().Format(time.RFC3339), c.NotAfter.UTC().Format(time.RFC3339))
-	fmt.Fprintf(&b, "Permitted:   DNS %s / IP %s\n", strings.Join(c.PermittedDNSDomains, ","), strings.Join(ips, ","))
+	fmt.Fprintf(&b, "Permitted:   DNS %s / IP %s\n", strings.Join(info.DNS, ","), strings.Join(info.IPRanges, ","))
 	return b.String(), nil
 }
 
@@ -409,7 +486,8 @@ func xmlEsc(s string) string {
 }
 
 // MobileConfig は、CA を iOS に入れる構成プロファイル（com.apple.security.root）を作る。
-// 識別子はネットワーク ID から作る（nmesh.<ネットワークID>）。入れたあと「証明書信頼設定」でオンにする必要がある。
+// 識別子はネットワーク ID から作る（nmesh.<ネットワークID>）。名前は CA の CN（「証明書信頼設定」に出る名前と同じ）。
+// 入れたあと「証明書信頼設定」でオンにする必要がある。
 func MobileConfig(caPEM []byte, network, domain string) ([]byte, error) {
 	c, err := parseCertPEM(caPEM)
 	if err != nil {
@@ -418,7 +496,7 @@ func MobileConfig(caPEM []byte, network, domain string) ([]byte, error) {
 	fp := sha256.Sum256(c.Raw)
 	seed := network + "/" + hex.EncodeToString(fp[:])
 	id := "nmesh." + network
-	name := "nmesh CA (" + domain + ")"
+	name := c.Subject.CommonName
 	der := base64.StdEncoding.EncodeToString(c.Raw)
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
@@ -475,15 +553,15 @@ func CACommand(dir string, args []string) error {
 		if err != nil {
 			return err
 		}
-		desc, _ := CADescribe([]byte(res.Roster.CA))
+		desc, _ := CADescribe([]byte(res.Roster.CA), &res.Roster)
 		fmt.Printf("CA を作り、名簿 v%d に載せました（鍵: %s、0600）\n%s", res.Roster.Version, filepath.Join(dir, caKeyFile), desc)
 		return nil
 	case "show":
-		caPEM, _, err := RosterCA(dir)
+		caPEM, r, err := RosterCA(dir)
 		if err != nil {
 			return err
 		}
-		desc, err := CADescribe(caPEM)
+		desc, err := CADescribe(caPEM, r)
 		if err != nil {
 			return err
 		}
@@ -517,4 +595,25 @@ func CACommand(dir string, args []string) error {
 		return os.WriteFile(*out, b, 0644)
 	}
 	return fmt.Errorf("不明: ca %s（init|show|export）", args[0])
+}
+
+// ServeProfileOnce は、構成プロファイル profile を http://127.0.0.1:<空いたポート>/<name> で lifetime の間だけ出し、その URL を返す。
+// iPhone のアプリが Safari に開かせる（Safari が application/x-apple-aspen-config を受けると、iOS がプロファイルを取り込む）。
+// 待ち受けは 127.0.0.1 だけ。ほかのパスは 404。
+func ServeProfileOnce(profile []byte, name string, lifetime time.Duration) (string, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/"+name, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-apple-aspen-config")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(profile)
+	})
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln)
+	time.AfterFunc(lifetime, func() { srv.Close() })
+	return "http://" + ln.Addr().String() + "/" + name, nil
 }
