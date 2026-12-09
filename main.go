@@ -27,9 +27,15 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   id                           この端末の公開鍵を表示
   admin create <端末名> [--cidr 10.77.0.0/16] [--domain mesh]
                                新しいネットワークを作り、自分を管理者・メンバーにする
-  admin add <npub|hex> <端末名> 名簿に追加し、招待文字列を表示（鍵を新しい世代に）
+  admin add <npub|hex> <端末名> [--reach 端末名,…]
+                               名簿に追加し、招待文字列を表示（鍵を新しい世代に）。
+                               --reach でその端末が話せる相手を絞る（省くと全員）
+  admin reach <端末名> <端末名,…|all>
+                               その端末が話せる相手を変える
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin show                   名簿を表示
+                               （add・reach・remove・show は、起動中の nmesh があれば ctl.sock で。
+                                常駐なら admin のユーザーは sudo 不要）
   admin cert <端末名> [--out ディレクトリ]
                                その端末のサーバー証明書と鍵を書き出す（手で写す）
   ca init                      メッシュの認証局を作り、名簿に載せる（管理者）
@@ -72,8 +78,9 @@ func defaultDir() string {
 
 // daemonDir は、--dir を省いた普通のユーザーの status / ping / serve が、常駐の nmesh（root）を見つけるためのもの。
 // 手元の状態ディレクトリ（既定 ~/.nmesh）に鍵がなく、常駐の状態ディレクトリに status.json か ctl.sock があれば、そちらを使う。
+// admin は add|reach|remove|show を ctl.sock で常駐へ頼む（admin_ctl.go）。create と cert は sudo のまま。
 func daemonDir(dir, cmd string) string {
-	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve") {
+	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin") {
 		return dir
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
@@ -118,13 +125,7 @@ func run(dir string, args []string) error {
 	case "init", "id", "join", "status":
 		return core.Command(dir, args)
 	case "admin":
-		if err := core.Admin(dir, args[1:]); err != nil {
-			return err
-		}
-		if len(args) > 1 && args[1] != "show" && args[1] != "cert" {
-			notifyDaemon(dir, args[1])
-		}
-		return nil
+		return adminCmd(dir, args[1:])
 	case "ca":
 		if err := core.CACommand(dir, args[1:]); err != nil {
 			return err
@@ -234,6 +235,7 @@ func up(dir string, over []byte) error {
 		w.Write([]byte("ok"))
 	})
 	handleServe(mux, n)
+	handleAdmin(mux, n)
 	go http.Serve(l, mux)
 	select {
 	case <-ctx.Done():

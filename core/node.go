@@ -25,6 +25,7 @@ type Node struct {
 	writer func([]byte)
 
 	serveMu sync.Mutex // ServeAdd・ServeRemove を1つずつ
+	adminMu sync.Mutex // Admin を1つずつ
 }
 
 // Start は dir の鍵と config.json を読み、configJSON（空でもよい）の項目で上書きして起動する。
@@ -112,6 +113,18 @@ func (n *Node) NetworkChanged() {
 
 // Reload は管理コマンドが書いた名簿と鍵を読み直し、メンバーへ合図を送る。
 func (n *Node) Reload(ctx context.Context) { n.m.reload(ctx) }
+
+// Admin は admin add|reach|remove|show（AdminRun）を、この nmesh の状態ディレクトリで実行し、
+// 名簿を変えたら読み直してメンバーへ合図を送る（ctl.sock の /admin が使う、DESIGN §20）。
+func (n *Node) Admin(ctx context.Context, args []string) (*AdminResult, error) {
+	n.adminMu.Lock()
+	defer n.adminMu.Unlock()
+	res, err := AdminRun(n.m.st.Dir, args)
+	if err == nil && args[0] != "show" {
+		n.m.reload(ctx)
+	}
+	return res, err
+}
 
 // Ping はメッシュ内の端末へ ping する（userspace と packetflow のとき）。
 func (n *Node) Ping(ctx context.Context, to string) (netip.Addr, time.Duration, error) {

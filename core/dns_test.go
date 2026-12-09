@@ -9,7 +9,8 @@ import (
 )
 
 func TestDNS(t *testing.T) {
-	m := &Mesh{roster: &Roster{Domain: "mesh", Members: []Member{{Name: "box", IP: "10.77.0.9"}}}}
+	r := &Roster{Domain: "mesh", Members: []Member{{Pubkey: "me", Name: "me", IP: "10.77.0.2"}, {Name: "box", IP: "10.77.0.9"}}}
+	m := &Mesh{roster: r, me: &r.Members[0]}
 	l, _ := net.ListenPacket("udp", "127.0.0.1:0")
 	go (&dns.Server{PacketConn: l, Handler: dns.HandlerFunc(m.dnsHandler)}).ActivateAndServe()
 	c := &dns.Client{Timeout: 2 * time.Second}

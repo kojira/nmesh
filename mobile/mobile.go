@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,8 +178,21 @@ func AdminCreate(stateDir, deviceName, netName, domain string) (string, error) {
 }
 
 // AdminAdd は端末を名簿に足す（nmesh admin add）。結果の invite を相手に渡す。
-func AdminAdd(stateDir, pubkey, name string) (string, error) {
-	return toJSON(core.AdminAdd(stateDir, pubkey, name))
+// reach は話してよい端末の名前をカンマで区切ったもの（DESIGN §20）。空なら全員。
+func AdminAdd(stateDir, pubkey, name, reach string) (string, error) {
+	return toJSON(core.AdminAdd(stateDir, pubkey, name, splitNames(reach)))
+}
+
+// AdminReach は端末 name の reach を変える（nmesh admin reach）。reach が空なら全員。
+func AdminReach(stateDir, name, reach string) (string, error) {
+	return toJSON(core.AdminReach(stateDir, name, splitNames(reach)))
+}
+
+func splitNames(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
 }
 
 // AdminRemove は端末を名簿から外す（nmesh admin remove）。

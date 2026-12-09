@@ -17,6 +17,8 @@ nmesh init
 nmesh id                      # 表示された npub を管理者へ
 # 管理者が追加すると招待文字列が出る（Nostr を通さず、安全な方法で渡す）
 nmesh admin add <npub> linux1
+# ほかの人の端末を、決めた端末にだけ（DESIGN §20）。あとから変える: nmesh admin reach friend all
+nmesh admin add <npub> friend --reach mymac
 # 参加する端末で
 nmesh join nmesh-invite:...
 # 両方で

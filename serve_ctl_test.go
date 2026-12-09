@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -90,6 +91,42 @@ func TestServeCtlNoDaemon(t *testing.T) {
 	// serve の口がない前の版のデーモン（404）も同じ
 	dir := startCtl(t, http.NewServeMux())
 	if _, err := serveViaDaemon(dir, []string{"add", ":443", "127.0.0.1:1"}); !errors.Is(err, errNoDaemon) {
+		t.Fatal(err)
+	}
+}
+
+// fakeAdminNode は Node の admin の操作の代わり。
+type fakeAdminNode struct{ got [][]string }
+
+func (f *fakeAdminNode) Admin(_ context.Context, args []string) (*core.AdminResult, error) {
+	f.got = append(f.got, args)
+	if args[1] == "nobody" {
+		return nil, errors.New("見つかりません: nobody")
+	}
+	return &core.AdminResult{Roster: core.Roster{Version: 7}, Gen: 2}, nil
+}
+
+// admin add|reach|remove|show は ctl.sock で常駐へ頼める（DESIGN §20）。create と cert は通さない。
+func TestAdminCtl(t *testing.T) {
+	f := &fakeAdminNode{}
+	mux := http.NewServeMux()
+	handleAdmin(mux, f)
+	dir := startCtl(t, mux)
+	res, err := adminViaDaemon(dir, []string{"reach", "friend", "mac"})
+	if err != nil || res.Roster.Version != 7 || len(f.got) != 1 || f.got[0][2] != "mac" {
+		t.Fatal(res, err, f.got)
+	}
+	if _, err := adminViaDaemon(dir, []string{"reach", "nobody", "all"}); err == nil || err.Error() != "見つかりません: nobody" {
+		t.Fatal("デーモンのエラーを返さない", err)
+	}
+	if _, err := adminViaDaemon(dir, []string{"create", "x"}); err == nil || errors.Is(err, errNoDaemon) || len(f.got) != 2 {
+		t.Fatal("create を通した", err, f.got)
+	}
+	if r, err := ctlClient(dir, 0).Get("http://nmesh/admin"); err != nil || r.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatal("GET で通った", r, err)
+	}
+	// デーモンがなければ errNoDaemon（CLI は状態ディレクトリを直接書く）
+	if _, err := adminViaDaemon(t.TempDir(), []string{"show"}); !errors.Is(err, errNoDaemon) {
 		t.Fatal(err)
 	}
 }

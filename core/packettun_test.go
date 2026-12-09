@@ -129,7 +129,8 @@ func TestPacketTunThroughWireGuard(t *testing.T) {
 }
 
 func TestTunnelDNS(t *testing.T) {
-	m := &Mesh{roster: &Roster{Domain: "mesh", Members: []Member{{Name: "box", IP: "10.77.0.9"}}}}
+	ros := &Roster{Domain: "mesh", Members: []Member{{Pubkey: "me", Name: "me", IP: "10.77.0.2"}, {Name: "box", IP: "10.77.0.9"}}}
+	m := &Mesh{roster: ros, me: &ros.Members[0]}
 	pt := NewPacketTun(1280)
 	var out []byte
 	pt.SetWriter(func(b []byte) { out = append([]byte(nil), b...) })

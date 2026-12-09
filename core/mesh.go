@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -92,6 +93,7 @@ type Mesh struct {
 	serveList    []Serve // serveApply で変えた serve の一覧（serveListSet のときだけ使う）
 	serveListSet bool
 	stats     struct{ outer, req, resp, fin, poke, sent int }
+	allowedIPs atomic.Pointer[map[netip.Addr]bool] // つながってよい相手のメッシュ IP（reachTun が受信を絞る、§20）
 
 	// ネットワークの変化（netchange.go）
 	noRouteCh    chan netip.AddrPort // WireGuard の送信が「経路なし」で失敗した宛先
@@ -229,15 +231,21 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	m.rosterEv = ev
 	m.me = r.member(m.st.Pub)
 	keep := map[string]bool{}
+	allowed := map[netip.Addr]bool{}
+	added := false
 	for _, mem := range r.Members {
-		if mem.Pubkey == m.st.Pub || m.me == nil {
-			continue // 自分が名簿にないなら誰ともつながらない
+		if mem.Pubkey == m.st.Pub || m.me == nil || !canTalk(m.me, &mem) {
+			continue // 自分が名簿にないなら誰とも、reach が許さない相手ともつながらない（§20）
 		}
 		keep[mem.Pubkey] = true
+		if a, err := netip.ParseAddr(mem.IP); err == nil {
+			allowed[a] = true
+		}
 		p := m.peers[mem.Pubkey]
 		if p == nil {
 			p = &peer{pub: mem.Pubkey, confirmed: map[netip.AddrPort]time.Time{}}
 			m.peers[mem.Pubkey] = p
+			added = true
 		}
 		p.name = mem.Name
 		newIP, _ := netip.ParseAddr(mem.IP)
@@ -250,13 +258,14 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	}
 	for pub, p := range m.peers {
 		if !keep[pub] {
-			m.logf("名簿から外れたので切断: %s", p.name)
+			m.logf("名簿から外れた（または reach が許さない）ので切断: %s", p.name)
 			if p.wgPub != "" && m.dev != nil {
 				m.dev.IpcSet("public_key=" + p.wgPub + "\nremove=true\n")
 			}
 			delete(m.peers, pub)
 		}
 	}
+	m.allowedIPs.Store(&allowed)
 	me := m.me
 	m.mu.Unlock()
 	if me == nil {
@@ -269,12 +278,34 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	case m.rosterCh <- struct{}{}:
 	default:
 	}
+	if added && me != nil {
+		// 新しくつながってよくなった相手がいる：問い合わせを（送り直し付きで）送る
+		select {
+		case m.reqCh <- "名簿の変化":
+		default:
+		}
+	}
 }
 
 func (m *Mesh) isMember(pub string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.roster != nil && m.roster.member(pub) != nil && m.me != nil
+}
+
+// allowsLocked は、名簿のメンバー mem が自分か、自分とつながってよい相手か（§20）。
+func (m *Mesh) allowsLocked(mem *Member) bool {
+	return m.me != nil && mem != nil && (mem.Pubkey == m.me.Pubkey || canTalk(m.me, mem))
+}
+
+// canReach は、名簿のメンバー pub と、この端末がつながってよいか（両方の reach が許す、§20）。
+func (m *Mesh) canReach(pub string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.roster == nil || m.me == nil {
+		return false
+	}
+	return canTalk(m.me, m.roster.member(pub))
 }
 
 func (m *Mesh) isAdmin(pub string) bool {
@@ -461,9 +492,17 @@ func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 		// 相手の世代が古い：今の世代の鍵を渡す（中身は相手の使い捨て鍵宛てに暗号化される）
 		nk = &c
 	}
+	reach := m.canReach(to)
+	if !reach && roster == nil && nk == nil {
+		return // reach が許さない相手には、渡す名簿も鍵もなければ答えない（§20）
+	}
 	sk2 := nostr.GeneratePrivateKey()
 	pub2, _ := nostr.GetPublicKey(sk2)
-	body := respBody{Type: "resp", Net: m.st.Cfg.Network, Re: req.E, WG: m.st.WgPub, Cands: m.candidates(), Roster: roster, NetKey: nk, E2: pub2, TS: time.Now().Unix()}
+	body := respBody{Type: "resp", Net: m.st.Cfg.Network, Re: req.E, Roster: roster, NetKey: nk, E2: pub2, TS: time.Now().Unix()}
+	if reach {
+		// 住所と WireGuard の鍵は、つながってよい相手にだけ渡す
+		body.WG, body.Cands = m.st.WgPub, m.candidates()
+	}
 	in, err := signInner(body, m.st.Keys.NostrSK)
 	if err != nil {
 		return
@@ -512,8 +551,8 @@ func (m *Mesh) handleResp(ctx context.Context, env envelope, s slot) {
 	if b.NetKey != nil && (m.isAdmin(from) || m.isMember(from)) {
 		m.acceptNetKey(*b.NetKey, from)
 	}
-	if !m.isMember(from) {
-		return
+	if !m.canReach(from) {
+		return // 名簿にない、または reach が許さない相手には、住所を返さない（§20）
 	}
 	m.learnPeer(from, b.WG, b.Cands, punchKeyFrom(ck))
 	// 折り返し：自分の住所を、相手の折り返し用の使い捨て鍵宛てに
@@ -1254,6 +1293,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	if err != nil {
 		return err
 	}
+	td = &reachTun{Device: td, allowed: &m.allowedIPs}
 	m.tunDev = td
 	if cfg.DNS != "" {
 		if err := m.startDNS(cfg.DNS); err != nil {

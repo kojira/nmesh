@@ -75,6 +75,7 @@ targets:
       - Shared/SignerRequestStore.swift
       - Shared/ConnectionWatch.swift
       - App/CATrust.swift
+      - App/ReachSelection.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(NMESH_BUNDLE_ID).tests

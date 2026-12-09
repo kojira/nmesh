@@ -152,7 +152,7 @@ func newUserspaceNode(t *testing.T, ip, name string, roster *Roster, cfg Config)
 		}
 	}
 	m.routes = localRoutes{known: true, v4: true}
-	m.roster = roster
+	m.applyRoster(roster, nil) // Run と同じく、名簿を先に（つながってよい相手が決まる、§20）
 	me := Member{Pubkey: st.Pub, Name: name, IP: ip}
 	m.me = &me
 	ctx, cancel := context.WithCancel(context.Background())
@@ -161,7 +161,7 @@ func newUserspaceNode(t *testing.T, ip, name string, roster *Roster, cfg Config)
 		cancel()
 		t.Fatal(err)
 	}
-	dev := device.NewDevice(td, m.bind, m.wgLogger())
+	dev := device.NewDevice(&reachTun{Device: td, allowed: &m.allowedIPs}, m.bind, m.wgLogger())
 	m.dev = dev
 	if err := dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=0\n", sk)); err != nil {
 		t.Fatal(err)

@@ -2841,6 +2841,56 @@
           }
         }
       }
+    },
+    "Reaches: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "届く先：%@"
+          }
+        }
+      }
+    },
+    "All devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての端末"
+          }
+        }
+      }
+    },
+    "Devices it can reach": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "届いてよい端末"
+          }
+        }
+      }
+    },
+    "Two devices connect only if each allows the other. Every device enforces this for itself.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2台は、お互いに相手を許しているときだけつながります。どの端末も自分でこれを守ります。"
+          }
+        }
+      }
+    },
+    "Couldn't change the device": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末を変更できませんでした"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
