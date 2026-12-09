@@ -318,3 +318,112 @@ func TestServeConfigCLI(t *testing.T) {
 		t.Fatal("空の serve が config.json に出る")
 	}
 }
+
+// TestServeLiveAddRemove は、起動中のメッシュに serve を足すとすぐ答え、消すとすぐ閉じること（再起動なし）。
+// 待ち受けは 127.0.0.1（メッシュ IP の代わり）。
+func TestServeLiveAddRemove(t *testing.T) {
+	dir, st := adminDir(t)
+	if _, err := CAInit(dir); err != nil {
+		t.Fatal(err)
+	}
+	caPEM, r, _ := RosterCA(dir)
+	if _, err := ensureSelfCert(dir, r, r.member(st.Pub), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	m := newMesh(st)
+	m.logFn = func(s string) { t.Log(s) }
+	me := Member{Pubkey: st.Pub, Name: "mac", IP: "127.0.0.1"}
+	m.roster = &Roster{Network: r.Network, Members: []Member{me}}
+	m.me = &me
+	m.listenMesh = func(port int) (net.Listener, error) {
+		return net.Listen("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)))
+	}
+	if err := m.startServe(&me); err != nil {
+		t.Fatal(err)
+	}
+	defer m.runClosers()
+	n := &Node{m: m}
+
+	up := echoHeaders()
+	defer up.Close()
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "mac.home.mesh"}}}
+	port := strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1")
+
+	if err := n.ServeAdd(port, up.URL); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Get("https://127.0.0.1" + port + "/")
+	if err != nil {
+		t.Fatal("足した serve が答えない", err)
+	}
+	var got struct{ Header http.Header }
+	json.NewDecoder(resp.Body).Decode(&got)
+	resp.Body.Close()
+	if got.Header.Get(HeaderPeerName) != "mac" {
+		t.Fatal(got.Header)
+	}
+	if l, _ := ServeList(dir); len(l) != 1 || l[0].Listen != port {
+		t.Fatal("config.json に保存していない", l)
+	}
+	if l := n.ServeList(); len(l) != 1 {
+		t.Fatal(l)
+	}
+	// 開いたままの接続も、消すと閉じる
+	keep, err := tls.Dial("tcp", "127.0.0.1"+port, &tls.Config{RootCAs: pool, ServerName: "mac.home.mesh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keep.Close()
+
+	// 検査は今までどおり（メッシュ IP 以外、http(s) 以外は受け付けない）
+	if err := n.ServeAdd("0.0.0.0"+port, up.URL); err == nil {
+		t.Fatal("メッシュ IP 以外を受け付けた")
+	}
+	if err := n.ServeAdd(":1", "ftp://127.0.0.1:21"); err == nil {
+		t.Fatal("http 以外を受け付けた")
+	}
+
+	if err := n.ServeRemove(port); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := net.DialTimeout("tcp", "127.0.0.1"+port, time.Second); err == nil {
+		c.Close()
+		t.Fatal("消したあとも待ち受けている")
+	}
+	keep.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := keep.Read(make([]byte, 1)); err == nil {
+		t.Fatal("消したあとも接続が開いている")
+	}
+	if l, _ := ServeList(dir); len(l) != 0 {
+		t.Fatal("config.json から消えていない", l)
+	}
+	if err := n.ServeRemove(port); err == nil {
+		t.Fatal("ないものを消せた")
+	}
+
+	// 待ち受けられない（ポートが使用中）ときは、config.json を元に戻してエラー
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	_, bp, _ := net.SplitHostPort(busy.Addr().String())
+	if err := n.ServeAdd(":"+bp, up.URL); err == nil {
+		t.Fatal("使用中のポートで成功した")
+	}
+	if l, _ := ServeList(dir); len(l) != 0 {
+		t.Fatal("失敗した追加が config.json に残った", l)
+	}
+
+	// 止めたあとは始めない
+	m.runClosers()
+	if err := n.ServeAdd(port, up.URL); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := net.DialTimeout("tcp", "127.0.0.1"+port, time.Second); err == nil {
+		c.Close()
+		t.Fatal("止めたあとに待ち受けた")
+	}
+}

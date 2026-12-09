@@ -89,6 +89,8 @@ type Mesh struct {
 	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
 	listenMesh func(port int) (net.Listener, error) // モードが用意する、メッシュ IP での TCP 待ち受け（serve が使う）
 	serve     *serveServer
+	serveList    []Serve // serveApply で変えた serve の一覧（serveListSet のときだけ使う）
+	serveListSet bool
 	stats     struct{ outer, req, resp, fin, poke, sent int }
 
 	// ネットワークの変化（netchange.go）

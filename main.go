@@ -37,7 +37,8 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   ca export [--format pem|mobileconfig] [--out ファイル]
                                CA の証明書、または iOS の構成プロファイルを書き出す
   serve add <:443> <http://127.0.0.1:8780>
-                               メッシュ IP で HTTPS を受け、手元へ転送する（再起動で反映）
+                               メッシュ IP で HTTPS を受け、手元へ転送する
+                               （起動中の nmesh があれば ctl.sock ですぐ反映。常駐なら admin のユーザーは sudo 不要）
   serve rm <:443> / serve list
   service install [--import 状態ディレクトリ] [--label nmesh] [--bin /usr/local/bin/nmesh] [--print]
                                macOS で常駐させる（root。tun モード、DNS を OS に登録）
@@ -45,7 +46,7 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   service status|restart       常駐の状態 / 再起動（restart は root）
 
 --dir を省くと: root は /Library/Application Support/nmesh（Linux は /var/lib/nmesh）、
-それ以外は ~/.nmesh。ただし status と ping は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
+それ以外は ~/.nmesh。ただし status・ping・serve は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
   join <招待文字列>              admin add が出した招待で参加する
   up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
   status                       接続状態
@@ -69,10 +70,10 @@ func defaultDir() string {
 	return filepath.Join(h, ".nmesh")
 }
 
-// daemonDir は、--dir を省いた普通のユーザーの status / ping が、常駐の nmesh（root）を見つけるためのもの。
+// daemonDir は、--dir を省いた普通のユーザーの status / ping / serve が、常駐の nmesh（root）を見つけるためのもの。
 // 手元の状態ディレクトリ（既定 ~/.nmesh）に鍵がなく、常駐の状態ディレクトリに status.json か ctl.sock があれば、そちらを使う。
 func daemonDir(dir, cmd string) string {
-	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping") {
+	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve") {
 		return dir
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
@@ -133,7 +134,7 @@ func run(dir string, args []string) error {
 		}
 		return nil
 	case "serve":
-		return core.ServeCommand(dir, args[1:])
+		return serveCmd(dir, args[1:])
 	case "service":
 		return serviceCmd(args[1:])
 	case "up":
@@ -232,6 +233,7 @@ func up(dir string, over []byte) error {
 		n.Reload(r.Context())
 		w.Write([]byte("ok"))
 	})
+	handleServe(mux, n)
 	go http.Serve(l, mux)
 	select {
 	case <-ctx.Done():

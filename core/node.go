@@ -23,6 +23,8 @@ type Node struct {
 	mu     sync.Mutex
 	ptun   *PacketTun
 	writer func([]byte)
+
+	serveMu sync.Mutex // ServeAdd・ServeRemove を1つずつ
 }
 
 // Start は dir の鍵と config.json を読み、configJSON（空でもよい）の項目で上書きして起動する。

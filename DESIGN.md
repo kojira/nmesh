@@ -688,9 +688,9 @@ nmesh service install --print      # plist を表示するだけ（何も変え�
 - **uninstall**（root）：`launchctl bootout`、plist を消す。止まるときに nmesh が経路と `/etc/resolver/<ドメイン>` を片付けるが、落ちていた場合に備えて、nmesh が書いた resolver のファイル（`# nmesh` の行があるもの）も消す。状態ディレクトリは残す。`--purge` のときは、状態ディレクトリ（鍵を含む）と `/usr/local/bin/nmesh` も消す。
 - **止まるとき**：launchd は SIGTERM を送る。`nmesh up` は SIGINT と SIGTERM で core を止め、core は WireGuard を閉じ（utun が消えると、utun に付けたメッシュの経路も消える）、`/etc/resolver/<ドメイン>` を消し、serve と DNS の待ち受けを閉じてから、終了コード 0 で終わる。
 - **CLI からデーモンを見つける**：
-  - root で `--dir` を省くと、`/Library/Application Support/nmesh`（今までどおり）。管理のコマンド（`sudo nmesh admin add …`、`sudo nmesh ca init`、`sudo nmesh serve add …`）は、これで常駐の状態を書き換える。名簿を変えるコマンドは、ctl.sock で常駐の nmesh へ知らせる（今までどおり）。
-  - root でないユーザーが `--dir`（と `NMESH_DIR`）を省いて `status` か `ping` を実行し、`~/.nmesh/keys.json` がなく、`/Library/Application Support/nmesh` に status.json か ctl.sock があれば、そちらを見る。
-  - 常駐（root）の ctl.sock は root:admin の 0660。status.json は 0644。だから admin グループのユーザーは、sudo なしで `nmesh status` と `nmesh ping` を使える。鍵は読めない。root でない `nmesh up` の ctl.sock は、今までどおり 0600。
+  - root で `--dir` を省くと、`/Library/Application Support/nmesh`（今までどおり）。管理のコマンド（`sudo nmesh admin add …`、`sudo nmesh ca init`）は、これで常駐の状態を書き換える。名簿を変えるコマンドは、ctl.sock で常駐の nmesh へ知らせる（今までどおり）。
+  - root でないユーザーが `--dir`（と `NMESH_DIR`）を省いて `status`・`ping`・`serve` を実行し、`~/.nmesh/keys.json` がなく、`/Library/Application Support/nmesh` に status.json か ctl.sock があれば、そちらを見る。
+  - 常駐（root）の ctl.sock は root:admin の 0660。status.json は 0644。だから admin グループのユーザーは、sudo なしで `nmesh status`、`nmesh ping`、`nmesh serve add|rm|list`（§18.3）を使える。鍵は読めない。root でない `nmesh up` の ctl.sock は、今までどおり 0600。
 - **Linux**：`nmesh service` は macOS だけ。Linux では、同じコマンド（`nmesh --dir /var/lib/nmesh up --mode tun`）を systemd のユニットで動かす（`Restart=always`、`KillSignal=SIGTERM`）。
 
 ### 18.2 メッシュの認証局（§9.1 を作った）
@@ -725,11 +725,12 @@ sudo nmesh admin cert <端末名> [--out ディレクトリ]
 ### 18.3 `nmesh serve`
 
 ```sh
-sudo nmesh serve add :443 http://127.0.0.1:8780
-sudo nmesh serve list
-sudo nmesh serve rm :443
-sudo nmesh service restart            # serve の変更は再起動で反映
+nmesh serve add :443 http://127.0.0.1:8780   # 常駐が動いていれば、admin のユーザーは sudo なしで、すぐ反映
+nmesh serve list
+nmesh serve rm :443
 ```
+
+- **起動中の nmesh への反映**：`serve add|rm|list` は、まず ctl.sock（§18.1 と同じ見つけ方。常駐なら root:admin の 0660）の `POST /serve/add`（`{"listen","to"}`）、`POST /serve/rm`（`{"listen"}`）、`GET /serve/list` を使う。デーモンが今までと同じ検査をして config.json に保存し、その待ち受けだけを始める・閉じる（メッシュは止めない。閉じるときは開いている接続も閉じる）。始められなければ（ポートが使用中など）、config.json を元に戻してエラーを返す。つながらなければ、今までどおり config.json を直接書く（次の起動で反映）。
 
 config.json の形：
 ```json
@@ -779,6 +780,5 @@ config.json の形：
 - CA の鍵をなくしたら、`ca init` をやり直せない（名簿に `ca` がある）。作り直す手順はまだない。
 - 名前の制限は、Apple の OS と Go が確かめる。ほかのクライアントが Name Constraints を守るかは、それぞれによる。
 - iOS の端末から Mac の serve へ実際につなぐこと（プロファイルの信頼、Safari / WKWebView、WebSocket）は、まだ実機で確かめていない。
-- serve の待ち受けの変更は、再起動が必要。
 - Linux の `service` のコマンドはない（systemd のユニットを手で書く）。
 - Mac の常駐は、install・uninstall を実機ではまだ試していない（root が要るため。テストは plist の生成と、設定と取り込みの処理だけ）。
