@@ -210,7 +210,7 @@ struct SettingsView: View {
                 }
                 if let error { Section { ErrorText(title: "Couldn't leave the network", detail: error) } }
                 Section {
-                    Text(verbatim: "nmesh \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    Text(verbatim: "nmesh \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                         .font(.footnote).foregroundColor(.secondary)
                 }
             }
