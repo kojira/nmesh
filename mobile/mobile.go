@@ -337,12 +337,16 @@ func SignerDeny(id string) error {
 
 // ---- この iPhone の中の署名役（Amber のように、同じ iPhone のアプリと web アプリから。DESIGN.md §19.8）----
 
-// LocalSignerPort は wss://127.0.0.1 のポート（決まった値）。
-const LocalSignerPort = core.SignerLocalPort
+// LocalSignerPort は ws://127.0.0.1 のポート（アプリ向け）、LocalSignerTLSPort は wss://127.0.0.1 のポート
+// （Safari の web アプリ向け、この iPhone だけの CA）。決まった値。
+const (
+	LocalSignerPort    = core.SignerLocalPort
+	LocalSignerTLSPort = core.SignerLocalTLSPort
+)
 
 var localSigner *core.LocalSigner
 
-// StartLocalSigner は、wss://127.0.0.1:LocalSignerPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
+// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
 // 操作（決まりが auto の頼む側に、承認なしで使う）。署名役の公開鍵を返す。もう動いていれば何もしない。
 func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
 	mu.Lock()
@@ -354,7 +358,7 @@ func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (s
 	if l := logger; l != nil {
 		logf = func(f string, args ...any) { l.Log(fmt.Sprintf(f, args...)) }
 	}
-	ls, err := core.StartLocalSigner(stateDir, ownerPubkey, LocalSignerPort, a, key, logf)
+	ls, err := core.StartLocalSigner(stateDir, ownerPubkey, LocalSignerPort, LocalSignerTLSPort, a, key, logf)
 	if err != nil {
 		return "", err
 	}
@@ -380,9 +384,14 @@ func LocalSignerRunning() bool {
 	return localSigner != nil
 }
 
-// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1、10 分、1 回限り）。
-func LocalSignerBunker(stateDir string) (string, error) {
-	return core.LocalSignerBunker(stateDir, LocalSignerPort, time.Now())
+// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（10 分、1 回限り）。useTLS なら
+// wss://127.0.0.1:LocalSignerTLSPort（Safari の web アプリ）、でなければ ws://127.0.0.1:LocalSignerPort（アプリ）。
+func LocalSignerBunker(stateDir string, useTLS bool) (string, error) {
+	port := LocalSignerPort
+	if useTLS {
+		port = LocalSignerTLSPort
+	}
+	return core.LocalSignerBunker(stateDir, port, useTLS, time.Now())
 }
 
 // SignerSetPolicy は頼む側 client の決まり（"auto" か "ask"）を変える（同じ Origin の頼む側もまとめて）。

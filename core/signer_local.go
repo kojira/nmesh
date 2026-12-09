@@ -18,16 +18,22 @@ import (
 // ---- この iPhone の中の NIP-46（Amber のような署名役、DESIGN.md §19.8）----
 //
 // 本人の鍵は nmesh に、頼む側は同じ iPhone の Safari の web アプリなど。メッシュは使わない。
-//   - リレーは wss://127.0.0.1:<SignerLocalPort>/ だけ（0.0.0.0 では待たない。送り元が loopback でなければ 403）。
-//     証明書は、この iPhone だけの CA から出す（signer_local_tls.go）。平文の ws:// では待たない。
+//   - リレーは 2 つの口で、署名役は 1 つ（頼む側・secret・Origin の決まり・policy は同じ）。どちらも 127.0.0.1 だけ
+//     （0.0.0.0 では待たない。送り元が loopback でなければ 403）。
+//     ws://127.0.0.1:<SignerLocalPort>/：ネイティブのアプリ向け。証明書はいらない。
+//     wss://127.0.0.1:<SignerLocalTLSPort>/：Safari の web アプリ向け（https のページは ws:// を mixed content で止める）。
+//     証明書は、この iPhone だけの CA から出す（signer_local_tls.go）。CA を 1 回信頼してもらう。
 //   - bunker の secret は 10 分・1 回限り、種類は「ほかのアプリ」だけ（nmesh の kind は断る）。
 //   - connect はアプリで 1 回だけ許す（決まり auto か ask を選ぶ）。auto の頼む側は、許した perms の中なら
 //     承認なしで本人の鍵を使う。ask の頼む側は毎回アプリで確かめる。
 //   - HTTP の Origin（ブラウザが付け、ページは偽れない）を頼む側の目印にする。同じ Origin をもう許していれば、
 //     新しい頼む側の公開鍵（ログインし直し）でも同じ許可と決まりを使う。Origin が http(s) でない・"null" なら断る。
 
-// SignerLocalPort は、この iPhone の中のリレーのポート（決まった値。bunker に書く）。
-const SignerLocalPort = 4869
+// SignerLocalPort と SignerLocalTLSPort は、この iPhone の中のリレーのポート（決まった値。bunker に書く）。
+const (
+	SignerLocalPort    = 4869 // ws://（アプリ向け）
+	SignerLocalTLSPort = 4870 // wss://（Safari の web アプリ向け）
+)
 
 // signerLocalDevice は、この iPhone の中の頼む側の「端末」（名簿の端末の鍵の代わり。64 桁の hex ではない）。
 const signerLocalDevice = "local"
@@ -35,8 +41,13 @@ const signerLocalDevice = "local"
 // signerLocalRatePerMin は、この iPhone の中の頼む側の 1 分の依頼の数（DM を開くと復号がまとめて来る）。
 const signerLocalRatePerMin = 600
 
-// signerLocalRelayURL は bunker に書くリレー。
-func signerLocalRelayURL(port int) string { return "wss://127.0.0.1:" + strconv.Itoa(port) }
+// signerLocalRelayURL は bunker に書くリレー（useTLS なら wss://）。
+func signerLocalRelayURL(port int, useTLS bool) string {
+	if useTLS {
+		return "wss://127.0.0.1:" + strconv.Itoa(port)
+	}
+	return "ws://127.0.0.1:" + strconv.Itoa(port)
+}
 
 // signerLocalLookup は送り元を確かめる：loopback だけを、この iPhone の中の頼む側にする。
 func signerLocalLookup(ip netip.Addr) (Member, bool) {
@@ -69,24 +80,26 @@ func signerLocalOrigin(r *http.Request) (string, error) {
 // LocalSigner は、この iPhone の中のリレーで動いている署名役。
 type LocalSigner struct {
 	*Signer
-	hs *http.Server
-	l  net.Listener
+	hs    *http.Server
+	l, tl net.Listener
 }
 
-// Close はリレーを止める。
+// Close はリレーを止める（両方の口）。
 func (ls *LocalSigner) Close() error {
 	err := ls.hs.Close()
 	ls.l.Close()
+	ls.tl.Close()
 	return err
 }
 
-// Addr は待っているアドレス（テスト用。port 0 で始めたとき）。
-func (ls *LocalSigner) Addr() string { return ls.l.Addr().String() }
+// Addr と TLSAddr は待っているアドレス（テスト用。port 0 で始めたとき）。
+func (ls *LocalSigner) Addr() string    { return ls.l.Addr().String() }
+func (ls *LocalSigner) TLSAddr() string { return ls.tl.Addr().String() }
 
-// StartLocalSigner は、dir の signer.json の署名役を、127.0.0.1:port の wss:// で始める。
-// 証明書は、この iPhone だけの CA（なければ作る）から出したもの。
+// StartLocalSigner は、dir の signer.json の署名役を、127.0.0.1:port の ws:// と 127.0.0.1:tlsPort の wss:// で始める。
+// wss:// の証明書は、この iPhone だけの CA（なければ作る）から出したもの。
 // owner は本人の公開鍵（hex）。key は本人の鍵（決まりが auto の頼む側に使う。nil ならいつも approver に頼む）。
-func StartLocalSigner(dir, owner string, port int, approver Approver, key OwnerKey, logf func(string, ...any)) (*LocalSigner, error) {
+func StartLocalSigner(dir, owner string, port, tlsPort int, approver Approver, key OwnerKey, logf func(string, ...any)) (*LocalSigner, error) {
 	s, err := newSigner(dir, "", owner, approver)
 	if err != nil {
 		return nil, err
@@ -105,6 +118,11 @@ func StartLocalSigner(dir, owner string, port int, approver Approver, key OwnerK
 	if err != nil {
 		return nil, fmt.Errorf("署名役: 127.0.0.1:%d で待てません: %w", port, err)
 	}
+	tl, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(tlsPort)))
+	if err != nil {
+		l.Close()
+		return nil, fmt.Errorf("署名役: 127.0.0.1:%d で待てません: %w", tlsPort, err)
+	}
 	r := newSignerRelay(s, signerLocalLookup, s.logf)
 	r.path = "/"
 	r.origin = signerLocalOrigin
@@ -113,14 +131,16 @@ func StartLocalSigner(dir, owner string, port int, approver Approver, key OwnerK
 		ReadHeaderTimeout: 30 * time.Second,
 		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){}, // HTTP/1.1 だけ（WebSocket）
 	}
-	go hs.Serve(tls.NewListener(l, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
-	s.logf("署名役: %s（この端末の中だけ、署名役の鍵 %s）", signerLocalRelayURL(port), shortKey(s.pub))
-	return &LocalSigner{Signer: s, hs: hs, l: l}, nil
+	go hs.Serve(l)
+	go hs.Serve(tls.NewListener(tl, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
+	s.logf("署名役: %s と %s（この端末の中だけ、署名役の鍵 %s）", signerLocalRelayURL(port, false), signerLocalRelayURL(tlsPort, true), shortKey(s.pub))
+	return &LocalSigner{Signer: s, hs: hs, l: l, tl: tl}, nil
 }
 
 // LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（ほかのアプリ、10 分、1 回限り）。
+// relay は useTLS なら wss://127.0.0.1:port（Safari）、でなければ ws://127.0.0.1:port（アプリ）。secret はどちらの口でも使える。
 // 名簿も参加もいらない（signer.json がなければ署名役の鍵を作る）。
-func LocalSignerBunker(dir string, port int, now time.Time) (string, error) {
+func LocalSignerBunker(dir string, port int, useTLS bool, now time.Time) (string, error) {
 	secret := randHex(16)
 	sf, err := updateSignerFile(dir, now, func(sf *signerFile) error {
 		sf.Secrets = append(sf.Secrets, signerSecretRec{Hash: secretHash(secret), Kind: SignerClientApp, Exp: now.Add(signerSecretTTL).Unix()})
@@ -134,7 +154,7 @@ func LocalSignerBunker(dir string, port int, now time.Time) (string, error) {
 		return "", err
 	}
 	// relay の値はそのまま（web アプリが URL を読み直さずに使えるように、エスケープしない）
-	return "bunker://" + pub + "?relay=" + signerLocalRelayURL(port) + "&secret=" + secret, nil
+	return "bunker://" + pub + "?relay=" + signerLocalRelayURL(port, useTLS) + "&secret=" + secret, nil
 }
 
 // SignerSetPolicy は頼む側 client の決まり（auto か ask）を変える。同じ Origin の頼む側もまとめて変える。

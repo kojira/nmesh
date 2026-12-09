@@ -68,7 +68,7 @@ func newLocalFixture(t *testing.T, policy string) *localFixture {
 	key := localOwnerKey{sk: f.ownerSK}
 	f.ap = &connectApprover{policy: policy}
 	f.ap.key = key
-	ls, err := StartLocalSigner(f.dir, f.owner, 0, f.ap, key, t.Logf)
+	ls, err := StartLocalSigner(f.dir, f.owner, 0, 0, f.ap, key, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +78,17 @@ func newLocalFixture(t *testing.T, policy string) *localFixture {
 	return f
 }
 
-func (f *localFixture) bunker() string {
-	uri, err := LocalSignerBunker(f.dir, 0, time.Now())
+// bunker は、ws://（useTLS なら wss://）の口の bunker://。
+func (f *localFixture) bunker(useTLS bool) string {
+	uri, err := LocalSignerBunker(f.dir, 0, useTLS, time.Now())
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	// ポート 0 で始めたので、bunker の relay を実際のアドレスに替える
-	return strings.Replace(uri, "wss://127.0.0.1:0", "wss://"+f.ls.Addr(), 1)
+	if useTLS {
+		return strings.Replace(uri, "wss://127.0.0.1:0", "wss://"+f.ls.TLSAddr(), 1)
+	}
+	return strings.Replace(uri, "ws://127.0.0.1:0", "ws://"+f.ls.Addr(), 1)
 }
 
 // trust は、この iPhone だけの CA を信頼する TLS の設定（iOS ではプロファイルを入れて「証明書信頼設定」でオンにしたあと）。
@@ -98,39 +102,61 @@ func (f *localFixture) trust() *tls.Config {
 	return &tls.Config{RootCAs: roots}
 }
 
-// connect は、Origin origin（空ならなし）のつなぎで go-nostr の nip46 クライアントを結ぶ。
-func (f *localFixture) connect(ctx context.Context, origin string) *nip46.BunkerClient {
+// connect は、Origin origin（空ならなし）のつなぎで go-nostr の nip46 クライアントを、ws://（useTLS なら wss://）の
+// bunker で結ぶ。
+func (f *localFixture) connect(ctx context.Context, origin string, useTLS bool) *nip46.BunkerClient {
+	f.t.Helper()
+	bc, done, err := f.connectURI(ctx, origin, f.bunker(useTLS))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(done)
+	return bc
+}
+
+// connectURI は、bunker uri で go-nostr の nip46 クライアントを結ぶ。wss:// なら CA を信頼したつなぎを使う。
+// done でつなぎを閉じる（失敗したときは閉じてから返す。頼む側のつなぎの数には上限がある）。
+func (f *localFixture) connectURI(ctx context.Context, origin, uri string) (*nip46.BunkerClient, func(), error) {
 	f.t.Helper()
 	h := http.Header{}
 	if origin != "" {
 		h.Set("Origin", origin)
 	}
 	pool := nostr.NewSimplePool(ctx, nostr.WithRelayOptions(nostr.WithRequestHeader(h)))
-	f.t.Cleanup(func() { pool.Close("done") })
-	// go-nostr の pool はシステムの信頼の設定でつなぐ。テストでは CA を信頼したつなぎを先に入れておく
-	url := "wss://" + f.ls.Addr()
-	rl := nostr.NewRelay(context.Background(), url, nostr.WithRequestHeader(h))
-	if err := rl.ConnectWithTLS(ctx, f.trust()); err != nil {
-		f.t.Fatal(err)
+	done := func() { pool.Close("done") }
+	if strings.Contains(uri, "relay=wss://") {
+		// go-nostr の pool はシステムの信頼の設定でつなぐ。テストでは CA を信頼したつなぎを先に入れておく
+		url := "wss://" + f.ls.TLSAddr()
+		rl := nostr.NewRelay(context.Background(), url, nostr.WithRequestHeader(h))
+		if err := rl.ConnectWithTLS(ctx, f.trust()); err != nil {
+			f.t.Fatal(err)
+		}
+		pool.Relays.Store(nostr.NormalizeURL(url), rl)
 	}
-	pool.Relays.Store(nostr.NormalizeURL(url), rl)
-	bc, err := nip46.ConnectBunker(ctx, nostr.GeneratePrivateKey(), f.bunker(), pool, nil)
+	bc, err := nip46.ConnectBunker(ctx, nostr.GeneratePrivateKey(), uri, pool, nil)
 	if err != nil {
-		f.t.Fatal(err)
+		done()
 	}
-	return bc
+	return bc, done, err
 }
 
-// この iPhone の中のリレー：bunker（ws://127.0.0.1）で結び、get_public_key と sign_event（getupchat が使う
+// この iPhone の中のリレー：bunker（ws://127.0.0.1 と wss://127.0.0.1）で結び、get_public_key と sign_event（getupchat が使う
 // kind 27333 と 9734、ふつうの 1）。決まりが auto なら connect のあとは承認なしで署名する。
 func TestLocalSignerAutoPolicy(t *testing.T) {
+	for _, useTLS := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ws", true: "wss"}[useTLS], func(t *testing.T) { testLocalSignerAutoPolicy(t, useTLS) })
+	}
+}
+
+func testLocalSignerAutoPolicy(t *testing.T, useTLS bool) {
 	f := newLocalFixture(t, SignerPolicyAuto)
-	if !strings.HasPrefix(f.bunker(), "bunker://"+f.ls.Pubkey()+"?relay=wss://127.0.0.1:") {
-		t.Fatal(f.bunker())
+	want := map[bool]string{false: "?relay=ws://127.0.0.1:", true: "?relay=wss://127.0.0.1:"}[useTLS]
+	if b, _ := LocalSignerBunker(f.dir, 4869, useTLS, time.Now()); !strings.HasPrefix(b, "bunker://"+f.ls.Pubkey()+want+"4869&secret=") {
+		t.Fatal(b)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	bc := f.connect(ctx, "https://chat.example.com")
+	bc := f.connect(ctx, "https://chat.example.com", useTLS)
 	if pk, err := bc.GetPublicKey(ctx); err != nil || pk != f.owner {
 		t.Fatal(pk, err)
 	}
@@ -166,7 +192,7 @@ func TestLocalSignerAskPolicy(t *testing.T) {
 	f := newLocalFixture(t, SignerPolicyAsk)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	bc := f.connect(ctx, "")
+	bc := f.connect(ctx, "", false)
 	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "x"}
 	if err := bc.SignEvent(ctx, ev); err != nil || ev.PubKey != f.owner {
 		t.Fatal(ev, err)
@@ -204,12 +230,12 @@ func TestLocalSignerOriginReuse(t *testing.T) {
 	f := newLocalFixture(t, SignerPolicyAuto)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	f.connect(ctx, "https://chat.example.com")
-	f.connect(ctx, "https://chat.example.com")
+	f.connect(ctx, "https://chat.example.com", true)
+	f.connect(ctx, "https://chat.example.com", false) // ちがう口でも同じ Origin の許可を使う
 	if m := f.ap.methods(); len(m) != 1 {
 		t.Fatal("同じ Origin でもう一度承認を頼んだ", m)
 	}
-	f.connect(ctx, "https://other.example.org")
+	f.connect(ctx, "https://other.example.org", true)
 	if m := f.ap.methods(); len(m) != 2 || f.ap.reqs[1].Origin != "https://other.example.org" {
 		t.Fatal("ちがう Origin で承認を頼まなかった", m)
 	}
@@ -225,9 +251,13 @@ func TestLocalSignerOrigin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, o := range []string{"null", "file://", "chrome-extension://abc", "https://a.example.com/path"} {
-		_, resp, err := websocket.Dial(ctx, "wss://"+f.ls.Addr()+"/", f.dialOpts(http.Header{"Origin": {o}}))
+		_, resp, err := websocket.Dial(ctx, "wss://"+f.ls.TLSAddr()+"/", f.dialOpts(http.Header{"Origin": {o}}))
 		if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 			t.Fatal("Origin を受けた", o, err)
+		}
+		_, resp, err = websocket.Dial(ctx, "ws://"+f.ls.Addr()+"/", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {o}}})
+		if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+			t.Fatal("ws:// で Origin を受けた", o, err)
 		}
 	}
 	for in, want := range map[string]string{"https://Chat.Example.com": "https://chat.example.com", "http://localhost:5173": "http://localhost:5173", "": ""} {
@@ -240,16 +270,18 @@ func TestLocalSignerOrigin(t *testing.T) {
 		}
 	}
 	// "/" 以外のパスは 404
-	if _, resp, err := websocket.Dial(ctx, "wss://"+f.ls.Addr()+"/nip46", f.dialOpts(nil)); err == nil || resp.StatusCode != http.StatusNotFound {
+	if _, resp, err := websocket.Dial(ctx, "wss://"+f.ls.TLSAddr()+"/nip46", f.dialOpts(nil)); err == nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatal(err)
 	}
 }
 
-// 127.0.0.1 だけで待つ（0.0.0.0 ではない）。
+// どちらの口も 127.0.0.1 だけで待つ（0.0.0.0 ではない）。
 func TestLocalSignerListensOnLoopbackOnly(t *testing.T) {
 	f := newLocalFixture(t, SignerPolicyAuto)
-	if !strings.HasPrefix(f.ls.Addr(), "127.0.0.1:") {
-		t.Fatal(f.ls.Addr())
+	for _, a := range []string{f.ls.Addr(), f.ls.TLSAddr()} {
+		if !strings.HasPrefix(a, "127.0.0.1:") {
+			t.Fatal(a)
+		}
 	}
 }
 
@@ -258,28 +290,70 @@ func (f *localFixture) dialOpts(h http.Header) *websocket.DialOptions {
 	return &websocket.DialOptions{HTTPHeader: h, HTTPClient: &http.Client{Transport: &http.Transport{TLSClientConfig: f.trust()}}}
 }
 
-// TLS だけ：平文の ws:// は通らない。CA を信頼していないクライアントは TLS で落ちる。信頼すれば 127.0.0.1 でも
-// localhost でもつながる。
-func TestLocalSignerTLSOnly(t *testing.T) {
+// 2 つの口：ws:// の口は証明書なしでつながり、TLS は話さない。wss:// の口は平文を通さず、CA を信頼していない
+// クライアントは TLS で落ちる。信頼すれば 127.0.0.1 でも localhost でもつながる。
+func TestLocalSignerTwoListeners(t *testing.T) {
 	f := newLocalFixture(t, SignerPolicyAuto)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if c, _, err := websocket.Dial(ctx, "ws://"+f.ls.Addr()+"/", nil); err == nil {
+	c, _, err := websocket.Dial(ctx, "ws://"+f.ls.Addr()+"/", nil)
+	if err != nil {
+		t.Fatal("ws:// の口:", err)
+	}
+	c.CloseNow()
+	if c, _, err := websocket.Dial(ctx, "wss://"+f.ls.Addr()+"/", f.dialOpts(nil)); err == nil {
 		c.CloseNow()
-		t.Fatal("平文の ws:// でつながった")
+		t.Fatal("ws:// の口に TLS でつながった")
+	}
+	if c, _, err := websocket.Dial(ctx, "ws://"+f.ls.TLSAddr()+"/", nil); err == nil {
+		c.CloseNow()
+		t.Fatal("wss:// の口に平文の ws:// でつながった")
 	}
 	// macOS ではシステムの検証（Security.framework）を使うので、エラーの型ではなく文で見る
-	_, _, err := websocket.Dial(ctx, "wss://"+f.ls.Addr()+"/", nil)
+	_, _, err = websocket.Dial(ctx, "wss://"+f.ls.TLSAddr()+"/", nil)
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatal("信頼していない CA でつながった・ちがう失敗", err)
 	}
-	_, port, _ := strings.Cut(f.ls.Addr(), ":")
+	_, port, _ := strings.Cut(f.ls.TLSAddr(), ":")
 	for _, host := range []string{"127.0.0.1", "localhost"} {
 		c, _, err := websocket.Dial(ctx, "wss://"+host+":"+port+"/", f.dialOpts(nil))
 		if err != nil {
 			t.Fatal(host, err)
 		}
 		c.CloseNow()
+	}
+}
+
+// secret は 1 回限りで、どちらの口でも使える：wss:// の bunker の secret で ws:// の口から結べ、そのあと同じ secret は
+// どちらの口でも断る。逆向きも同じ。
+func TestLocalSignerSecretOnceAcrossListeners(t *testing.T) {
+	for _, firstTLS := range []bool{true, false} {
+		// 向きごとに新しい署名役（閉じたつなぎが残っていても、頼む側のつなぎの数の上限に当たらないように）
+		f := newLocalFixture(t, SignerPolicyAuto)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		uri := f.bunker(firstTLS)
+		_, secret, _ := strings.Cut(uri, "&secret=")
+		pub := f.ls.Pubkey()
+		other := map[bool]string{
+			false: "bunker://" + pub + "?relay=ws://" + f.ls.Addr() + "&secret=" + secret,
+			true:  "bunker://" + pub + "?relay=wss://" + f.ls.TLSAddr() + "&secret=" + secret,
+		}
+		_, done, err := f.connectURI(ctx, "", other[!firstTLS])
+		if err != nil {
+			t.Fatal("ちがう口で secret が使えない", firstTLS, err)
+		}
+		done()
+		for _, useTLS := range []bool{false, true} {
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			_, _, err := f.connectURI(c, "", other[useTLS])
+			cancel()
+			if err == nil {
+				t.Fatal("同じ secret でもう一度結べた", useTLS)
+			} else if !strings.Contains(err.Error(), "secret") {
+				t.Fatal("ちがう失敗", firstTLS, useTLS, err)
+			}
+		}
 	}
 }
 
@@ -296,40 +370,42 @@ func TestLocalSignerRejectsNonLoopback(t *testing.T) {
 			t.Fatal(ip)
 		}
 	}
-	r := newSignerRelay(f.ls.Signer, signerLocalLookup, t.Logf)
-	r.path = "/"
-	r.origin = signerLocalOrigin
-	req := httptest.NewRequest("GET", "/", nil)
-	req.RemoteAddr = "10.77.0.2:50000"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Fatal(w.Code)
+	// 2 つの口は同じハンドラ（ls.hs.Handler）を使う。どちらの口に届いても送り元で断る
+	for _, scheme := range []string{"http", "https"} {
+		req := httptest.NewRequest("GET", scheme+"://127.0.0.1/", nil)
+		req.RemoteAddr = "10.77.0.2:50000"
+		w := httptest.NewRecorder()
+		f.ls.hs.Handler.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatal(scheme, w.Code)
+		}
 	}
 }
 
-// ios/sim-local-signer-test.sh から：シミュレータのアプリの署名役（wss://127.0.0.1:4869）に、アプリの状態ディレクトリの
-// local-ca.pem を信頼して bunker でつなぎ、kind 1 と 27333 に署名させる（本人の鍵 NMESH_LOCAL_OWNER のものか確かめる）。
+// ios/sim-local-signer-test.sh から：シミュレータのアプリの署名役に bunker でつなぎ（wss:// なら、アプリの状態ディレクトリの
+// local-ca.pem を信頼して。ws:// なら証明書なし）、kind 1 と 27333 に署名させる（本人の鍵 NMESH_LOCAL_OWNER のものか確かめる）。
 // 環境変数がなければ飛ばす。
 func TestLocalSignerExternal(t *testing.T) {
 	bunker, caFile, owner := os.Getenv("NMESH_LOCAL_BUNKER"), os.Getenv("NMESH_LOCAL_CA"), os.Getenv("NMESH_LOCAL_OWNER")
-	if bunker == "" || caFile == "" || owner == "" {
-		t.Skip("NMESH_LOCAL_BUNKER / NMESH_LOCAL_CA / NMESH_LOCAL_OWNER がない")
-	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(mustRead(t, caFile)) {
-		t.Fatal("CA が読めない")
+	if bunker == "" || owner == "" {
+		t.Skip("NMESH_LOCAL_BUNKER / NMESH_LOCAL_OWNER がない")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	pool := nostr.NewSimplePool(ctx)
 	defer pool.Close("done")
-	url := "wss://127.0.0.1:" + strconv.Itoa(SignerLocalPort)
-	rl := nostr.NewRelay(context.Background(), url)
-	if err := rl.ConnectWithTLS(ctx, &tls.Config{RootCAs: roots}); err != nil {
-		t.Fatal(err)
+	if strings.Contains(bunker, "relay=wss://") {
+		roots := x509.NewCertPool()
+		if caFile == "" || !roots.AppendCertsFromPEM(mustRead(t, caFile)) {
+			t.Fatal("CA が読めない（NMESH_LOCAL_CA）")
+		}
+		url := "wss://127.0.0.1:" + strconv.Itoa(SignerLocalTLSPort)
+		rl := nostr.NewRelay(context.Background(), url)
+		if err := rl.ConnectWithTLS(ctx, &tls.Config{RootCAs: roots}); err != nil {
+			t.Fatal(err)
+		}
+		pool.Relays.Store(nostr.NormalizeURL(url), rl)
 	}
-	pool.Relays.Store(nostr.NormalizeURL(url), rl)
 	bc, err := nip46.ConnectBunker(ctx, nostr.GeneratePrivateKey(), bunker, pool, nil)
 	if err != nil {
 		t.Fatal(err)

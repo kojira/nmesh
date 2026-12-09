@@ -15,15 +15,16 @@ import (
 	"time"
 )
 
-// ---- この iPhone の中の署名役の TLS（wss://127.0.0.1:4869/、DESIGN.md §19.8）----
+// ---- この iPhone の中の署名役の TLS（wss://127.0.0.1:4870/、DESIGN.md §19.8）----
 //
-// https のページの Safari は ws://127.0.0.1 を mixed content として止めるので、署名役は TLS で待つ。
+// https のページの Safari は ws://127.0.0.1 を mixed content として止めるので、署名役は TLS の口も開く
+// （ネイティブのアプリは ws://127.0.0.1:4869 で証明書はいらない）。
 // 証明書は、この iPhone の上で nmesh が作る「この iPhone だけの CA」から出す。
 //   - CA：ECDSA P-256、10 年。Name Constraints（critical）で IP 127.0.0.1/32 と DNS localhost だけ。中間 CA は作れない。
 //   - CA の鍵は状態ディレクトリ（App Group）の local-ca-key.pem（0600）。書き出さない。CA の証明書は local-ca.pem。
 //   - サーバー証明書：IP 127.0.0.1 と DNS localhost、1 年。残りが 30 日を切ったら、待ち受けたまま出し直す。
 //   - ユーザーが構成プロファイルで CA を入れ、「証明書信頼設定」でオンにすると、Safari もネイティブのアプリも
-//     （iOS のシステムの信頼の設定を使うので）wss://127.0.0.1:4869 につなげる。
+//     （iOS のシステムの信頼の設定を使うので）wss://127.0.0.1:4870 につなげる。
 
 const (
 	localCAKeyFile   = "local-ca-key.pem"   // この iPhone だけの CA の秘密鍵（書き出さない）
