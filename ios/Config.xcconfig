@@ -4,4 +4,7 @@
 //   App Group group.$(NMESH_BUNDLE_ID)、Keychain のグループ $(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared
 NMESH_BUNDLE_ID = com.example.nmesh
 DEVELOPMENT_TEAM =
+// 版：配るたびに両方上げる（iOS は版が同じだと入れ替えないことがある）。
+MARKETING_VERSION = 0.9
+CURRENT_PROJECT_VERSION = 9
 #include? "Local.xcconfig"

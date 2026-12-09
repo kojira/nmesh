@@ -40,7 +40,10 @@ sudo nmesh ca init
 # メッシュ IP の :443 で HTTPS を受け、手元のアプリへ転送する（送り主を Nmesh-* ヘッダーで渡す）
 # 常駐が動いていれば、admin のユーザーは sudo なしで、再起動せずにすぐ反映される
 nmesh serve add :443 http://127.0.0.1:8780
-# iPhone に入れる CA の構成プロファイル（入れたあと「証明書信頼設定」でオンにする）
+# CA の名前と指紋（iPhone の案内の画面の指紋と見比べる）
+nmesh ca show
+# iPhone は、アプリの「端末」の画面の「Safari で開けるようにする（最初に1回）」から CA を入れる。
+# アプリを使わないときは、構成プロファイルを書き出して渡す（入れたあと「証明書信頼設定」でオンにする）
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
 # ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
 sudo nmesh admin cert linux1
@@ -53,5 +56,10 @@ sudo nmesh service uninstall
 iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署名なしでビルドできるところまで）は `ios/` にある。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16 を参照。
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
+
+### iPhone の Nostr の署名役（Amber のように、DESIGN §19）
+
+iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
+Safari のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。Face ID は使わない（端末の守りは OS の仕事）。メッシュへの参加はいらない。署名役は 127.0.0.1 だけで、メッシュのほかの端末からは使えない。
 
 詳しくは [DESIGN.md](DESIGN.md)。状態：開発中（M1）。

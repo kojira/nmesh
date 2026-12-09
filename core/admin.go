@@ -291,6 +291,11 @@ func Admin(dir string, args []string) error {
 		for _, x := range r.Members {
 			fmt.Printf("  %-16s %-14s %s\n", x.Name, x.IP, Npub(x.Pubkey))
 		}
+		if r.CA != "" {
+			if info, err := DescribeCA([]byte(r.CA), &r); err == nil {
+				fmt.Printf("CA: %s  指紋 %s（nmesh ca show で全部）\n", info.Name, info.FingerprintShort)
+			}
+		}
 		return nil
 	default:
 		return fmt.Errorf("不明: admin %s", args[0])

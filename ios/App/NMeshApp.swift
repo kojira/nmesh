@@ -11,6 +11,14 @@ struct NMeshApp: App {
                 .onAppear { if model.deviceNpub.isEmpty { model.bootstrap() } }
                 // 招待のリンク（nmesh://invite/…）
                 .onOpenURL { model.handleURL($0) }
+                // 署名役の承認の待ち（拡張が App Group に書いたもの）。開いたとき・通知を押したときに出す
+                .sheet(item: Binding(get: { model.signer.current }, set: { _ in })) { item in
+                    SignerApprovalView(item: item).environmentObject(model)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                    model.signer.reload()
+                    model.reloadOwnerKey()
+                }
         }
     }
 }

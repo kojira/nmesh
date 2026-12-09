@@ -37,14 +37,7 @@ enum StateDirectory {
         if UserDefaults.standard.string(forKey: "nmeshDemo") != nil { name = "nmesh-demo" }
         #endif
         let dir = base.appendingPathComponent(name, isDirectory: true)
-        // 前の版がアプリ自身のコンテナに作った状態（鍵・参加の設定）があれば、App Group へ移す（1回だけ）
-        let old = own.appendingPathComponent(name, isDirectory: true)
         let fm = FileManager.default
-        if base != own, !fm.fileExists(atPath: dir.appendingPathComponent("keys.json").path),
-           fm.fileExists(atPath: old.appendingPathComponent("keys.json").path) {
-            try? fm.createDirectory(at: base, withIntermediateDirectories: true)
-            try? fm.moveItem(at: old, to: dir)
-        }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()

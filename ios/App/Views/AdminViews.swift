@@ -21,6 +21,19 @@ struct AdminView: View {
                     Section {
                         NavigationLink(destination: AddDeviceView()) { Label("Add a device", systemImage: "plus") }
                     }
+                    if r.ca != nil, let ca = try? Core.caInfo() {
+                        Section {
+                            LabeledRow(title: "Name", value: ca.name)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Fingerprint (SHA-256)").foregroundColor(.secondary)
+                                Text(verbatim: ca.fingerprint_short).font(.system(.body, design: .monospaced))
+                            }
+                        } header: {
+                            Text("Network certificate")
+                        } footer: {
+                            Text("Members check this on their iPhone before trusting the certificate.")
+                        }
+                    }
                     Section {
                         ForEach(r.admins, id: \.self) { hex in
                             HStack {
