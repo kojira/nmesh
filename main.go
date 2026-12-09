@@ -30,6 +30,22 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   admin add <npub|hex> <端末名> 名簿に追加し、招待文字列を表示（鍵を新しい世代に）
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin show                   名簿を表示
+  admin cert <端末名> [--out ディレクトリ]
+                               その端末のサーバー証明書と鍵を書き出す（手で写す）
+  ca init                      メッシュの認証局を作り、名簿に載せる（管理者）
+  ca show                      名簿の CA を表示
+  ca export [--format pem|mobileconfig] [--out ファイル]
+                               CA の証明書、または iOS の構成プロファイルを書き出す
+  serve add <:443> <http://127.0.0.1:8780>
+                               メッシュ IP で HTTPS を受け、手元へ転送する（再起動で反映）
+  serve rm <:443> / serve list
+  service install [--import 状態ディレクトリ] [--label nmesh] [--bin /usr/local/bin/nmesh] [--print]
+                               macOS で常駐させる（root。tun モード、DNS を OS に登録）
+  service uninstall [--purge]  常駐をやめる（root。--purge で鍵も消す）
+  service status|restart       常駐の状態 / 再起動（restart は root）
+
+--dir を省くと: root は /Library/Application Support/nmesh（Linux は /var/lib/nmesh）、
+それ以外は ~/.nmesh。ただし status と ping は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
   join <招待文字列>              admin add が出した招待で参加する
   up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
   status                       接続状態
@@ -45,12 +61,33 @@ func defaultDir() string {
 	}
 	if os.Geteuid() == 0 {
 		if runtime.GOOS == "darwin" {
-			return "/Library/Application Support/nmesh"
+			return systemStateDir
 		}
 		return "/var/lib/nmesh"
 	}
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, ".nmesh")
+}
+
+// daemonDir は、--dir を省いた普通のユーザーの status / ping が、常駐の nmesh（root）を見つけるためのもの。
+// 手元の状態ディレクトリ（既定 ~/.nmesh）に鍵がなく、常駐の状態ディレクトリに status.json か ctl.sock があれば、そちらを使う。
+func daemonDir(dir, cmd string) string {
+	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping") {
+		return dir
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
+		return dir
+	}
+	sys := systemStateDir
+	if runtime.GOOS != "darwin" {
+		sys = "/var/lib/nmesh"
+	}
+	for _, f := range []string{"status.json", "ctl.sock"} {
+		if _, err := os.Stat(filepath.Join(sys, f)); err == nil {
+			return sys
+		}
+	}
+	return dir
 }
 
 func main() {
@@ -63,6 +100,11 @@ func main() {
 	if len(args) == 0 {
 		gf.Usage()
 		os.Exit(2)
+	}
+	explicit := os.Getenv("NMESH_DIR") != ""
+	gf.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "dir" })
+	if !explicit {
+		*dir = daemonDir(*dir, args[0])
 	}
 	if err := run(*dir, args); err != nil {
 		fmt.Fprintln(os.Stderr, "エラー:", err)
@@ -78,10 +120,22 @@ func run(dir string, args []string) error {
 		if err := core.Admin(dir, args[1:]); err != nil {
 			return err
 		}
-		if len(args) > 1 && args[1] != "show" {
+		if len(args) > 1 && args[1] != "show" && args[1] != "cert" {
 			notifyDaemon(dir, args[1])
 		}
 		return nil
+	case "ca":
+		if err := core.CACommand(dir, args[1:]); err != nil {
+			return err
+		}
+		if len(args) > 1 && args[1] == "init" {
+			notifyDaemon(dir, "ca")
+		}
+		return nil
+	case "serve":
+		return core.ServeCommand(dir, args[1:])
+	case "service":
+		return serviceCmd(args[1:])
 	case "up":
 		fs := flag.NewFlagSet("up", flag.ExitOnError)
 		mode := fs.String("mode", "", "userspace | tun")
@@ -150,7 +204,7 @@ func up(dir string, over []byte) error {
 		n.Stop()
 		return err
 	}
-	os.Chmod(sock, 0600)
+	shareSocket(sock)
 	defer os.Remove(sock)
 	defer l.Close()
 	mux := http.NewServeMux()
@@ -181,9 +235,26 @@ func up(dir string, over []byte) error {
 	go http.Serve(l, mux)
 	select {
 	case <-ctx.Done():
+		// SIGTERM（launchd の停止）でも、core が経路（utun を閉じる）と /etc/resolver を片付けてから戻る
 		n.Stop()
-		return n.Wait()
+		if err := n.Wait(); err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return nil
 	case <-n.Done():
 		return n.Wait()
 	}
+}
+
+// shareSocket は ctl.sock の権限。root で動くとき（常駐）は root:admin の 0660 にして、
+// macOS の管理者ユーザーが sudo なしで status・ping を使えるようにする。それ以外は本人だけ（0600）。
+func shareSocket(sock string) {
+	if os.Geteuid() == 0 {
+		if gid, ok := adminGID(); ok {
+			os.Chown(sock, 0, gid)
+			os.Chmod(sock, 0660)
+			return
+		}
+	}
+	os.Chmod(sock, 0600)
 }

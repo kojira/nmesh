@@ -87,6 +87,9 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 		m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) {
 			return netstackPing(ctx, tnet, ip, dst)
 		}
+		m.listenMesh = func(port int) (net.Listener, error) {
+			return tnet.ListenTCPAddrPort(netip.AddrPortFrom(ip, uint16(port)))
+		}
 		return td, nil
 	}
 }
@@ -226,5 +229,9 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 		m.logf("tun モードでは forward は不要なので使いません（メッシュの IP や名前へ直接つないでください）")
 	}
 	m.pingFn = nil
+	// serve は OS のメッシュ IP だけで待ち受ける（ほかのインターフェースには出さない）
+	m.listenMesh = func(port int) (net.Listener, error) {
+		return net.Listen("tcp", net.JoinHostPort(me.IP, strconv.Itoa(port)))
+	}
 	return td, nil
 }

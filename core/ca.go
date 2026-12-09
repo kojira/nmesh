@@ -1,0 +1,520 @@
+package core
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
+	"encoding/xml"
+	"errors"
+	"flag"
+	"fmt"
+	"math/big"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+)
+
+// メッシュの認証局（DESIGN §9.1、§18）。
+// CA の鍵は管理者の状態ディレクトリだけに置き（ca-key.pem、0600）、CA の証明書（公開してよい部分）は名簿の `ca` に載せる。
+// CA は Name Constraints で、名簿のドメインと CIDR の中だけに証明書を出せる。
+
+const (
+	caKeyFile   = "ca-key.pem"   // CA の秘密鍵（管理者だけ）
+	caCertFile  = "ca.pem"       // CA の証明書（名簿の ca と同じ）
+	tlsCertFile = "tls-cert.pem" // この端末のサーバー証明書（nmesh serve が使う）
+	tlsKeyFile  = "tls-key.pem"  // その秘密鍵
+
+	caValidity         = 10 * 365 * 24 * time.Hour
+	serverCertValidity = 90 * 24 * time.Hour
+	serverCertRenew    = 30 * 24 * time.Hour // 残りがこれより短ければ出し直す
+)
+
+func randSerial() *big.Int {
+	n, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	return n.Add(n, big.NewInt(1))
+}
+
+func pemBlock(typ string, der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der})
+}
+
+func ecKeyPEM(k *ecdsa.PrivateKey) ([]byte, error) {
+	der, err := x509.MarshalECPrivateKey(k)
+	if err != nil {
+		return nil, err
+	}
+	return pemBlock("EC PRIVATE KEY", der), nil
+}
+
+// parseCertPEM は PEM の最初の CERTIFICATE を読む。
+func parseCertPEM(b []byte) (*x509.Certificate, error) {
+	for {
+		var blk *pem.Block
+		blk, b = pem.Decode(b)
+		if blk == nil {
+			return nil, errors.New("PEM の証明書がありません")
+		}
+		if blk.Type == "CERTIFICATE" {
+			return x509.ParseCertificate(blk.Bytes)
+		}
+	}
+}
+
+func parseECKeyPEM(b []byte) (*ecdsa.PrivateKey, error) {
+	blk, _ := pem.Decode(b)
+	if blk == nil {
+		return nil, errors.New("PEM の鍵がありません")
+	}
+	if k, err := x509.ParseECPrivateKey(blk.Bytes); err == nil {
+		return k, nil
+	}
+	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	ek, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("ECDSA の鍵ではありません")
+	}
+	return ek, nil
+}
+
+// newCA は名簿のネットワーク用の CA を作る。ECDSA P-256、自己署名、10年。
+// Name Constraints（critical）で、DNS 名は r.Domain の中、IP は r.CIDR の中だけに限る。中間 CA は作れない（MaxPathLen 0）。
+func newCA(r *Roster, now time.Time) (certPEM, keyPEM []byte, err error) {
+	if r.Domain == "" {
+		return nil, nil, errors.New("名簿にドメインがありません")
+	}
+	pfx, err := netip.ParsePrefix(r.CIDR)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cidr が不正: %w", err)
+	}
+	pfx = pfx.Masked()
+	ipnet := &net.IPNet{IP: pfx.Addr().AsSlice(), Mask: net.CIDRMask(pfx.Bits(), pfx.Addr().BitLen())}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	cn := "nmesh CA " + r.Network
+	tmpl := &x509.Certificate{
+		SerialNumber:                randSerial(),
+		Subject:                     pkix.Name{CommonName: cn, Organization: []string{"nmesh"}, OrganizationalUnit: []string{r.Domain}},
+		NotBefore:                   now.Add(-time.Hour),
+		NotAfter:                    now.Add(caValidity),
+		IsCA:                        true,
+		BasicConstraintsValid:       true,
+		MaxPathLen:                  0,
+		MaxPathLenZero:              true,
+		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         []string{strings.ToLower(r.Domain)},
+		PermittedIPRanges:           []*net.IPNet{ipnet},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	kp, err := ecKeyPEM(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pemBlock("CERTIFICATE", der), kp, nil
+}
+
+// issueServerCert は CA で、dnsName と ip を SAN に入れたサーバー証明書（ECDSA P-256、validity の間）を出す。
+// 名前が CA の制限の外なら、出したあとの検査（verifyServerCert）で失敗する。
+func issueServerCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsName string, ip netip.Addr, now time.Time, validity time.Duration) (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          randSerial(),
+		Subject:               pkix.Name{CommonName: dnsName},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(validity),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{strings.ToLower(dnsName)},
+	}
+	if ip.IsValid() {
+		tmpl.IPAddresses = []net.IP{ip.AsSlice()}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	kp, err := ecKeyPEM(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pemBlock("CERTIFICATE", der), kp, nil
+}
+
+// verifyServerCert は certPEM が caPEM の CA から出た、host（名前か IP）向けの、now の時点で有効なサーバー証明書か確かめる。
+// 名簿の ca を持つ端末なら、どこでも使える。
+func verifyServerCert(caPEM, certPEM []byte, host string, now time.Time) error {
+	ca, err := parseCertPEM(caPEM)
+	if err != nil {
+		return fmt.Errorf("CA: %w", err)
+	}
+	leaf, err := parseCertPEM(certPEM)
+	if err != nil {
+		return fmt.Errorf("証明書: %w", err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	_, err = leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: host, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
+	return err
+}
+
+func loadCA(dir string) (*x509.Certificate, *ecdsa.PrivateKey, []byte, error) {
+	cb, err := os.ReadFile(filepath.Join(dir, caCertFile))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	kb, err := os.ReadFile(filepath.Join(dir, caKeyFile))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	c, err := parseCertPEM(cb)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	k, err := parseECKeyPEM(kb)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !k.PublicKey.Equal(c.PublicKey) {
+		return nil, nil, nil, errors.New("CA の鍵と証明書が合いません")
+	}
+	return c, k, cb, nil
+}
+
+func memberFQDN(r *Roster, mem *Member) string {
+	return strings.ToLower(mem.Name + "." + r.Domain)
+}
+
+// issueMemberCert は名簿のメンバー mem のサーバー証明書を、dir の CA で出し、検査してから返す。
+func issueMemberCert(dir string, r *Roster, mem *Member, now time.Time) (certPEM, keyPEM []byte, err error) {
+	ca, key, caPEM, err := loadCA(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("CA がありません（nmesh ca init を先に）: %w", err)
+	}
+	if strings.TrimSpace(r.CA) != strings.TrimSpace(string(caPEM)) {
+		return nil, nil, errors.New("名簿の ca と、この端末の CA が違います")
+	}
+	ip, err := netip.ParseAddr(mem.IP)
+	if err != nil {
+		return nil, nil, err
+	}
+	fqdn := memberFQDN(r, mem)
+	certPEM, keyPEM, err = issueServerCert(ca, key, fqdn, ip, now, serverCertValidity)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range []string{fqdn, ip.String()} {
+		if err := verifyServerCert(caPEM, certPEM, h, now); err != nil {
+			return nil, nil, fmt.Errorf("出した証明書を確かめられません（%s）: %w", h, err)
+		}
+	}
+	return certPEM, keyPEM, nil
+}
+
+// certNeedsRenew は dir の tls-cert.pem が、名簿の CA から出た mem 向け（名前と IP）で、残りが serverCertRenew 以上あるか見る。
+func certNeedsRenew(dir string, r *Roster, mem *Member, now time.Time) bool {
+	b, err := os.ReadFile(filepath.Join(dir, tlsCertFile))
+	if err != nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, tlsKeyFile)); err != nil {
+		return true
+	}
+	later := now.Add(serverCertRenew)
+	for _, h := range []string{memberFQDN(r, mem), mem.IP} {
+		if verifyServerCert([]byte(r.CA), b, h, later) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureSelfCert は、CA の鍵を持つ管理者の端末で、自分のサーバー証明書を出す（なければ・名前や IP が変わった・残り30日未満のとき）。
+// CA の鍵がない端末や、名簿に ca がないときは何もしない（false, nil）。
+func ensureSelfCert(dir string, r *Roster, me *Member, now time.Time) (bool, error) {
+	if r == nil || me == nil || r.CA == "" {
+		return false, nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, caKeyFile)); err != nil {
+		return false, nil
+	}
+	if !certNeedsRenew(dir, r, me, now) {
+		return false, nil
+	}
+	c, k, err := issueMemberCert(dir, r, me, now)
+	if err != nil {
+		return false, err
+	}
+	return true, writeCertPair(dir, c, k)
+}
+
+// writeCertPair は tls-cert.pem（0644）と tls-key.pem（0600）を書く。鍵を先に書き、証明書を最後に入れ替える。
+func writeCertPair(dir string, certPEM, keyPEM []byte) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name string
+		b    []byte
+		mode os.FileMode
+	}{{tlsKeyFile, keyPEM, 0600}, {tlsCertFile, certPEM, 0644}} {
+		p := filepath.Join(dir, f.name)
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, f.b, f.mode); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- 管理者の操作 ----
+
+// CAInit は管理者の端末で CA を作り、名簿の ca に載せて署名し直す（ネットワーク鍵の世代は変えない）。
+func CAInit(dir string) (*AdminResult, error) {
+	st, err := loadState(dir)
+	if err != nil {
+		return nil, err
+	}
+	r, err := loadAdminRoster(dir)
+	if err != nil {
+		return nil, err
+	}
+	if r.CA != "" {
+		return nil, errors.New("名簿には既に CA があります")
+	}
+	if _, err := os.Stat(filepath.Join(dir, caKeyFile)); err == nil {
+		return nil, fmt.Errorf("%s が既にあります", filepath.Join(dir, caKeyFile))
+	}
+	certPEM, keyPEM, err := newCA(r, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, caKeyFile), keyPEM, 0600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, caCertFile), certPEM, 0644); err != nil {
+		return nil, err
+	}
+	r.CA = string(certPEM)
+	return adminPublish(st, r)
+}
+
+// AdminCert は管理者の端末で、メンバー name のサーバー証明書と鍵を outDir に書く（tls-cert.pem、tls-key.pem）。
+// そのメンバーの状態ディレクトリへ、安全な方法で手で写す（Nostr での自動の配布は、まだない）。
+func AdminCert(dir, name, outDir string) (string, error) {
+	if _, err := loadState(dir); err != nil {
+		return "", err
+	}
+	r, err := loadAdminRoster(dir)
+	if err != nil {
+		return "", err
+	}
+	if r.CA == "" {
+		return "", errors.New("名簿に CA がありません（nmesh ca init を先に）")
+	}
+	mem := r.byName(name)
+	if mem == nil {
+		return "", fmt.Errorf("見つかりません: %s", name)
+	}
+	c, k, err := issueMemberCert(dir, r, mem, time.Now())
+	if err != nil {
+		return "", err
+	}
+	if err := writeCertPair(outDir, c, k); err != nil {
+		return "", err
+	}
+	return memberFQDN(r, mem), nil
+}
+
+// RosterCA は、手元の検査済みの名簿にある CA の証明書（PEM）と名簿を返す。どの端末でも使える。
+func RosterCA(dir string) ([]byte, *Roster, error) {
+	st, err := loadState(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ev nostr.Event
+	if err := loadJSON(filepath.Join(dir, "roster-event.json"), &ev); err != nil {
+		return nil, nil, fmt.Errorf("名簿がありません: %w", err)
+	}
+	r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	if r.CA == "" {
+		return nil, r, errors.New("名簿に CA がありません（管理者が nmesh ca init を実行していない）")
+	}
+	return []byte(r.CA), r, nil
+}
+
+// CADescribe は CA の証明書の要約（nmesh ca show）。
+func CADescribe(caPEM []byte) (string, error) {
+	c, err := parseCertPEM(caPEM)
+	if err != nil {
+		return "", err
+	}
+	fp := sha256.Sum256(c.Raw)
+	var ips []string
+	for _, n := range c.PermittedIPRanges {
+		ips = append(ips, n.String())
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Subject:     %s\n", c.Subject.String())
+	fmt.Fprintf(&b, "SHA-256:     %s\n", strings.ToUpper(hex.EncodeToString(fp[:])))
+	fmt.Fprintf(&b, "Valid:       %s 〜 %s\n", c.NotBefore.UTC().Format(time.RFC3339), c.NotAfter.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "Permitted:   DNS %s / IP %s\n", strings.Join(c.PermittedDNSDomains, ","), strings.Join(ips, ","))
+	return b.String(), nil
+}
+
+// ---- iOS の構成プロファイル ----
+
+// uuidFrom は seed から決まった UUID（v4 の形）を作る。同じ CA なら同じプロファイルになる。
+func uuidFrom(seed string) string {
+	h := sha256.Sum256([]byte(seed))
+	h[6] = (h[6] & 0x0f) | 0x40
+	h[8] = (h[8] & 0x3f) | 0x80
+	x := strings.ToUpper(hex.EncodeToString(h[:16]))
+	return x[0:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:32]
+}
+
+func xmlEsc(s string) string {
+	var b bytes.Buffer
+	xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
+// MobileConfig は、CA を iOS に入れる構成プロファイル（com.apple.security.root）を作る。
+// 識別子はネットワーク ID から作る（nmesh.<ネットワークID>）。入れたあと「証明書信頼設定」でオンにする必要がある。
+func MobileConfig(caPEM []byte, network, domain string) ([]byte, error) {
+	c, err := parseCertPEM(caPEM)
+	if err != nil {
+		return nil, err
+	}
+	fp := sha256.Sum256(c.Raw)
+	seed := network + "/" + hex.EncodeToString(fp[:])
+	id := "nmesh." + network
+	name := "nmesh CA (" + domain + ")"
+	der := base64.StdEncoding.EncodeToString(c.Raw)
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadCertificateFileName</key>
+			<string>nmesh-ca.cer</string>
+			<key>PayloadContent</key>
+			<data>` + der + `</data>
+			<key>PayloadDescription</key>
+			<string>` + xmlEsc("Root certificate of the nmesh network "+network+" (only valid for *."+domain+" and the mesh addresses)") + `</string>
+			<key>PayloadDisplayName</key>
+			<string>` + xmlEsc(name) + `</string>
+			<key>PayloadIdentifier</key>
+			<string>` + xmlEsc(id+".ca") + `</string>
+			<key>PayloadType</key>
+			<string>com.apple.security.root</string>
+			<key>PayloadUUID</key>
+			<string>` + uuidFrom(seed+"/ca") + `</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>` + xmlEsc(name) + `</string>
+	<key>PayloadIdentifier</key>
+	<string>` + xmlEsc(id) + `</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>` + uuidFrom(seed+"/profile") + `</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
+`)
+	return []byte(b.String()), nil
+}
+
+// CACommand は CLI の ca init|show|export。
+func CACommand(dir string, args []string) error {
+	if len(args) == 0 {
+		args = []string{"show"}
+	}
+	switch args[0] {
+	case "init":
+		res, err := CAInit(dir)
+		if err != nil {
+			return err
+		}
+		desc, _ := CADescribe([]byte(res.Roster.CA))
+		fmt.Printf("CA を作り、名簿 v%d に載せました（鍵: %s、0600）\n%s", res.Roster.Version, filepath.Join(dir, caKeyFile), desc)
+		return nil
+	case "show":
+		caPEM, _, err := RosterCA(dir)
+		if err != nil {
+			return err
+		}
+		desc, err := CADescribe(caPEM)
+		if err != nil {
+			return err
+		}
+		fmt.Print(desc)
+		os.Stdout.Write(caPEM)
+		return nil
+	case "export":
+		fs := flag.NewFlagSet("export", flag.ExitOnError)
+		format := fs.String("format", "pem", "pem | mobileconfig")
+		out := fs.String("out", "", "書き出すファイル（既定は標準出力）")
+		fs.Parse(args[1:])
+		caPEM, r, err := RosterCA(dir)
+		if err != nil {
+			return err
+		}
+		var b []byte
+		switch *format {
+		case "pem":
+			b = caPEM
+		case "mobileconfig":
+			if b, err = MobileConfig(caPEM, r.Network, r.Domain); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("不明な形式: %s（pem | mobileconfig）", *format)
+		}
+		if *out == "" {
+			_, err = os.Stdout.Write(b)
+			return err
+		}
+		return os.WriteFile(*out, b, 0644)
+	}
+	return fmt.Errorf("不明: ca %s（init|show|export）", args[0])
+}
