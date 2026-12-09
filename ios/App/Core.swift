@@ -262,10 +262,12 @@ enum Core {
     /// bunker://（kind は "nmesh" か "app"。10 分、1 回限り）。
     static func signerBunker(kind: String) throws -> String { try call { NmeshSignerBunker(dir, kind, $0) } }
 
-    /// この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1:4869、10 分、1 回限り）。
-    static func localSignerBunker() throws -> String { try call { NmeshLocalSignerBunker(dir, $0) } }
+    /// この iPhone の中の署名役につなぐ bunker://（10 分、1 回限り）。tls なら wss://127.0.0.1:4870（Safari の web アプリ、
+    /// この iPhone だけの CA）、でなければ ws://127.0.0.1:4869（アプリ、証明書はいらない）。
+    static func localSignerBunker(tls: Bool) throws -> String { try call { NmeshLocalSignerBunker(dir, tls, $0) } }
 
     static var localSignerPort: Int { Int(NmeshLocalSignerPort) }
+    static var localSignerTLSPort: Int { Int(NmeshLocalSignerTLSPort) }
 
     static func stopLocalSigner() { NmeshStopLocalSigner() }
 
@@ -328,6 +330,9 @@ enum Core {
         guard let url = URL(string: s) else { throw CoreError(detail: s) }
         return url
     }
+
+    /// serveCAProfile・serveLocalCAProfile の url のプロファイルを、Safari がもう受け取ったか（案内の「1.」の ✓）。
+    static func profileServed(_ url: URL) -> Bool { NmeshProfileServed(url.absoluteString) }
 
     /// 管理者の端末で CA を作る（nmesh ca init）。見本の画面だけが使う。
     static func caInit() throws {

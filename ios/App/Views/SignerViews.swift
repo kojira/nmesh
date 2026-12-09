@@ -221,12 +221,14 @@ struct SignerApprovalView: View {
     }
 }
 
-/// つなぎ先（Amber のように）：この iPhone の中の署名役につなぐ bunker://（wss://127.0.0.1、コピーと QR、10 分・1 回限り）、
-/// この iPhone だけの CA をまだ信頼していなければ、その案内のカード、
+/// つなぎ先（Amber のように）：この iPhone の中の署名役につなぐ bunker://（コピーと QR、10 分・1 回限り）を 2 つから選ぶ。
+/// アプリ向けは ws://127.0.0.1:4869（証明書はいらない）、Safari の web アプリ向けは wss://127.0.0.1:4870（この iPhone だけの
+/// CA。まだ信頼していなければ、その案内のカード）。
 /// 許したアプリ（web アプリは Origin ごと）の決まり・最後に使った時刻・回数、外す・種類を絞る。
 struct ConnectionsView: View {
     @EnvironmentObject var model: AppModel
     @State private var bunker: String?
+    @State private var bunkerTLS = false
     @State private var bunkerExpires = Date()
     @State private var clients: [SignerClient] = []
     @State private var revoking: ClientGroup?
@@ -259,27 +261,27 @@ struct ConnectionsView: View {
                     Text("Import the owner key first (Keys).").foregroundColor(.secondary)
                 }
             }
-            if model.localCATrust != nil && model.localCATrust != .trusted {
-                Section { LocalCAGuideCard() }
-            }
             Section {
-                if let bunker, bunkerExpires > Date() {
-                    QRCodeView(text: bunker).frame(maxWidth: 260).frame(maxWidth: .infinity)
-                    CopyRow(title: "bunker://", value: bunker, display: shortKey(bunker))
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(String(format: NSLocalizedString("One-time. Expires in %d:%02d.", comment: ""),
-                                    max(0, Int(bunkerExpires.timeIntervalSince(ctx.date))) / 60,
-                                    max(0, Int(bunkerExpires.timeIntervalSince(ctx.date))) % 60))
-                            .font(.footnote).foregroundColor(.secondary)
-                    }
-                } else {
-                    Button { makeBunker() } label: { Label("Show a connection string", systemImage: "qrcode") }
-                        .disabled(model.signer.ownerState == .none)
-                }
+                Button { makeBunker(tls: false) } label: { Label("Use from an app (ws://, no certificate)", systemImage: "app.badge") }
+                    .disabled(model.signer.ownerState == .none)
+                if !bunkerTLS { bunkerRows }
             } header: {
                 Text("Add a connection")
             } footer: {
-                Text("Use it from Safari and other apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.")
+                Text("For apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.")
+            }
+            Section {
+                Button { makeBunker(tls: true) } label: { Label("Use from a web app in Safari (wss://)", systemImage: "safari") }
+                    .disabled(model.signer.ownerState == .none)
+                if bunkerTLS { bunkerRows }
+                if model.localCATrust == .trusted {
+                    Label { Text("Certificate trusted") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+                        .font(.footnote)
+                } else if model.localCATrust != nil {
+                    LocalCAGuideCard()
+                }
+            } footer: {
+                Text("Safari needs wss://. Install this iPhone's certificate once first.")
             }
             Section {
                 if groups.isEmpty {
@@ -306,9 +308,24 @@ struct ConnectionsView: View {
         do { clients = try Core.signerClients(); error = nil } catch { self.error = error.localizedDescription }
     }
 
-    private func makeBunker() {
+    /// 選んだ bunker:// の QR、コピー、残り時間。
+    @ViewBuilder private var bunkerRows: some View {
+        if let bunker, bunkerExpires > Date() {
+            QRCodeView(text: bunker).frame(maxWidth: 260).frame(maxWidth: .infinity)
+            CopyRow(title: "bunker://", value: bunker, display: shortKey(bunker))
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(String(format: NSLocalizedString("One-time. Expires in %d:%02d.", comment: ""),
+                            max(0, Int(bunkerExpires.timeIntervalSince(ctx.date))) / 60,
+                            max(0, Int(bunkerExpires.timeIntervalSince(ctx.date))) % 60))
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func makeBunker(tls: Bool) {
         do {
-            bunker = try Core.localSignerBunker()
+            bunker = try Core.localSignerBunker(tls: tls)
+            bunkerTLS = tls
             bunkerExpires = Date().addingTimeInterval(600)
             error = nil
             Task { await model.startSigner() } // 動いていなければ始める

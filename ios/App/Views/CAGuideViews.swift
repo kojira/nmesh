@@ -10,6 +10,7 @@ struct CAGuideCard: View {
                     Text("Make devices open in Safari (once)").font(.body.weight(.semibold))
                     Text("Trust this network's certificate so https://<device>.<domain>/ opens without warnings.")
                         .font(.footnote).foregroundColor(.secondary)
+                    Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
             .padding(.vertical, 4)
@@ -27,6 +28,7 @@ struct LocalCAGuideCard: View {
                     Text("Use from Safari web apps (once)").font(.body.weight(.semibold))
                     Text("To use this from web apps in Safari, install this certificate once first.")
                         .font(.footnote).foregroundColor(.secondary)
+                    Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
             .padding(.vertical, 4)
@@ -38,6 +40,9 @@ struct LocalCAGuideCard: View {
 ///   - network：ネットワークの CA（管理者の端末がこのネットワークのために作ったもの、§18.2）。
 ///   - localSigner：この iPhone だけの CA（nmesh がこの iPhone で作った、127.0.0.1 と localhost だけのもの、§19.8）。
 /// プロファイルは、アプリが 127.0.0.1 で少しの間だけ出し、Safari に開かせる（iOS が「プロファイルがダウンロードされました」を出す）。
+/// 1. は Safari がプロファイルを受け取ったら ✓。2.（インストール）と 3.（信頼）は iOS から見分けられないので、
+/// まとめて「信頼されています」か「まだです」を出す（開いたとき・アプリに戻ったときに自動で確かめる）。
+/// 設定アプリへは手で行く（openSettingsURLString は nmesh 自身の設定を開くだけ。非公開の URL は使わない）。
 struct CAGuideView: View {
     enum Kind { case network, localSigner }
 
@@ -50,6 +55,10 @@ struct CAGuideView: View {
     @State private var share: ShareItem?
     @State private var checking = false
     @State private var result: CheckResult?
+    @State private var profileURL: URL?
+    @State private var downloaded = false
+    @Environment(\.scenePhase) private var scenePhase
+    private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     enum CheckResult: Equatable {
         case ready(String)
@@ -72,10 +81,13 @@ struct CAGuideView: View {
             }
             .onAppear {
                 load()
+                autoCheck()
                 #if DEBUG
                 debugActions(proxy)
                 #endif
             }
+            .onChange(of: scenePhase) { if $0 == .active { pollDownload(); autoCheck() } }
+            .onReceive(poll) { _ in pollDownload() }
         }
         .navigationTitle(kind == .network ? Text("Open in Safari") : Text("Safari web apps"))
         .navigationBarTitleDisplayMode(.inline)
@@ -108,7 +120,7 @@ struct CAGuideView: View {
             } header: {
                 Text("What this certificate is")
             } footer: {
-                Text("Web apps in Safari can then connect to the signer at wss://127.0.0.1:\(Core.localSignerPort). Apps on this iPhone use it too.")
+                Text("Web apps in Safari can then connect to the signer at wss://127.0.0.1:\(Core.localSignerTLSPort). Apps don't need this: they use ws://127.0.0.1:\(Core.localSignerPort).")
             }
         } else {
             networkAbout(info)
@@ -176,78 +188,103 @@ struct CAGuideView: View {
 
     // ---- 手順 ----
 
+    private var trusted: Bool {
+        switch result {
+        case .ready, .trustedNoHost, .trustedButUnreachable: return true
+        default: return false
+        }
+    }
+
+    /// 手順の見出し（済んでいれば ✓）。
+    private func stepHeader(_ title: LocalizedStringKey, done: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+            if done { Image(systemName: "checkmark.circle.fill").foregroundColor(.green).accessibilityLabel(Text("Done")) }
+        }
+    }
+
     private func steps(_ info: CAInfo) -> some View {
         Group {
             Section {
                 Text("Tap the button. Safari opens and asks about a configuration profile: tap “Allow”. iOS says “Profile Downloaded”. Tap “Close”, then come back here.")
                     .font(.callout)
-                Button { openProfile() } label: { Label("Install the profile", systemImage: "arrow.down.doc") }
+                Button { openProfile() } label: { Label("Download the profile", systemImage: "arrow.down.doc") }
+                if downloaded || trusted {
+                    Label { Text("Downloaded") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+                }
                 if let stepError { ErrorText(title: "Couldn't open the profile", detail: stepError) }
             } header: {
-                Text("1. Install the profile").id("steps")
+                stepHeader("1. Download the profile", done: downloaded || trusted).id("steps")
             } footer: {
                 Button("If Safari doesn't show it: save the profile to Files instead") { saveToFiles() }
                     .font(.footnote)
             }
             Section {
-                Text("Settings › General › VPN & Device Management › \(info.name) › Install").font(.callout)
-                Button { openSettings() } label: { Label("Open Settings", systemImage: "gear") }
+                Text("Open the Settings app → General → VPN & Device Management → Downloaded profile **\(info.name)** → Install").font(.callout)
             } header: {
-                Text("2. Install it in Settings")
+                stepHeader("2. Install it in Settings", done: trusted)
             } footer: {
                 if kind == .localSigner {
-                    Text("iOS asks for the passcode and shows a warning about root certificates. This certificate only covers 127.0.0.1 and localhost (see above).")
+                    Text("Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers 127.0.0.1 and localhost (see above).")
                 } else {
-                    Text("iOS asks for the passcode and shows a warning about root certificates. This certificate only covers this network's names (see above).")
+                    Text("Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers this network's names (see above).")
                 }
             }
             Section {
-                Text("Settings › General › About › Certificate Trust Settings › turn on “\(info.name)”").font(.callout)
-                Button { openSettings() } label: { Label("Open Settings", systemImage: "gear") }
+                Text("General → About → Certificate Trust Settings → turn on **\(info.name)**").font(.callout)
             } header: {
-                Text("3. Turn on trust")
+                stepHeader("3. Turn on trust", done: trusted)
             } footer: {
                 Text("Certificate Trust Settings is at the very bottom of About.")
             }
             Section {
+                if let result { resultView(result) } else if checking { ProgressView() }
                 Button { Task { await check(info) } } label: {
                     HStack {
-                        Label("Check", systemImage: "checkmark.shield")
+                        Label("Check again", systemImage: "arrow.clockwise")
                         Spacer()
                         if checking { ProgressView() }
                     }
                 }
                 .disabled(checking)
-                if let result { resultView(result) }
                 Color.clear.frame(height: 1).id("check")
             } header: {
-                Text("4. Check")
+                Text("Status")
+            } footer: {
+                Text("Checked automatically when you come back to nmesh.")
             }
         }
     }
 
     @ViewBuilder private func resultView(_ r: CheckResult) -> some View {
         switch r {
-        case .ready(let host) where kind == .localSigner:
-            Label { Text("Ready. Web apps in Safari can use \(host).") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
-        case .trustedButUnreachable where kind == .localSigner:
-            Label { Text("This iPhone trusts the certificate, but the signer didn't answer. Turn on nmesh (VPN) and check again.") } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
-            }
-        case .ready(let host):
-            Label { Text("Ready. Safari can open https://\(host)/.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
-        case .trustedNoHost:
-            Label { Text("Ready. This iPhone trusts the certificate.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
-        case .trustedButUnreachable(let host):
-            Label { Text("This iPhone trusts the certificate, but \(host) didn't answer. Turn on the VPN and check that the device serves https.") } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
-            }
         case .notTrusted:
-            Label { Text("Not yet. Install the profile (steps 1 and 2) and turn it on in Certificate Trust Settings (step 3).") } icon: {
+            Label { status("Not yet", "Both steps are needed: install it (2) and turn on trust (3).") } icon: {
                 Image(systemName: "xmark.circle.fill").foregroundColor(.red)
             }
         case .invalid:
-            Label { Text("The network's certificate can't be read.") } icon: { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
+            Label { Text("The certificate can't be read.") } icon: { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
+        case .ready(let host) where kind == .localSigner:
+            Label { status("Trusted", "Web apps in Safari can use \(host).") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+        case .ready(let host):
+            Label { status("Trusted", "Safari can open https://\(host)/.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+        case .trustedNoHost:
+            Label { Text("Trusted") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+        case .trustedButUnreachable where kind == .localSigner:
+            Label { status("Trusted", "But the signer didn't answer. Turn on nmesh (VPN) and check again.") } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+            }
+        case .trustedButUnreachable(let host):
+            Label { status("Trusted", "But \(host) didn't answer. Turn on the VPN and check that the device serves https.") } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+            }
+        }
+    }
+
+    private func status(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.body.weight(.semibold))
+            Text(detail).font(.footnote).foregroundColor(.secondary)
         }
     }
 
@@ -271,6 +308,7 @@ struct CAGuideView: View {
             task = app.beginBackgroundTask(withName: "ca-profile") { app.endBackgroundTask(task) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 25) { app.endBackgroundTask(task) }
             app.open(url)
+            profileURL = url
             stepError = nil
         } catch {
             stepError = error.localizedDescription
@@ -290,15 +328,25 @@ struct CAGuideView: View {
         }
     }
 
-    private func openSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    /// Safari がプロファイルを受け取ったか（1. の ✓）。
+    private func pollDownload() {
+        if !downloaded, let profileURL, Core.profileServed(profileURL) { downloaded = true }
+    }
+
+    /// 開いたとき・アプリに戻ったときに、自動で確かめる。
+    private func autoCheck() {
+        guard let info, !checking else { return }
+        Task { await check(info) }
     }
 
     /// まず、この iPhone の信頼の設定に照らす。信頼していれば、管理者の端末（serve をしていることが多い）へ HTTPS で、
-    /// この iPhone だけの CA なら署名役（wss://127.0.0.1:4869）へ WebSocket でつないでみる。
+    /// この iPhone だけの CA なら署名役（wss://127.0.0.1:4870）へ WebSocket でつないでみる。
     private func check(_ info: CAInfo) async {
         checking = true
-        defer { checking = false }
+        defer {
+            checking = false
+            if kind == .localSigner { model.refreshLocalCATrust() } else { model.refreshCATrust() }
+        }
         let der = info.der
         let local = await Task.detached { CATrust.evaluate(der: der) }.value
         switch local {
@@ -307,7 +355,7 @@ struct CAGuideView: View {
         case .trusted: break
         }
         if kind == .localSigner {
-            let s = "wss://127.0.0.1:\(Core.localSignerPort)"
+            let s = "wss://127.0.0.1:\(Core.localSignerTLSPort)"
             switch await CATrust.probeWebSocket(URL(string: s + "/")!) {
             case .ok: result = .ready(s)
             case .certificate: result = .notTrusted

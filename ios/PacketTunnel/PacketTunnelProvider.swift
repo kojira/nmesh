@@ -6,7 +6,7 @@ import os
 
 // nmesh の Go の core をこのプロセスの中で動かし、packetFlow とつなぐ。
 // 経路はメッシュの範囲だけ、DNS は名簿のドメインだけ（matchDomains）。
-// 本人の鍵を取り込んでいれば、この iPhone の中の NIP-46 の署名役（wss://127.0.0.1:4869、Amber のように）も動かす。
+// 本人の鍵を取り込んでいれば、この iPhone の中の NIP-46 の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870、Amber のように）も動かす。
 // VPN の拡張は後ろでも動き続けるので、Safari の web アプリが後ろからでも頼める。ネットワークに参加していなければ、
 // 経路のない VPN で署名役だけを動かす（DESIGN.md §19.8）。
 final class PacketTunnelProvider: NEPacketTunnelProvider {

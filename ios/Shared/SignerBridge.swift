@@ -50,7 +50,7 @@ final class SignerBridge: NSObject, NmeshApproverProtocol, @unchecked Sendable {
                                            CFNotificationName(SignerSignal.response as CFString), nil)
     }
 
-    /// この iPhone の中の署名役（wss://127.0.0.1:4869、メッシュはいらない）を始める。本人の鍵がなければ始めない。
+    /// この iPhone の中の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870、メッシュはいらない）を始める。本人の鍵がなければ始めない。
     /// 決まりが「自動で署名」の頼む側には、Keychain の本人の鍵（KeychainOwnerKey）を承認なしで使う。
     @discardableResult
     func startLocal() -> Bool {
@@ -65,7 +65,7 @@ final class SignerBridge: NSObject, NmeshApproverProtocol, @unchecked Sendable {
             log("signer: local start failed: \(err.localizedDescription)")
             return false
         }
-        log("signer: local signer on wss://127.0.0.1:\(NmeshLocalSignerPort) (signer key \(pub.prefix(12)))")
+        log("signer: local signer on ws://127.0.0.1:\(NmeshLocalSignerPort) and wss://127.0.0.1:\(NmeshLocalSignerTLSPort) (signer key \(pub.prefix(12)))")
         return true
     }
 
