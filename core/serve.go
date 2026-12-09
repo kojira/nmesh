@@ -294,7 +294,8 @@ func (m *Mesh) memberByIP(ip netip.Addr) (Member, bool) {
 	s := ip.String()
 	for _, mem := range m.roster.Members {
 		if mem.IP == s {
-			return mem, true
+			// reach（§20）が許さない端末は、メンバーでないのと同じに扱う
+			return mem, m.allowsLocked(&mem)
 		}
 	}
 	return Member{}, false

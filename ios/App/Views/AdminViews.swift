@@ -55,11 +55,15 @@ struct AdminView: View {
                     Section {
                         ForEach(r.memberList.filter { !r.admins.contains($0.pubkey) }) { m in
                             HStack {
-                                VStack(alignment: .leading) {
-                                    Text(m.name)
-                                    Text(m.ip).font(.footnote).foregroundColor(.secondary)
+                                NavigationLink(destination: MemberReachView(member: m)) {
+                                    VStack(alignment: .leading) {
+                                        Text(m.name)
+                                        Text(verbatim: m.ip).font(.footnote).foregroundColor(.secondary)
+                                        if let reach = m.reach, !reach.isEmpty {
+                                            Text("Reaches: \(reach.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
+                                        }
+                                    }
                                 }
-                                Spacer()
                                 Button("Remove", role: .destructive) { removing = m }
                                     .buttonStyle(.borderless)
                             }
@@ -109,6 +113,7 @@ struct AddDeviceView: View {
     @State private var result: AdminResult?
     @State private var error: String?
     @State private var share: ShareItem?
+    @State private var reach = ReachSelection(reach: nil)
 
     var body: some View {
         Form {
@@ -126,7 +131,7 @@ struct AddDeviceView: View {
                     Text("Pass the invite by QR, AirDrop or Messages. It is not sent through Nostr. Anyone with it can read the network until the next key change.")
                 }
                 Section {
-                    Button("Add another device") { self.result = nil; deviceID = ""; name = "" }
+                    Button("Add another device") { self.result = nil; deviceID = ""; name = ""; reach = ReachSelection(reach: nil) }
                 }
             } else {
                 Section {
@@ -143,9 +148,10 @@ struct AddDeviceView: View {
                 } footer: {
                     if let r = model.roster, !name.isEmpty { Text(verbatim: "→ \(r.fqdn(name))") }
                 }
+                ReachSection(selection: $reach, candidates: model.roster?.memberList.map(\.name) ?? [])
                 Section {
                     Button { Task { await add() } } label: { Text("Add").bold().frame(maxWidth: .infinity) }
-                        .disabled(deviceID.isEmpty || name.isEmpty)
+                        .disabled(deviceID.isEmpty || name.isEmpty || !reach.isValid)
                 }
             }
             if let error { Section { ErrorText(title: "Couldn't add the device", detail: error) } }
@@ -158,8 +164,82 @@ struct AddDeviceView: View {
 
     private func add() async {
         do {
-            result = try await model.addDevice(pubkey: deviceID, name: name.trimmingCharacters(in: .whitespaces))
+            let devices = model.roster?.memberList.map(\.name) ?? []
+            result = try await model.addDevice(pubkey: deviceID, name: name.trimmingCharacters(in: .whitespaces),
+                                               reach: reach.coreValue(candidates: devices))
             error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// 「届いてよい端末」（名簿の reach、DESIGN §20）：すべて、または選んだ端末だけ。
+struct ReachSection: View {
+    @Binding var selection: ReachSelection
+    let candidates: [String]
+
+    var body: some View {
+        Section {
+            Toggle("All devices", isOn: $selection.all)
+            if !selection.all {
+                ForEach(candidates, id: \.self) { name in
+                    Button { selection.toggle(name) } label: {
+                        HStack {
+                            Text(verbatim: name).foregroundColor(.primary)
+                            Spacer()
+                            if selection.contains(name) { Image(systemName: "checkmark").foregroundColor(.accentColor) }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Devices it can reach")
+        } footer: {
+            Text("Two devices connect only if each allows the other. Every device enforces this for itself.")
+        }
+    }
+}
+
+/// メンバーの詳しい画面：届いてよい端末を変える。
+struct MemberReachView: View {
+    @EnvironmentObject var model: AppModel
+    let member: Member
+    @State private var selection: ReachSelection
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    init(member: Member) {
+        self.member = member
+        _selection = State(initialValue: ReachSelection(reach: member.reach))
+    }
+
+    private var candidates: [String] {
+        (model.roster?.memberList ?? []).map(\.name).filter { $0.lowercased() != member.name.lowercased() }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledRow(title: "Name", value: member.name)
+                LabeledRow(title: "IP", value: member.ip)
+            }
+            ReachSection(selection: $selection, candidates: candidates)
+            Section {
+                Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
+                    .disabled(!selection.isValid || selection == ReachSelection(reach: member.reach))
+            }
+            if let error { Section { ErrorText(title: "Couldn't change the device", detail: error) } }
+        }
+        .navigationTitle(Text(verbatim: member.name))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func save() async {
+        do {
+            try await model.setReach(member.name, reach: selection.coreValue(candidates: candidates))
+            error = nil
+            dismiss()
         } catch {
             self.error = error.localizedDescription
         }

@@ -15,6 +15,7 @@ import (
 
 // メッシュ内の名前（<端末名>.<ドメイン>）だけに答える小さな DNS。
 // それ以外の名前には REFUSED を返す（他の DNS の邪魔をしない）。
+// reach（§20）が許さない端末の名前は NXDOMAIN。
 
 func (m *Mesh) dnsHandler(w dns.ResponseWriter, req *dns.Msg) { w.WriteMsg(m.dnsAnswer(req)) }
 
@@ -36,7 +37,12 @@ func (m *Mesh) dnsAnswer(req *dns.Msg) *dns.Msg {
 		resp.Rcode = dns.RcodeRefused
 		return resp
 	}
+	m.mu.Lock()
 	mem := r.byName(strings.TrimSuffix(name, suffix))
+	if mem != nil && !m.allowsLocked(mem) {
+		mem = nil // reach が許さない端末の名前は、ないものとして答える（§20）
+	}
+	m.mu.Unlock()
 	if mem == nil {
 		resp.Rcode = dns.RcodeNameError
 		return resp

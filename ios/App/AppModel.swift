@@ -239,11 +239,18 @@ final class AppModel: ObservableObject {
         tab = .devices
     }
 
-    func addDevice(pubkey: String, name: String) async throws -> AdminResult {
-        let r = try Core.adminAdd(pubkey: pubkey, name: name)
+    func addDevice(pubkey: String, name: String, reach: String) async throws -> AdminResult {
+        let r = try Core.adminAdd(pubkey: pubkey, name: name, reach: reach)
         log.append("added a device to the roster")
         await notifyRosterChanged()
         return r
+    }
+
+    /// 端末が話してよい相手を変える（§20）。reach が空なら全員。
+    func setReach(_ name: String, reach: String) async throws {
+        _ = try Core.adminReach(name: name, reach: reach)
+        log.append("changed a device's reach")
+        await notifyRosterChanged()
     }
 
     func removeDevice(_ name: String) async throws {

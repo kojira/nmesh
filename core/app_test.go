@@ -20,7 +20,7 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 	if IsAdmin(admin) {
 		t.Fatal("create の前に管理者になっている")
 	}
-	if _, err := AdminAdd(admin, devNpub, "phone"); err == nil {
+	if _, err := AdminAdd(admin, devNpub, "phone", nil); err == nil {
 		t.Fatal("create の前に add できた")
 	}
 	res, err := AdminCreate(admin, "mac", "home", "", "home.abcd1234.nostr")
@@ -33,11 +33,11 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 	if _, err := AdminCreate(admin, "mac", "home", "", ""); err == nil {
 		t.Fatal("2回目の create")
 	}
-	add, err := AdminAdd(admin, devNpub, "phone")
+	add, err := AdminAdd(admin, devNpub, "phone", nil)
 	if err != nil || !strings.HasPrefix(add.Invite, invitePrefix) || add.Gen <= res.Gen {
 		t.Fatal(add, err)
 	}
-	if _, err := AdminAdd(admin, devNpub, "phone2"); err == nil {
+	if _, err := AdminAdd(admin, devNpub, "phone2", nil); err == nil {
 		t.Fatal("同じ端末を2回足した")
 	}
 

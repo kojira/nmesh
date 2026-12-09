@@ -7,6 +7,8 @@ struct Member: Codable, Hashable, Identifiable {
     let pubkey: String
     let name: String
     let ip: String
+    /// 話してよい端末の名前（DESIGN §20）。nil か空なら全員。
+    let reach: [String]?
     var id: String { pubkey }
 }
 
@@ -196,8 +198,13 @@ enum Core {
         try decode(AdminResult.self, call { NmeshAdminCreate(dir, deviceName, networkName, domain, $0) })
     }
 
-    static func adminAdd(pubkey: String, name: String) throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminAdd(dir, pubkey, name, $0) })
+    /// reach は話してよい端末の名前をカンマで区切ったもの（空なら全員、§20）。
+    static func adminAdd(pubkey: String, name: String, reach: String = "") throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminAdd(dir, pubkey, name, reach, $0) })
+    }
+
+    static func adminReach(name: String, reach: String) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminReach(dir, name, reach, $0) })
     }
 
     static func adminRemove(name: String) throws -> AdminResult {

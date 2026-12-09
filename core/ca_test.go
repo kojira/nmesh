@@ -153,7 +153,7 @@ func TestAdminCert(t *testing.T) {
 		t.Fatal(err)
 	}
 	pub, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
-	if _, err := AdminAdd(dir, pub, "linux1"); err != nil {
+	if _, err := AdminAdd(dir, pub, "linux1", nil); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "linux1")

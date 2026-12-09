@@ -17,6 +17,26 @@ type Member struct {
 	Pubkey string `json:"pubkey"`
 	Name   string `json:"name"`
 	IP     string `json:"ip"`
+	// Reach は、この端末が話してよい端末の名前（DESIGN §20）。空なら全員。
+	Reach []string `json:"reach,omitempty"`
+}
+
+// reaches は、この端末の reach が name の端末を許すか（空なら全員）。
+func (m *Member) reaches(name string) bool {
+	if len(m.Reach) == 0 {
+		return true
+	}
+	for _, n := range m.Reach {
+		if strings.EqualFold(n, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// canTalk は a と b がつながってよいか：両方の reach が相手を許すときだけ（DESIGN §20）。
+func canTalk(a, b *Member) bool {
+	return a != nil && b != nil && a.reaches(b.Name) && b.reaches(a.Name)
 }
 
 type Roster struct {
@@ -98,6 +118,11 @@ func (r *Roster) validate() error {
 			return fmt.Errorf("重複: %s", m.Name)
 		}
 		seenIP[m.IP], seenPub[m.Pubkey], seenName[strings.ToLower(m.Name)] = true, true, true
+		for _, n := range m.Reach {
+			if n == "" {
+				return fmt.Errorf("%s の reach に空の名前", m.Name)
+			}
+		}
 	}
 	if r.CA != "" {
 		c, err := parseCertPEM([]byte(r.CA))
