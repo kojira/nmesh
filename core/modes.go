@@ -56,6 +56,13 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 			}(l, e.To)
 		}
 		// ping に応答させるため ICMP エコーは netstack が処理する
+		dialMesh := func(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
+			return tnet.DialContextTCPAddrPort(ctx, addr)
+		}
+		// メッシュへ出る：手元のポートからの転送
+		if err := m.startForwards(dialMesh); err != nil {
+			return nil, err
+		}
 		// メッシュへ出る：SOCKS5
 		if m.st.Cfg.Socks != "" {
 			l, err := net.Listen("tcp", m.st.Cfg.Socks)
@@ -73,9 +80,7 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 					if err != nil {
 						return
 					}
-					go m.socks(c, func(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
-						return tnet.DialContextTCPAddrPort(ctx, addr)
-					})
+					go m.socks(c, dialMesh)
 				}
 			}()
 		}
@@ -220,6 +225,9 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 		}
 	}
 	m.logf("TUN %s: %s（経路 %s）", real, me.IP, cidr)
+	if len(m.st.Cfg.Forward) > 0 {
+		m.logf("tun モードでは forward は不要なので使いません（メッシュの IP や名前へ直接つないでください）")
+	}
 	m.pingFn = nil
 	// serve は OS のメッシュ IP だけで待ち受ける（ほかのインターフェースには出さない）
 	m.listenMesh = func(port int) (net.Listener, error) {

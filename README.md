@@ -24,6 +24,9 @@ nmesh up
 nmesh status
 nmesh ping linux1
 curl --socks5-hostname 127.0.0.1:1080 http://linux1.mesh/
+# SOCKS なしで（userspace）：手元のポートからメッシュ内へ転送する（config.json の forward。再起動で反映）
+nmesh forward add 127.0.0.1:18001 linux1:80
+curl http://127.0.0.1:18001/
 ```
 
 ### Mac で常駐させ、メッシュの中で HTTPS を出す（DESIGN §18）
