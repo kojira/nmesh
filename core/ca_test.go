@@ -2,10 +2,13 @@ package core
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +18,7 @@ import (
 func testCA(t *testing.T) (*Roster, []byte, []byte) {
 	t.Helper()
 	r := &Roster{Network: "abcd", CIDR: "10.77.0.0/16", Domain: "home.mesh"}
-	c, k, err := newCA(r, time.Now())
+	c, k, err := newCA(r, "mac", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,5 +237,105 @@ func TestMobileConfig(t *testing.T) {
 	b2, _ := MobileConfig(caPEM, r.Network, r.Domain)
 	if string(b) != string(b2) {
 		t.Fatal("同じ CA でプロファイルが変わる")
+	}
+	// プロファイルの名前は CA の名前（「証明書信頼設定」に出る名前）と同じ
+	if strings.Count(s, "<string>nmesh CA (home.mesh)</string>") != 2 {
+		t.Fatal("プロファイルの名前が CA の名前と違う")
+	}
+}
+
+func TestCACommonName(t *testing.T) {
+	r := &Roster{Network: "abcd", Name: "home", CIDR: "10.77.0.0/16", Domain: "home.mesh"}
+	if got := caCommonName(r); got != "nmesh home CA (home.mesh)" {
+		t.Fatal(got)
+	}
+	r.Name = " "
+	if got := caCommonName(r); got != "nmesh CA (home.mesh)" {
+		t.Fatal(got)
+	}
+}
+
+func TestCAFingerprint(t *testing.T) {
+	full, short := caFingerprint([]byte("abc"))
+	// SHA-256("abc") = ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad
+	if want := "BA78 16BF 8F01 CFEA 4141 40DE 5DAE 2223"; short != want {
+		t.Fatalf("short %q", short)
+	}
+	if want := "BA78 16BF 8F01 CFEA 4141 40DE 5DAE 2223 B003 61A3 9617 7A9C B410 FF61 F200 15AD"; full != want {
+		t.Fatalf("full %q", full)
+	}
+}
+
+func TestDescribeCA(t *testing.T) {
+	r, caPEM, _ := testCA(t)
+	info, err := DescribeCA(caPEM, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := parseCertPEM(caPEM)
+	full, short := caFingerprint(ca.Raw)
+	if info.Name != "nmesh CA (home.mesh)" || info.Fingerprint != full || info.FingerprintShort != short || info.AdminDevice != "mac" {
+		t.Fatalf("%+v", info)
+	}
+	if len(info.DNS) != 1 || info.DNS[0] != "home.mesh" || len(info.IPRanges) != 1 || info.IPRanges[0] != "10.77.0.0/16" {
+		t.Fatalf("制限 %v %v", info.DNS, info.IPRanges)
+	}
+	if d := time.Now().Unix() - info.Created; d < 0 || d > 60 {
+		t.Fatal("作った日", info.Created)
+	}
+	desc, err := CADescribe(caPEM, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Name:        nmesh CA (home.mesh)", "Fingerprint: " + short, "SHA-256:     " + full, " on mac", "DNS home.mesh / IP 10.77.0.0/16"} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("%q がない:\n%s", want, desc)
+		}
+	}
+	// 端末の名前のない CA：名簿の管理者の端末（1つだけ）の名前にする
+	noDev, _, _ := newCA(r, "", time.Now())
+	r.Admins = []string{"aa"}
+	r.Members = []Member{{Pubkey: "aa", Name: "mac-old", IP: "10.77.0.1"}}
+	if info, _ := DescribeCA(noDev, r); info.AdminDevice != "mac-old" {
+		t.Fatal(info.AdminDevice)
+	}
+}
+
+func TestCAInitNamesAdminDevice(t *testing.T) {
+	dir, _ := adminDir(t)
+	res, err := CAInit(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := DescribeCA([]byte(res.Roster.CA), nil)
+	if err != nil || info.Name != "nmesh home CA (home.mesh)" || info.AdminDevice != "mac" {
+		t.Fatalf("%+v %v", info, err)
+	}
+}
+
+func TestServeProfileOnce(t *testing.T) {
+	var served atomic.Int32
+	url, err := ServeProfileOnce([]byte("<plist/>"), "ca.mobileconfig", 2*time.Second, func() { served.Add(1) })
+	if err != nil || !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.HasSuffix(url, "/ca.mobileconfig") {
+		t.Fatal(url, err)
+	}
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(b) != "<plist/>" || resp.Header.Get("Content-Type") != "application/x-apple-aspen-config" {
+		t.Fatal(resp.StatusCode, string(b), resp.Header)
+	}
+	if resp, err := http.Get(strings.TrimSuffix(url, "ca.mobileconfig") + "other"); err != nil || resp.StatusCode != 404 {
+		t.Fatal("ほかのパスが 404 でない", err)
+	}
+	if served.Load() != 1 {
+		t.Fatal("出したことが伝わらない", served.Load())
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if _, err := http.Get(url); err == nil {
+		t.Fatal("期限のあとも出している")
 	}
 }

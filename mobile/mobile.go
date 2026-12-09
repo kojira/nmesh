@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -218,13 +219,232 @@ func Ping(to string) (float64, error) {
 	return float64(d.Microseconds()) / 1000, nil
 }
 
-// GenerateOwnerKey は本人の鍵（§17）を新しく作り、nsec を返す。保存は Keychain（Swift 側）。
-func GenerateOwnerKey() (string, error) { return core.GenerateOwnerKey() }
-
-// OwnerNpub は nsec の npub。
+// OwnerNpub は nsec（か hex の秘密鍵）の npub。
 func OwnerNpub(nsec string) (string, error) { return core.OwnerNpub(nsec) }
+
+// ---- 本人の鍵（DESIGN.md §19。nmesh は作らない・書き出さない）----
+// アプリが取り込み（ParseOwnerSecret）、共有の Keychain に hex で置き、1 回の操作にだけ渡す。
+
+// ParseOwnerSecret は nsec・ncryptsec（passphrase で解く）を読み、hex の秘密鍵を返す。
+func ParseOwnerSecret(secret, passphrase string) (string, error) {
+	return core.ParseOwnerSecret(secret, passphrase)
+}
+
+// OwnerPubkey は hex の秘密鍵の hex の公開鍵。
+func OwnerPubkey(sk string) (string, error) { return core.OwnerPubkey(sk) }
+
+// OwnerSignEvent は hex の秘密鍵で eventJSON に署名する。
+func OwnerSignEvent(sk, eventJSON string) (string, error) { return core.OwnerSignEvent(sk, eventJSON) }
+
+// OwnerEncrypt は hex の秘密鍵で peer 宛てに暗号化する（scheme は nip04 か nip44）。
+func OwnerEncrypt(sk, scheme, peer, plaintext string) (string, error) {
+	return core.OwnerEncrypt(sk, scheme, peer, plaintext)
+}
+
+// OwnerDecrypt は hex の秘密鍵で peer からの暗号文を復号する。
+func OwnerDecrypt(sk, scheme, peer, ciphertext string) (string, error) {
+	return core.OwnerDecrypt(sk, scheme, peer, ciphertext)
+}
 
 // DefaultDomain は §17.1 の既定のドメイン（<ネットワーク名>.<持ち主の npub の先頭8文字>.nostr）。
 func DefaultDomain(netName, ownerNpub string) (string, error) {
 	return core.DefaultDomain(netName, ownerNpub)
+}
+
+// ---- この iPhone の中の NIP-46 の署名役（Amber のように、同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
+// 拡張が StartLocalSigner で始める。決まりが ask の頼む側の依頼は Approver.RequestApproval で知らせ、アプリが
+// SignerApprove で、その 1 つの依頼にだけ使う OwnerKey を渡す。拒否は SignerDeny。
+
+// Approver は承認の依頼を受け取る（Swift 側で実装する）。すぐ戻ること。requestJSON は画面に出す中身。
+type Approver interface {
+	RequestApproval(id string, requestJSON string)
+}
+
+// OwnerKey は本人の鍵の操作（Swift 側で実装する）。scheme は "nip04" か "nip44"。
+type OwnerKey interface {
+	SignEvent(eventJSON string) (string, error)
+	Encrypt(scheme, peerPubkey, plaintext string) (string, error)
+	Decrypt(scheme, peerPubkey, ciphertext string) (string, error)
+}
+
+// runningLocalSigner は動いている署名役（なければ nil）。
+func runningLocalSigner() (*core.LocalSigner, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if localSigner == nil {
+		return nil, errors.New("署名役が動いていません")
+	}
+	return localSigner, nil
+}
+
+// SignerApprove は承認の依頼 id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil）。
+func SignerApprove(id string, key OwnerKey) error {
+	ls, err := runningLocalSigner()
+	if err != nil {
+		return err
+	}
+	if key == nil {
+		return ls.Approve(id, nil)
+	}
+	return ls.Approve(id, key)
+}
+
+// SignerApproveConnect は connect の依頼 id を、頼む側の決まり policy（"auto" か "ask"）で許す。
+func SignerApproveConnect(id, policy string) error {
+	ls, err := runningLocalSigner()
+	if err != nil {
+		return err
+	}
+	return ls.ApproveConnect(id, policy)
+}
+
+// SignerDeny は承認の依頼 id を断る。
+func SignerDeny(id string) error {
+	ls, err := runningLocalSigner()
+	if err != nil {
+		return err
+	}
+	return ls.Deny(id)
+}
+
+// LocalSignerPort は ws://127.0.0.1 のポート（アプリ向け）、LocalSignerTLSPort は wss://127.0.0.1 のポート
+// （Safari の web アプリ向け、この iPhone だけの CA）。決まった値。
+const (
+	LocalSignerPort    = core.SignerLocalPort
+	LocalSignerTLSPort = core.SignerLocalTLSPort
+)
+
+var localSigner *core.LocalSigner
+
+// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
+// 操作（決まりが auto の頼む側に、承認なしで使う）。署名役の公開鍵を返す。もう動いていれば何もしない。
+func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if localSigner != nil {
+		return localSigner.Pubkey(), nil
+	}
+	var logf func(string, ...any)
+	if l := logger; l != nil {
+		logf = func(f string, args ...any) { l.Log(fmt.Sprintf(f, args...)) }
+	}
+	ls, err := core.StartLocalSigner(stateDir, ownerPubkey, LocalSignerPort, LocalSignerTLSPort, a, key, logf)
+	if err != nil {
+		return "", err
+	}
+	localSigner = ls
+	return ls.Pubkey(), nil
+}
+
+// StopLocalSigner は、この iPhone の中の署名役を止める（本人の鍵を消したとき・VPN を止めたとき）。
+func StopLocalSigner() {
+	mu.Lock()
+	ls := localSigner
+	localSigner = nil
+	mu.Unlock()
+	if ls != nil {
+		ls.Close()
+	}
+}
+
+// LocalSignerRunning は、この iPhone の中の署名役が動いているか。
+func LocalSignerRunning() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return localSigner != nil
+}
+
+// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（10 分、1 回限り）。useTLS なら
+// wss://127.0.0.1:LocalSignerTLSPort（Safari の web アプリ）、でなければ ws://127.0.0.1:LocalSignerPort（アプリ）。
+func LocalSignerBunker(stateDir string, useTLS bool) (string, error) {
+	port := LocalSignerPort
+	if useTLS {
+		port = LocalSignerTLSPort
+	}
+	return core.LocalSignerBunker(stateDir, port, useTLS, time.Now())
+}
+
+// SignerSetPolicy は頼む側 client の決まり（"auto" か "ask"）を変える（同じ Origin の頼む側もまとめて）。
+func SignerSetPolicy(stateDir, client, policy string) error {
+	return core.SignerSetPolicy(stateDir, client, policy)
+}
+
+// SignerSetPerms は頼む側 client の許す perms（"sign_event:1,nip44_encrypt" の形）を変える（同じ Origin もまとめて）。
+func SignerSetPerms(stateDir, client, perms string) error {
+	return core.SignerSetPerms(stateDir, client, perms)
+}
+
+// SignerClients はつないだ頼む側の一覧（core.SignerClient の JSON 配列）。
+func SignerClients(stateDir string) (string, error) { return toJSON(core.SignerClients(stateDir)) }
+
+// SignerRevoke は頼む側 client（hex）を外す。
+func SignerRevoke(stateDir, client string) error { return core.SignerRevoke(stateDir, client) }
+
+// CAProfile は名簿の CA の構成プロファイル（.mobileconfig）。
+func CAProfile(stateDir string) ([]byte, error) {
+	caPEM, r, err := core.RosterCA(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return core.MobileConfig(caPEM, r.Network, r.Domain)
+}
+
+// CAInfo は名簿の CA の要約（core.CAInfo の JSON）。iPhone の案内の画面に出す。名簿に CA がなければエラー。
+func CAInfo(stateDir string) (string, error) {
+	caPEM, r, err := core.RosterCA(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(core.DescribeCA(caPEM, r))
+}
+
+// CAInit は管理者の端末で CA を作る（nmesh ca init）。iPhone のアプリでは Debug の見本の画面だけが使う。
+func CAInit(stateDir string) error {
+	_, err := core.CAInit(stateDir)
+	return err
+}
+
+// ServeCAProfile は、名簿の CA の構成プロファイルを http://127.0.0.1:<port>/ca.mobileconfig で、
+// lifetimeSec 秒の間だけ出す（Safari で開くと、iOS が「プロファイルがダウンロードされました」を出す）。
+// 待ち受けは 127.0.0.1 だけ。返すのは URL。
+func ServeCAProfile(stateDir string, lifetimeSec int) (string, error) {
+	b, err := CAProfile(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return serveProfile(b, "ca.mobileconfig", lifetimeSec)
+}
+
+// profileServed は、ServeCAProfile・ServeLocalCAProfile の URL のうち、もう出したもの（Safari が受け取った）。
+var profileServed sync.Map
+
+func serveProfile(b []byte, name string, lifetimeSec int) (string, error) {
+	var url string
+	url, err := core.ServeProfileOnce(b, name, time.Duration(lifetimeSec)*time.Second, func() { profileServed.Store(url, true) })
+	return url, err
+}
+
+// ProfileServed は、url（ServeCAProfile・ServeLocalCAProfile が返したもの）のプロファイルを、もう出したか
+// （案内の画面の「1. ダウンロード」の ✓。アプリが見に来る）。
+func ProfileServed(url string) bool {
+	_, ok := profileServed.Load(url)
+	return ok
+}
+
+// ---- この iPhone だけの CA（署名役の wss://127.0.0.1 の証明書、DESIGN.md §19）----
+
+// LocalCAInfo は、この iPhone だけの CA の要約（core.CAInfo の JSON）。なければ作る。
+func LocalCAInfo(stateDir string) (string, error) { return toJSON(core.DescribeLocalCA(stateDir)) }
+
+// LocalCAProfile は、この iPhone だけの CA の構成プロファイル（.mobileconfig）。
+func LocalCAProfile(stateDir string) ([]byte, error) { return core.LocalCAMobileConfig(stateDir) }
+
+// ServeLocalCAProfile は、この iPhone だけの CA の構成プロファイルを http://127.0.0.1:<port>/local-ca.mobileconfig で
+// lifetimeSec 秒の間だけ出し、その URL を返す。
+func ServeLocalCAProfile(stateDir string, lifetimeSec int) (string, error) {
+	b, err := core.LocalCAMobileConfig(stateDir)
+	if err != nil {
+		return "", err
+	}
+	return serveProfile(b, "local-ca.mobileconfig", lifetimeSec)
 }
