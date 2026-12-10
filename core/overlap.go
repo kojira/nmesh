@@ -131,6 +131,25 @@ func displayName(e NetEntry) string {
 	return e.ID
 }
 
+// checkNetworkConflicts は、この端末のほかのネットワークとのぶつかりだけを調べる（LAN と予約の範囲は見ない）。
+func checkNetworkConflicts(cidr, domain, selfID string, others []NetEntry) error {
+	if cidr != "" {
+		p, err := netip.ParsePrefix(cidr)
+		if err != nil {
+			return fmt.Errorf("範囲 %q が不正です", cidr)
+		}
+		for _, o := range others {
+			if o.ID == selfID || o.CIDR == "" {
+				continue
+			}
+			if op, err := netip.ParsePrefix(o.CIDR); err == nil && p.Masked().Overlaps(op) {
+				return fmt.Errorf("このネットワークの範囲 %s は、この端末の別のネットワーク『%s』（%s）と重なります", p.Masked(), displayName(o), o.CIDR)
+			}
+		}
+	}
+	return checkConflictsSuggest("", domain, selfID, others, nil, false)
+}
+
 // pickCIDR は、10.64.0.0〜10.191.0.0 の /16 から乱数で、ほかのネットワークと LAN に重ならないものを選ぶ（§21.2）。
 func pickCIDR(others []NetEntry, lan []lanIface) (string, error) {
 	var b [4]byte

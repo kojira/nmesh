@@ -192,7 +192,20 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 		name = e.ID
 	}
 	m.logFn = func(s string) { n.logf("[%s] %s", name, s) }
-	m.preUp = func(r *Roster) error { return n.conflictFor(e.ID, r) }
+	// 範囲が分かっていた（招待の cidr、作ったとき、前に名簿を受け取った）なら、LAN と予約の範囲は参加のときに確かめてある。
+	// 名簿で初めて分かったときだけ、LAN と予約の範囲も確かめる（動いていたネットワークを、起動のときの LAN で止めない）
+	known := st.Cfg.CIDR != ""
+	m.preUp = func(r *Roster) error {
+		if err := n.conflictFor(e.ID, r, !known && !m.cachedRoster); err != nil {
+			return err
+		}
+		if !known {
+			if err := recordRange(e.Dir, r.CIDR, r.Domain); err != nil {
+				m.logf("config.json に範囲を書けません: %v", err)
+			}
+		}
+		return nil
+	}
 	if err := m.check(); err != nil {
 		return nil, err
 	}
@@ -202,7 +215,7 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 // conflictFor は、ネットワーク id の名簿 r が、この端末のほかのネットワークと LAN にぶつからないか（§21.2）。
 // ほかのネットワークは、先に参加したものだけと比べる（前の版の招待で範囲が分からず、名簿でぶつかったとき、
 // 後から入った方だけを止める。起動の順によらず、同じ方が止まる）。
-func (n *Node) conflictFor(id string, r *Roster) error {
+func (n *Node) conflictFor(id string, r *Roster, checkLAN bool) error {
 	all, _ := ListNetworks(n.top)
 	var self NetEntry
 	for _, e := range all {
@@ -227,7 +240,22 @@ func (n *Node) conflictFor(id string, r *Roster) error {
 		}
 	}
 	n.mu.Unlock()
+	if !checkLAN {
+		return checkNetworkConflicts(r.CIDR, r.Domain, id, others)
+	}
 	return checkConflicts(r.CIDR, r.Domain, id, others, lanCheck(n.ownIPs()))
+}
+
+// recordRange は、名簿で分かった範囲とドメインを、ネットワークの config.json に書く（ほかの項目はそのまま）。
+func recordRange(dir, cidr, domain string) error {
+	p := filepath.Join(dir, "config.json")
+	var raw map[string]json.RawMessage
+	if err := loadJSON(p, &raw); err != nil {
+		return err
+	}
+	raw["cidr"], _ = json.Marshal(cidr)
+	raw["domain"], _ = json.Marshal(domain)
+	return saveJSON(p, raw, 0600)
 }
 
 // ownIPs は、この端末の各ネットワークでの自分の IP（LAN の検査から除く、nmesh 自身が作ったもの）。

@@ -100,6 +100,7 @@ type Mesh struct {
 	inNode   bool                      // DNS と SOCKS は Node が端末に1つ持つ。status.json も Node が書く
 	preUp    func(r *Roster) error     // WireGuard を作る前のぶつかりの検査（§21.2）
 	conflict string                    // preUp が断った理由（状態に出す）
+	cachedRoster bool                  // 起動のとき、手元の名簿を読めた（前に受け取ったことがある）
 	dialFn   func(context.Context, netip.AddrPort) (net.Conn, error) // userspace: このネットワークの netstack でつなぐ
 
 	// ネットワークの変化（netchange.go）
@@ -211,6 +212,7 @@ func (m *Mesh) loadCachedRoster() {
 		return
 	}
 	if r, err := acceptRoster(&ev, m.st.Cfg.Network, m.st.Cfg.Admins, nil, time.Now()); err == nil {
+		m.cachedRoster = true
 		m.applyRoster(r, &ev)
 	}
 }
