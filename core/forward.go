@@ -120,6 +120,10 @@ func (m *Mesh) dialMesh(to string, dial func(context.Context, netip.AddrPort) (n
 // config.json のほかの項目は、知らない項目も含めてそのまま残す（"forward" だけを書き換える）。
 
 func editForwards(dir string, edit func([]Forward) ([]Forward, error)) ([]Forward, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	path := filepath.Join(dir, "config.json")
 	var raw map[string]json.RawMessage
 	if err := loadJSON(path, &raw); err != nil {
@@ -134,7 +138,7 @@ func editForwards(dir string, edit func([]Forward) ([]Forward, error)) ([]Forwar
 	if edit == nil {
 		return fs, nil
 	}
-	fs, err := edit(fs)
+	fs, err = edit(fs)
 	if err != nil {
 		return nil, err
 	}

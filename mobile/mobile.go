@@ -212,7 +212,7 @@ func Reload() {
 	if n != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		n.Reload(ctx)
+		n.Reload(ctx, "")
 	}
 }
 
@@ -226,7 +226,7 @@ func Ping(to string) (float64, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, d, err := n.Ping(ctx, to)
+	_, d, err := n.Ping(ctx, "", to)
 	if err != nil {
 		return 0, err
 	}

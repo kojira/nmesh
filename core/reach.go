@@ -10,16 +10,69 @@ import (
 // reachTun は、WireGuard が復号して OS（または netstack）へ渡すパケットのうち、
 // 送り元がつながってよい相手（allowed、applyRoster が決める）でないものを捨てる（DESIGN §20）。
 // ふだんは WireGuard の相手の設定（AllowedIPs）だけで足りる。これは念のための二重の守り。
+//
+// ネットワークどうしをつながない（DESIGN §21.2）ため、出入口でも確かめる：
+//   - 入るとき（Write：WireGuard → OS）：宛先が、このネットワークでの自分の IP（self）のものだけ。
+//   - 出るとき（Read：OS → WireGuard）：送り元が、このネットワークでの自分の IP のものだけ。
+//
+// self がまだ決まっていない（nil）ときは、宛先・送り元は確かめない（名簿に自分が載るまで WireGuard は起動しない）。
 type reachTun struct {
 	tun.Device
 	allowed *atomic.Pointer[map[netip.Addr]bool]
+	self    *atomic.Pointer[netip.Addr]
+}
+
+func (t *reachTun) selfAddr() (netip.Addr, bool) {
+	if t.self == nil {
+		return netip.Addr{}, false
+	}
+	a := t.self.Load()
+	if a == nil {
+		return netip.Addr{}, false
+	}
+	return *a, true
+}
+
+// Read は OS から WireGuard へ出るパケットのうち、送り元がこのネットワークでの自分の IP でないものを捨てる。
+func (t *reachTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+	for {
+		n, err := t.Device.Read(bufs, sizes, offset)
+		self, ok := t.selfAddr()
+		if n == 0 || !ok {
+			return n, err
+		}
+		k := 0
+		for i := 0; i < n; i++ {
+			src, ok := packetSrc(bufs[i][offset : offset+sizes[i]])
+			if !ok || src != self {
+				continue
+			}
+			if k != i {
+				// バッファは WireGuard の要素と組なので、入れ替えずに中身を写す
+				copy(bufs[k][offset:], bufs[i][offset:offset+sizes[i]])
+				sizes[k] = sizes[i]
+			}
+			k++
+		}
+		if k > 0 || err != nil {
+			return k, err
+		}
+	}
 }
 
 func (t *reachTun) Write(bufs [][]byte, offset int) (int, error) {
 	allowed := t.allowed.Load()
+	self, haveSelf := t.selfAddr()
 	ok := func(b []byte) bool {
 		src, ok := packetSrc(b[offset:])
-		return ok && allowed != nil && (*allowed)[src]
+		if !ok || allowed == nil || !(*allowed)[src] {
+			return false
+		}
+		if haveSelf {
+			dst, ok := packetDst(b[offset:])
+			return ok && dst == self
+		}
+		return true
 	}
 	keep := bufs
 	for i, b := range bufs {
@@ -41,6 +94,17 @@ func (t *reachTun) Write(bufs [][]byte, offset int) (int, error) {
 		return 0, err
 	}
 	return len(bufs), nil
+}
+
+// packetDst は IP パケットの宛先（IPv4 と IPv6）。
+func packetDst(p []byte) (netip.Addr, bool) {
+	if len(p) >= 20 && p[0]>>4 == 4 {
+		return netip.AddrFrom4([4]byte(p[16:20])), true
+	}
+	if len(p) >= 40 && p[0]>>4 == 6 {
+		return netip.AddrFrom16([16]byte(p[24:40])).Unmap(), true
+	}
+	return netip.Addr{}, false
 }
 
 // packetSrc は IP パケットの送り元（IPv4 と IPv6）。

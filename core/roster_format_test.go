@@ -15,7 +15,7 @@ import (
 // 読み直した名簿と、書き直した config にも、ほかの項目は出ない。
 func TestMainFormatStateDir(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Init(dir); err != nil {
+	if err := initMainFormat(dir); err != nil {
 		t.Fatal(err)
 	}
 	st, err := loadState(dir)
@@ -46,9 +46,29 @@ func TestMainFormatStateDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st, err = loadState(dir)
-	if err != nil {
-		t.Fatal(err)
+	keysBefore, _ := os.ReadFile(filepath.Join(dir, "keys.json"))
+	// どのコマンドでも、最初に1回だけ新しい形へ移す（§21.6）。鍵、ポート、IP は同じ
+	if moved, err := Migrate(dir); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	if moved, err := Migrate(dir); err != nil || moved {
+		t.Fatal("2回目も移した", moved, err)
+	}
+	nd := NetDir(dir, r.Network)
+	if b, _ := os.ReadFile(filepath.Join(nd, "keys.json")); string(b) != string(keysBefore) {
+		t.Fatal("鍵が変わった")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keys.json")); !os.IsNotExist(err) {
+		t.Fatal("一番上に keys.json が残った")
+	}
+	var top map[string]json.RawMessage
+	loadJSON(filepath.Join(dir, "config.json"), &top)
+	if string(top["mode"]) != `"tun"` || string(top["dns_install"]) != "true" || top["network"] != nil || top["serve"] != nil {
+		t.Fatal("一番上の config.json", top)
+	}
+	st, err = loadState(nd)
+	if err != nil || st.Cfg.ListenPort != 41960 || st.Cfg.Mode != "tun" || !st.Cfg.DNSInstall || len(st.Cfg.Serve) != 1 || st.Cfg.Network != r.Network {
+		t.Fatal("ネットワークの設定", st.Cfg, err)
 	}
 	m := newMesh(st)
 	m.loadCachedRoster()
@@ -89,9 +109,99 @@ func TestMainFormatStateDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfgKeys map[string]json.RawMessage
-	cb, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	cb, _ := os.ReadFile(filepath.Join(nd, "config.json"))
 	json.Unmarshal(cb, &cfgKeys)
 	if _, ok := cfgKeys["owner"]; ok {
 		t.Fatal("config.json に owner が出る")
 	}
+	if _, ok := cfgKeys["mode"]; ok {
+		t.Fatal("ネットワークの config.json に端末の項目が出る")
+	}
+}
+
+// initMainFormat は、main（前の版）の nmesh init と同じ形の状態ディレクトリを作る（一番上に keys.json と config.json）。
+func initMainFormat(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	k := Keys{NostrSK: nostr.GeneratePrivateKey(), WgSK: newWgKey()}
+	if err := saveJSON(filepath.Join(dir, "keys.json"), k, 0600); err != nil {
+		return err
+	}
+	c := Config{Relays: defaultRelays, Stun: defaultStun, ListenPort: 41820, Mode: "userspace", Socks: "127.0.0.1:1080", MTU: 1280, TunName: "nmesh0", DNS: "127.0.0.1:53053"}
+	return saveJSON(filepath.Join(dir, "config.json"), c, 0600)
+}
+
+// TestMigrateMainFormat は、前の形の3つの状態（参加済み、管理者、鍵だけ）を移すこと。途中で止まったあとの続きもする。
+func TestMigrateMainFormat(t *testing.T) {
+	// 鍵だけ：keys.json を pending/ へ。npub は同じ
+	only := t.TempDir()
+	if err := initMainFormat(only); err != nil {
+		t.Fatal(err)
+	}
+	var k Keys
+	loadJSON(filepath.Join(only, "keys.json"), &k)
+	pub, _ := nostr.GetPublicKey(k.NostrSK)
+	if id, err := ID(only); err != nil || id != Npub(pub) {
+		t.Fatal("鍵だけの移り方", id, err)
+	}
+	if p := listPending(only); len(p) != 1 || p[0].pub != pub {
+		t.Fatal(p)
+	}
+
+	// 管理者（main の形で admin create したもの）。途中で止まった（ネットワークの config.json と一部のファイルだけ移した）あとの続き
+	adm := t.TempDir()
+	Init(adm)
+	if _, err := AdminCreate(adm, "mac", "home", "10.77.0.0/16", "mesh"); err != nil {
+		t.Fatal(err)
+	}
+	flattenToMainFormat(t, adm)
+	st, _ := loadState(adm)
+	if st.Top != "" || st.Cfg.Mode != "userspace" {
+		t.Fatal("前の形に戻せていない", st.Top)
+	}
+	id := st.Cfg.Network
+	nd := NetDir(adm, id)
+	os.MkdirAll(nd, 0700)
+	os.Rename(filepath.Join(adm, "netkeys.json"), filepath.Join(nd, "netkeys.json"))
+	if moved, err := Migrate(adm); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	l, err := ListNetworks(adm)
+	if err != nil || len(l) != 1 || l[0].ID != id || l[0].Npub != Npub(st.Pub) || !l[0].IsAdmin || l[0].Me == nil || l[0].Me.IP != "10.77.0.1" || l[0].Port != 41820 {
+		t.Fatal(l, err)
+	}
+	for _, f := range []string{"netkeys.json", "roster-event.json", "admin-roster.json", "keys.json", "config.json"} {
+		if _, err := os.Stat(filepath.Join(nd, f)); err != nil {
+			t.Fatal("移っていない", f)
+		}
+	}
+	if _, err := AdminRun(adm, []string{"show"}); err != nil {
+		t.Fatal("移したあとの admin show", err)
+	}
+}
+
+// flattenToMainFormat は、新しい形の1つのネットワークを、main（前の版）の形へ戻す（一番上に全部、config.json は1つ）。
+func flattenToMainFormat(t *testing.T, dir string) {
+	t.Helper()
+	nd, err := SingleNetworkDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := map[string]json.RawMessage{}
+	loadJSON(filepath.Join(dir, "config.json"), &cfg)
+	var nc map[string]json.RawMessage
+	loadJSON(filepath.Join(nd, "config.json"), &nc)
+	for k, v := range nc {
+		cfg[k] = v
+	}
+	ents, _ := os.ReadDir(nd)
+	for _, e := range ents {
+		if e.Name() != "config.json" {
+			os.Rename(filepath.Join(nd, e.Name()), filepath.Join(dir, e.Name()))
+		}
+	}
+	os.RemoveAll(filepath.Join(dir, networksDir))
+	os.RemoveAll(filepath.Join(dir, pendingDir))
+	saveJSON(filepath.Join(dir, "config.json"), cfg, 0600)
 }

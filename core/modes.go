@@ -59,6 +59,9 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 		dialMesh := func(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
 			return tnet.DialContextTCPAddrPort(ctx, addr)
 		}
+		m.mu.Lock()
+		m.dialFn = dialMesh // Node の SOCKS（端末に1つ）が、このネットワークへつなぐときに使う
+		m.mu.Unlock()
 		// メッシュへ出る：手元のポートからの転送
 		if err := m.startForwards(dialMesh); err != nil {
 			return nil, err
@@ -80,7 +83,10 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 					if err != nil {
 						return
 					}
-					go m.socks(c, dialMesh)
+					go socksServe(c, func(host string) (netip.Addr, func(context.Context, netip.AddrPort) (net.Conn, error), bool) {
+						ip, ok := m.resolve(host)
+						return ip, dialMesh, ok && m.inMesh(ip)
+					})
 				}
 			}()
 		}
@@ -135,8 +141,11 @@ func (m *Mesh) inMesh(a netip.Addr) bool {
 	return err == nil && p.Contains(a)
 }
 
-// socks は最小限の SOCKS5（認証なし・CONNECT のみ）。行き先はメッシュ内だけ。
-func (m *Mesh) socks(c net.Conn, dial func(context.Context, netip.AddrPort) (net.Conn, error)) {
+// socksPick は行き先（名前か IP）から、メッシュの IP と、そこへつなぐ関数を選ぶ。選べなければ false。
+type socksPick func(host string) (netip.Addr, func(context.Context, netip.AddrPort) (net.Conn, error), bool)
+
+// socksServe は最小限の SOCKS5（認証なし・CONNECT のみ）。行き先はメッシュ内だけ（pick が選ぶ）。
+func socksServe(c net.Conn, pick socksPick) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(15 * time.Second))
 	buf := make([]byte, 262)
@@ -169,8 +178,8 @@ func (m *Mesh) socks(c net.Conn, dial func(context.Context, netip.AddrPort) (net
 	}
 	io.ReadFull(c, buf[:2])
 	port := binary.BigEndian.Uint16(buf[:2])
-	ip, ok := m.resolve(host)
-	if !ok || !m.inMesh(ip) {
+	ip, dial, ok := pick(host)
+	if !ok {
 		c.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0}) // ルールで拒否
 		return
 	}

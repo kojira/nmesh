@@ -294,6 +294,9 @@ func TestServePort(t *testing.T) {
 func TestServeConfigCLI(t *testing.T) {
 	dir := t.TempDir()
 	Init(dir)
+	if err := Admin(dir, []string{"create", "a"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := ServeAdd(dir, ":443", "http://127.0.0.1:8780"); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +316,8 @@ func TestServeConfigCLI(t *testing.T) {
 	if l, _ := ServeList(dir); len(l) != 0 {
 		t.Fatal(l)
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	nd, _ := SingleNetworkDir(dir)
+	b, _ := os.ReadFile(filepath.Join(nd, "config.json"))
 	if strings.Contains(string(b), `"serve"`) {
 		t.Fatal("空の serve が config.json に出る")
 	}
@@ -342,7 +346,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.runClosers()
-	n := &Node{m: m}
+	n := &Node{top: topOf(dir), nets: map[string]*netRun{r.Network: {id: r.Network, dir: dir, m: m, done: make(chan struct{})}}}
 
 	up := echoHeaders()
 	defer up.Close()
@@ -351,7 +355,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "mac.home.mesh"}}}
 	port := strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1")
 
-	if err := n.ServeAdd(port, up.URL); err != nil {
+	if err := n.ServeAdd("", port, up.URL); err != nil {
 		t.Fatal(err)
 	}
 	resp, err := client.Get("https://127.0.0.1" + port + "/")
@@ -367,7 +371,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 	if l, _ := ServeList(dir); len(l) != 1 || l[0].Listen != port {
 		t.Fatal("config.json に保存していない", l)
 	}
-	if l := n.ServeList(); len(l) != 1 {
+	if l, _ := n.ServeList(""); len(l) != 1 {
 		t.Fatal(l)
 	}
 	// 開いたままの接続も、消すと閉じる
@@ -378,14 +382,14 @@ func TestServeLiveAddRemove(t *testing.T) {
 	defer keep.Close()
 
 	// 検査は今までどおり（メッシュ IP 以外、http(s) 以外は受け付けない）
-	if err := n.ServeAdd("0.0.0.0"+port, up.URL); err == nil {
+	if err := n.ServeAdd("", "0.0.0.0"+port, up.URL); err == nil {
 		t.Fatal("メッシュ IP 以外を受け付けた")
 	}
-	if err := n.ServeAdd(":1", "ftp://127.0.0.1:21"); err == nil {
+	if err := n.ServeAdd("", ":1", "ftp://127.0.0.1:21"); err == nil {
 		t.Fatal("http 以外を受け付けた")
 	}
 
-	if err := n.ServeRemove(port); err != nil {
+	if err := n.ServeRemove("", port); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1"+port, time.Second); err == nil {
@@ -399,7 +403,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 	if l, _ := ServeList(dir); len(l) != 0 {
 		t.Fatal("config.json から消えていない", l)
 	}
-	if err := n.ServeRemove(port); err == nil {
+	if err := n.ServeRemove("", port); err == nil {
 		t.Fatal("ないものを消せた")
 	}
 
@@ -410,7 +414,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 	}
 	defer busy.Close()
 	_, bp, _ := net.SplitHostPort(busy.Addr().String())
-	if err := n.ServeAdd(":"+bp, up.URL); err == nil {
+	if err := n.ServeAdd("", ":"+bp, up.URL); err == nil {
 		t.Fatal("使用中のポートで成功した")
 	}
 	if l, _ := ServeList(dir); len(l) != 0 {
@@ -419,7 +423,7 @@ func TestServeLiveAddRemove(t *testing.T) {
 
 	// 止めたあとは始めない
 	m.runClosers()
-	if err := n.ServeAdd(port, up.URL); err != nil {
+	if err := n.ServeAdd("", port, up.URL); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1"+port, time.Second); err == nil {

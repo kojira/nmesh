@@ -3,8 +3,6 @@ package core
 import (
 	"encoding/binary"
 	"net/netip"
-
-	"github.com/miekg/dns"
 )
 
 // packetflow モードの DNS。iOS では DNS サーバーのポートを選べない（53 固定）ため、
@@ -12,36 +10,11 @@ import (
 // IPv4 の UDP だけ。TCP の DNS や IP のフラグメントは扱わない（名前1つの問い合わせには足りる）。
 
 func (m *Mesh) answerTunnelDNS(t *PacketTun, dnsIP netip.Addr, pkt []byte) bool {
-	if len(pkt) < 28 || pkt[0]>>4 != 4 || pkt[9] != 17 {
-		return false
+	reply, ok := tunnelDNSReply(m.dnsAnswer, dnsIP, pkt)
+	if reply != nil {
+		t.emit(reply)
 	}
-	ihl := int(pkt[0]&0x0f) * 4
-	if ihl < 20 || len(pkt) < ihl+8 {
-		return false
-	}
-	if netip.AddrFrom4([4]byte(pkt[16:20])) != dnsIP || binary.BigEndian.Uint16(pkt[ihl+2:ihl+4]) != 53 {
-		return false
-	}
-	if binary.BigEndian.Uint16(pkt[6:8])&0x3fff != 0 {
-		return true // フラグメントは捨てる
-	}
-	ulen := int(binary.BigEndian.Uint16(pkt[ihl+4 : ihl+6]))
-	if ulen < 8 || ihl+ulen > len(pkt) {
-		return true
-	}
-	var req dns.Msg
-	if err := req.Unpack(pkt[ihl+8 : ihl+ulen]); err != nil {
-		return true
-	}
-	resp := m.dnsAnswer(&req)
-	body, err := resp.Pack()
-	if err != nil {
-		return true
-	}
-	src := [4]byte(pkt[12:16])
-	sport := binary.BigEndian.Uint16(pkt[ihl : ihl+2])
-	t.emit(udp4Packet(dnsIP.As4(), src, 53, sport, body))
-	return true
+	return ok
 }
 
 // udp4Packet は IPv4 + UDP のパケットを作る（チェックサム付き）。

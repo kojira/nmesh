@@ -94,6 +94,13 @@ type Mesh struct {
 	serveListSet bool
 	stats     struct{ outer, req, resp, fin, poke, sent int }
 	allowedIPs atomic.Pointer[map[netip.Addr]bool] // つながってよい相手のメッシュ IP（reachTun が受信を絞る、§20）
+	selfIP     atomic.Pointer[netip.Addr]          // このネットワークでの自分の IP（reachTun が出入りを絞る、§21.2）
+
+	// 1つのプロセスで複数のネットワークを動かすとき（Node、§21.6）
+	inNode   bool                      // DNS と SOCKS は Node が端末に1つ持つ。status.json も Node が書く
+	preUp    func(r *Roster) error     // WireGuard を作る前のぶつかりの検査（§21.2）
+	conflict string                    // preUp が断った理由（状態に出す）
+	dialFn   func(context.Context, netip.AddrPort) (net.Conn, error) // userspace: このネットワークの netstack でつなぐ
 
 	// ネットワークの変化（netchange.go）
 	noRouteCh    chan netip.AddrPort // WireGuard の送信が「経路なし」で失敗した宛先
@@ -266,6 +273,11 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 		}
 	}
 	m.allowedIPs.Store(&allowed)
+	if m.me != nil {
+		if a, err := netip.ParseAddr(m.me.IP); err == nil {
+			m.selfIP.Store(&a)
+		}
+	}
 	me := m.me
 	m.mu.Unlock()
 	if me == nil {
@@ -1129,6 +1141,12 @@ type Status struct {
 	Domain   string       `json:"domain,omitempty"` // 名前のドメイン（iOS の matchDomains に使う）
 	DNSIP    string       `json:"dns_ip,omitempty"` // packetflow: トンネル内で DNS に答えるアドレス
 	Mem      *MemStats    `json:"mem,omitempty"`    // Node.Status と、NMESH_DEBUG_MEM=1 のときの status.json
+	Name     string       `json:"name,omitempty"`     // ネットワーク名（名簿の name、§21）
+	Enabled  bool         `json:"enabled"`            // オン・オフ（§21.7）
+	Running  bool         `json:"running"`            // 動いている（WireGuard まで起動した）
+	Conflict string       `json:"conflict,omitempty"` // ぶつかって動かしていない理由（§21.2）
+	Warning  string       `json:"warning,omitempty"`  // 動いている間に LAN と重なった、など
+	Error    string       `json:"error,omitempty"`    // 止まった理由
 }
 
 // MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
@@ -1146,6 +1164,9 @@ func readMemStats() *MemStats {
 }
 
 func (m *Mesh) writeStatus() {
+	if m.inNode {
+		return // Node が全部のネットワークの状態を一番上に書く
+	}
 	s := m.snapshot()
 	if os.Getenv("NMESH_DEBUG_MEM") == "1" {
 		s.Mem = readMemStats()
@@ -1157,11 +1178,18 @@ func (m *Mesh) writeStatus() {
 func (m *Mesh) snapshot() Status {
 	m.refreshStats()
 	m.mu.Lock()
-	s := Status{Updated: time.Now().Format(time.RFC3339), Network: m.st.Cfg.Network, Me: m.me, Mode: m.st.Cfg.Mode, Port: m.port, DNSIP: m.dnsIP}
+	s := Status{Updated: time.Now().Format(time.RFC3339), Network: m.st.Cfg.Network, Me: m.me, Mode: m.st.Cfg.Mode, Port: m.port, DNSIP: m.dnsIP,
+		Enabled: true, Conflict: m.conflict}
+	select {
+	case <-m.ready:
+		s.Running = true
+	default:
+	}
 	if m.roster != nil {
 		s.Roster = m.roster.Version
 		s.CIDR = m.roster.CIDR
 		s.Domain = m.roster.Domain
+		s.Name = m.roster.Name
 	}
 	for _, e := range m.external {
 		s.External = append(s.External, e.String())
@@ -1288,17 +1316,34 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 
 	m.mu.Lock()
 	me := *m.me
+	r0 := m.roster
 	m.mu.Unlock()
+	if m.preUp != nil {
+		if err := m.preUp(r0); err != nil {
+			// ぶつかる：このネットワークは動かさない（WireGuard も経路も作らない）。ほかのネットワークは動き続ける
+			m.mu.Lock()
+			m.conflict = err.Error()
+			m.mu.Unlock()
+			m.logf("このネットワークは動かしません: %v", err)
+			<-ctx.Done()
+			return nil
+		}
+	}
 	td, err := mk(m, &me)
 	if err != nil {
 		return err
 	}
-	td = &reachTun{Device: td, allowed: &m.allowedIPs}
+	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP}
 	m.tunDev = td
 	if cfg.DNS != "" {
-		if err := m.startDNS(cfg.DNS); err != nil {
-			m.logf("DNS を起動できません: %v", err)
-		} else if cfg.DNSInstall {
+		dnsOK := true
+		if !m.inNode { // Node のときは、待ち受けは Node が1つ持つ。ここでは OS への登録だけ（/etc/resolver/<ドメイン>、§21.3）
+			if err := m.startDNS(cfg.DNS); err != nil {
+				m.logf("DNS を起動できません: %v", err)
+				dnsOK = false
+			}
+		}
+		if dnsOK && cfg.DNSInstall {
 			host, ps, _ := net.SplitHostPort(cfg.DNS)
 			port, _ := strconv.Atoi(ps)
 			ifn, _ := td.Name()

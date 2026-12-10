@@ -80,6 +80,10 @@ func adminDir(t *testing.T) (string, *State) {
 	if _, err := AdminCreate(dir, "mac", "home", "", "home.mesh"); err != nil {
 		t.Fatal(err)
 	}
+	dir, err := SingleNetworkDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	st, _ := loadState(dir)
 	return dir, st
 }

@@ -91,16 +91,39 @@ func plistPath(label string) string { return filepath.Join(launchDaemonsDir, lab
 var importFiles = []string{"keys.json", "netkeys.json", "config.json", "roster-event.json", "admin-roster.json",
 	"ca-key.pem", "ca.pem", "tls-cert.pem", "tls-key.pem"}
 
-// importState は src の状態を dst へ写す。dst に keys.json があれば、上書きしない（エラー）。
+// importState は src の状態を dst へ写す。dst に鍵があれば、上書きしない（エラー）。
+// src は前の形（一番上に keys.json）でも、新しい形（networks/<ID>/、§21.6）でもよい。写したあと、使う側が core.Migrate する。
+// 戻り値は写したファイル（dst からの相対パス）。
 func importState(src, dst string) ([]string, error) {
-	if _, err := os.Stat(filepath.Join(src, "keys.json")); err != nil {
-		return nil, fmt.Errorf("%s に keys.json がありません", src)
+	_, errOld := os.Stat(filepath.Join(src, "keys.json"))
+	_, errNew := os.Stat(filepath.Join(src, "networks"))
+	if errOld != nil && errNew != nil {
+		return nil, fmt.Errorf("%s に keys.json も networks/ もありません", src)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "keys.json")); err == nil {
-		return nil, fmt.Errorf("%s には既に鍵があります（先に nmesh service uninstall --purge するか、--import を付けずに）", dst)
+	for _, f := range []string{"keys.json", "networks"} {
+		if _, err := os.Stat(filepath.Join(dst, f)); err == nil {
+			return nil, fmt.Errorf("%s には既に鍵があります（先に nmesh service uninstall --purge するか、--import を付けずに）", dst)
+		}
+	}
+	var rels []string
+	if errOld == nil {
+		rels = importFiles
+	} else {
+		rels = []string{"config.json"}
+		for _, sub := range []string{"networks", "pending"} {
+			ents, _ := os.ReadDir(filepath.Join(src, sub))
+			for _, e := range ents {
+				if !e.IsDir() {
+					continue
+				}
+				for _, f := range importFiles {
+					rels = append(rels, filepath.Join(sub, e.Name(), f))
+				}
+			}
+		}
 	}
 	var done []string
-	for _, f := range importFiles {
+	for _, f := range rels {
 		b, err := os.ReadFile(filepath.Join(src, f))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -109,10 +132,13 @@ func importState(src, dst string) ([]string, error) {
 			return done, err
 		}
 		mode := os.FileMode(0600)
-		if f == "ca.pem" || f == "tls-cert.pem" {
+		if base := filepath.Base(f); base == "ca.pem" || base == "tls-cert.pem" {
 			mode = 0644
 		}
 		p := filepath.Join(dst, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			return done, err
+		}
 		if err := os.WriteFile(p+".tmp", b, mode); err != nil {
 			return done, err
 		}
@@ -291,16 +317,26 @@ func serviceInstall(spec daemonSpec, imp string) error {
 		if err != nil {
 			return err
 		}
-		for _, f := range files {
-			os.Chown(filepath.Join(dir, f), 0, 0)
-		}
+		filepath.Walk(dir, func(p string, _ os.FileInfo, err error) error {
+			if err == nil && p != dir {
+				os.Chown(p, 0, 0)
+			}
+			return nil
+		})
 		fmt.Printf("写しました（%s → %s）: %s\n", imp, dir, strings.Join(files, ", "))
-	} else if _, err := os.Stat(filepath.Join(dir, "keys.json")); err != nil {
-		npub, err := core.Init(dir)
-		if err != nil {
-			return err
+	}
+	// 前の形なら、新しい形へ移す（§21.6。鍵、IP、ポートは同じ）
+	if _, err := core.Migrate(dir); err != nil {
+		return err
+	}
+	if l, _ := core.ListNetworks(dir); len(l) == 0 {
+		if _, err := core.ID(dir); err != nil {
+			npub, err := core.Init(dir)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("鍵を作りました: %s\n", npub)
 		}
-		fmt.Printf("鍵を作りました: %s\n", npub)
 	}
 	// 3. 設定：tun、DNS を OS に登録、SOCKS なし
 	cp := filepath.Join(dir, "config.json")
@@ -318,7 +354,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 	if err := os.Rename(cp+".tmp", cp); err != nil {
 		return err
 	}
-	if info, err := core.Info(dir); err != nil || !info.Joined {
+	if l, err := core.ListNetworks(dir); err != nil || len(l) == 0 {
 		return fmt.Errorf("まだネットワークに参加していません。sudo nmesh join <招待文字列>（または sudo nmesh admin create <名前>）のあと、もう一度 sudo nmesh service install を実行してください")
 	}
 	// 4. plist と launchd
@@ -350,8 +386,10 @@ func serviceUninstall(label string, purge bool) error {
 	if err := os.Remove(pp); err == nil {
 		fmt.Printf("消しました: %s\n", pp)
 	}
-	if info, err := core.Info(dir); err == nil && info.Roster != nil {
-		removeResolver(info.Roster.Domain)
+	if l, err := core.ListNetworks(dir); err == nil {
+		for _, e := range l {
+			removeResolver(e.Domain)
+		}
 	}
 	if purge {
 		if err := os.RemoveAll(dir); err != nil {

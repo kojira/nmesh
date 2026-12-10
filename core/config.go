@@ -40,7 +40,16 @@ type Config struct {
 	DNS        string   `json:"dns"`         // メッシュ名の DNS 待ち受け（例 127.0.0.1:53053、空なら無効）
 	DNSInstall bool     `json:"dns_install"` // OS にこのドメインだけの問い合わせ先として登録する（root が必要）
 	Serve      []Serve  `json:"serve,omitempty"` // メッシュ IP で HTTPS を受け、手元へ転送する（serve.go、§18）
+	// 以下はネットワークごとの config.json だけにある（§21.6）
+	Enabled *bool  `json:"enabled,omitempty"` // nil は true（§21.7 のオン・オフ）
+	CIDR    string `json:"cidr,omitempty"`    // 参加の前に分かった範囲（招待の cidr）。名簿が来るまでのぶつかりの検査に使う
+	Domain  string `json:"domain,omitempty"`  // 同じく、招待の domain
 }
+
+// deviceFields は端末に1つの項目（一番上の config.json、§21.6）。ほかはネットワークの config.json。
+var deviceFields = []string{"mode", "socks", "dns", "dns_install", "mtu"}
+
+func (c Config) enabled() bool { return c.Enabled == nil || *c.Enabled }
 
 type Keys struct {
 	NostrSK string `json:"nostr_sk"`
@@ -48,7 +57,8 @@ type Keys struct {
 }
 
 type State struct {
-	Dir  string
+	Dir  string // ネットワークの状態ディレクトリ（networks/<ID>/。前の形のままなら一番上）
+	Top  string // 一番上の状態ディレクトリ（Dir が networks/<ID>/ のとき。前の形なら空）
 	Cfg  Config
 	Keys Keys
 	Pub  string // nostr 公開鍵 hex
@@ -117,10 +127,33 @@ func initState(dir string) (*State, error) {
 	return loadState(dir)
 }
 
+// topOf は、dir が <top>/networks/<ID> なら top を返す。
+func topOf(dir string) string {
+	if filepath.Base(filepath.Dir(dir)) == networksDir {
+		return filepath.Dir(filepath.Dir(dir))
+	}
+	return ""
+}
+
+// dir が一番上の状態ディレクトリで、ネットワークが1つだけなら、そのネットワークを読む（--net を省いたとき、§21.6）。
 func loadState(dir string) (*State, error) {
-	s := &State{Dir: dir}
+	if topOf(dir) == "" {
+		if _, err := os.Stat(filepath.Join(dir, "keys.json")); err != nil {
+			if nd, err := SingleNetworkDir(dir); err == nil {
+				dir = nd
+			}
+		}
+	}
+	s := &State{Dir: dir, Top: topOf(dir)}
 	if err := loadJSON(filepath.Join(dir, "keys.json"), &s.Keys); err != nil {
 		return nil, fmt.Errorf("鍵がありません（nmesh init を先に）: %w", err)
+	}
+	if s.Top != "" {
+		// 端末の項目は一番上の config.json から（なければ既定）
+		s.Cfg = defaultDeviceConfig()
+		if err := loadJSON(filepath.Join(s.Top, "config.json"), &s.Cfg); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
 	}
 	if err := loadJSON(filepath.Join(dir, "config.json"), &s.Cfg); err != nil {
 		return nil, err
@@ -139,5 +172,23 @@ func loadState(dir string) (*State, error) {
 }
 
 func (s *State) saveConfig() error {
-	return saveJSON(filepath.Join(s.Dir, "config.json"), s.Cfg, 0600)
+	if s.Top == "" {
+		return saveJSON(filepath.Join(s.Dir, "config.json"), s.Cfg, 0600)
+	}
+	return saveJSON(filepath.Join(s.Dir, "config.json"), netConfigJSON(s.Cfg), 0600)
+}
+
+// netConfigJSON は、ネットワークの config.json に書く形（端末の項目を除く）。
+func netConfigJSON(c Config) map[string]json.RawMessage {
+	b, _ := json.Marshal(c)
+	var raw map[string]json.RawMessage
+	json.Unmarshal(b, &raw)
+	for _, k := range deviceFields {
+		delete(raw, k)
+	}
+	return raw
+}
+
+func defaultDeviceConfig() Config {
+	return Config{Mode: "userspace", Socks: "127.0.0.1:1080", MTU: 1280, DNS: "127.0.0.1:53053"}
 }

@@ -9,10 +9,12 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,12 +23,20 @@ import (
 
 const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
 
-使い方: nmesh [--dir 状態ディレクトリ] <コマンド>
+使い方: nmesh [--dir 状態ディレクトリ] [--net ネットワーク] <コマンド>
+
+--net は名前、ドメイン、ID（先頭の一部でよい）。環境変数 NMESH_NET でもよい。
+ネットワークが1つだけなら省いてよい。2つ以上で、ネットワークが要るコマンド（admin、serve、forward、ca、leave）に
+省くと、一覧を出してエラーにする。ping は宛先（端末名.ドメイン か IP）から選ぶ。
 
   init                         この端末の鍵を作る（公開鍵を表示）
-  id                           この端末の公開鍵を表示
-  admin create <端末名> [--cidr 10.77.0.0/16] [--domain mesh]
-                               新しいネットワークを作り、自分を管理者・メンバーにする
+  id [--new]                   この端末の公開鍵を表示（ネットワークごと）。--new は次の参加のための新しい鍵を作る
+  networks                     ネットワークの一覧
+  networks on|off <ネットワーク>  オン・オフ（起動中なら止めずに反映）
+  leave                        そのネットワークを抜ける（そのネットワークの鍵も消す）
+  admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
+                               新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
+                               （--cidr を省くと 10.64〜10.191 の /16 から、ほかと重ならないものを乱数で）
   admin add <npub|hex> <端末名> [--reach 端末名,…]
                                名簿に追加し、招待文字列を表示（鍵を新しい世代に）。
                                --reach でその端末が話せる相手を絞る（省くと全員）
@@ -55,8 +65,8 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
 それ以外は ~/.nmesh。ただし status・ping・serve は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
   join <招待文字列>              admin add が出した招待で参加する
   up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
-  status                       接続状態
-  ping <端末名|IP>              メッシュ内へ ping（userspace のとき）
+  status                       接続状態（全部のネットワーク。--net で1つに絞る）
+  ping <端末名[.ドメイン]|IP>     メッシュ内へ ping（userspace のとき）
   forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>
                                手元のポートからメッシュ内へ転送する（userspace、再起動で反映）
   forward rm <127.0.0.1:ポート> / forward list
@@ -83,8 +93,10 @@ func daemonDir(dir, cmd string) string {
 	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin") {
 		return dir
 	}
-	if _, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
-		return dir
+	for _, f := range []string{"keys.json", "networks"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			return dir
+		}
 	}
 	sys := systemStateDir
 	if runtime.GOOS != "darwin" {
@@ -102,6 +114,7 @@ func main() {
 	log.SetFlags(log.Ltime)
 	gf := flag.NewFlagSet("nmesh", flag.ExitOnError)
 	dir := gf.String("dir", defaultDir(), "状態ディレクトリ")
+	netSel := gf.String("net", os.Getenv("NMESH_NET"), "ネットワーク（名前、ドメイン、ID の先頭）")
 	gf.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	gf.Parse(os.Args[1:])
 	args := gf.Args()
@@ -114,28 +127,102 @@ func main() {
 	if !explicit {
 		*dir = daemonDir(*dir, args[0])
 	}
-	if err := run(*dir, args); err != nil {
+	if err := run(*dir, *netSel, args); err != nil {
 		fmt.Fprintln(os.Stderr, "エラー:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string, args []string) error {
+func run(dir, netSel string, args []string) error {
+	// 前の形の状態ディレクトリは、どのコマンドでも最初に1回だけ移す（DESIGN §21.6）。常駐の状態は root でないと書けない
+	if args[0] != "service" && (os.Geteuid() == 0 || dir != systemStateDir) {
+		if _, err := core.Migrate(dir); err != nil && !os.IsPermission(err) {
+			return err
+		}
+	}
+	// netDir は、ネットワークが要るコマンドの、そのネットワークの状態ディレクトリ
+	netDir := func() (string, error) {
+		e, err := core.SelectNetwork(dir, netSel)
+		if err != nil {
+			return "", err
+		}
+		return e.Dir, nil
+	}
 	switch args[0] {
-	case "init", "id", "join", "status":
-		return core.Command(dir, args)
+	case "init", "join":
+		if err := core.Command(dir, args); err != nil {
+			return err
+		}
+		if args[0] == "join" {
+			notifyNetworks(dir)
+		}
+		return nil
+	case "id":
+		if len(args) == 2 && args[1] == "--new" {
+			npub, err := core.NewPendingKey(dir)
+			if err != nil {
+				return err
+			}
+			fmt.Println(npub)
+			return nil
+		}
+		if netSel != "" {
+			d, err := netDir()
+			if err != nil {
+				return err
+			}
+			return core.Command(d, args)
+		}
+		ids, err := core.IDs(dir)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 1 {
+			fmt.Println(strings.Fields(ids[0])[0])
+			return nil
+		}
+		for _, s := range ids {
+			fmt.Println(s)
+		}
+		return nil
+	case "status":
+		return statusCmd(dir, netSel)
+	case "networks":
+		return networksCmd(dir, args[1:])
+	case "leave":
+		d, err := netDir()
+		if err != nil {
+			return err
+		}
+		if err := core.LeaveNetwork(d); err != nil {
+			return err
+		}
+		fmt.Printf("抜けました（%s を消しました）\n", d)
+		notifyNetworks(dir)
+		return nil
 	case "admin":
-		return adminCmd(dir, args[1:])
+		if len(args) > 1 && args[1] == "create" {
+			if err := core.Admin(dir, args[1:]); err != nil {
+				return err
+			}
+			notifyNetworks(dir)
+			return nil
+		}
+		return adminCmd(dir, netSel, args[1:])
 	case "ca":
-		if err := core.CACommand(dir, args[1:]); err != nil {
+		d, err := netDir()
+		if err != nil {
+			return err
+		}
+		if err := core.CACommand(d, args[1:]); err != nil {
 			return err
 		}
 		if len(args) > 1 && args[1] == "init" {
-			notifyDaemon(dir, "ca")
+			notifyDaemon(dir, netSel, "ca")
 		}
 		return nil
 	case "serve":
-		return serveCmd(dir, args[1:])
+		return serveCmd(dir, netSel, args[1:])
 	case "service":
 		return serviceCmd(args[1:])
 	case "up":
@@ -152,8 +239,12 @@ func run(dir string, args []string) error {
 			return errors.New("nmesh ping <端末名|IP>")
 		}
 		c := ctlClient(dir, 30*time.Second)
+		q := url.Values{"to": {args[1]}}
+		if netSel != "" {
+			q.Set("net", netSel)
+		}
 		for i := 0; i < 4; i++ {
-			r, err := c.Get("http://nmesh/ping?to=" + args[1])
+			r, err := c.Get("http://nmesh/ping?" + q.Encode())
 			if err != nil {
 				return fmt.Errorf("デーモンに接続できません: %w", err)
 			}
@@ -169,7 +260,11 @@ func run(dir string, args []string) error {
 		}
 		return nil
 	case "forward":
-		return core.ForwardCommand(dir, args[1:])
+		d, err := netDir()
+		if err != nil {
+			return err
+		}
+		return core.ForwardCommand(d, args[1:])
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("不明なコマンド: %s", args[0])
@@ -182,8 +277,8 @@ func ctlClient(dir string, timeout time.Duration) *http.Client {
 }
 
 // notifyDaemon は起動中のデーモンに知らせる（デーモンがほかのメンバーへ合図を送る）。
-func notifyDaemon(dir, sub string) {
-	if resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/reload", "", nil); err == nil {
+func notifyDaemon(dir, netSel, sub string) {
+	if resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/reload?net="+url.QueryEscape(netSel), "", nil); err == nil {
 		resp.Body.Close()
 		fmt.Println("起動中のデーモンに反映し、メンバーへ更新の合図を送りました。")
 	} else if sub != "create" {
@@ -210,30 +305,7 @@ func up(dir string, over []byte) error {
 	defer os.Remove(sock)
 	defer l.Close()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
-		out := map[string]string{}
-		c, cc := context.WithTimeout(r.Context(), 3*time.Second)
-		ip, d, err := n.Ping(c, r.URL.Query().Get("to"))
-		cc()
-		if ip.IsValid() {
-			out["IP"] = ip.String()
-		}
-		if err != nil {
-			delete(out, "IP")
-			out["Err"] = err.Error()
-		} else {
-			out["RTT"] = d.Round(100 * time.Microsecond).String()
-		}
-		json.NewEncoder(w).Encode(out)
-	})
-	mux.HandleFunc("/reload", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST", 405)
-			return
-		}
-		n.Reload(r.Context())
-		w.Write([]byte("ok"))
-	})
+	handleCore(mux, n)
 	handleServe(mux, n)
 	handleAdmin(mux, n)
 	go http.Serve(l, mux)

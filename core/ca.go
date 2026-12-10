@@ -314,6 +314,10 @@ func writeCertPair(dir string, certPEM, keyPEM []byte) error {
 
 // CAInit は管理者の端末で CA を作り、名簿の ca に載せて署名し直す（ネットワーク鍵の世代は変えない）。
 func CAInit(dir string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -349,6 +353,10 @@ func CAInit(dir string) (*AdminResult, error) {
 // AdminCert は管理者の端末で、メンバー name のサーバー証明書と鍵を outDir に書く（tls-cert.pem、tls-key.pem）。
 // そのメンバーの状態ディレクトリへ、安全な方法で手で写す（Nostr での自動の配布は、まだない）。
 func AdminCert(dir, name, outDir string) (string, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return "", err
+	}
 	if _, err := loadState(dir); err != nil {
 		return "", err
 	}
@@ -375,6 +383,10 @@ func AdminCert(dir, name, outDir string) (string, error) {
 
 // RosterCA は、手元の検査済みの名簿にある CA の証明書（PEM）と名簿を返す。どの端末でも使える。
 func RosterCA(dir string) ([]byte, *Roster, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, nil, err
