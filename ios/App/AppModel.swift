@@ -134,7 +134,8 @@ final class AppModel: ObservableObject {
         info = try? Core.info(net: net)
         adminRoster = isAdmin ? try? Core.adminShow(net: net) : nil
         status = nodeStatus?.networks?.first { $0.network == net }
-        if !isAnyAdmin && tab == .admin { tab = .devices }
+        // 管理のタブはネットワークが1つだけのとき（2つ以上なら、各ネットワークの詳細から）
+        if tab == .admin && !(isAdmin && networks.count == 1) { tab = .devices }
     }
 
     private func selectionChanged() {

@@ -203,10 +203,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    /// 2秒ごとに、トンネルの設定にするものが変わっていないか見る（名簿が届いた、ネットワークが止まった、など）。
+    /// 5秒ごとに、トンネルの設定にするものが変わっていないか見る（名簿が届いた、ネットワークが止まった、など）。
+    /// アプリからの操作のあとは replanSoon で早めに見る。
     private func startPlanTimer() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 2, repeating: 2)
+        t.schedule(deadline: .now() + 5, repeating: 5, leeway: .seconds(1))
         t.setEventHandler { [weak self] in self?.replan() }
         t.resume()
         planTimer = t
@@ -215,7 +216,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// 操作のあと：名簿を待つ間も、少しずつ見直す（オンにした直後は、名簿に自分が載るまで足せない）。
     private func replanSoon() {
         replan()
-        for d in [0.5, 1.5, 3.0] {
+        for d in [0.5, 1.5, 3.0, 6.0, 10.0] {
             queue.asyncAfter(deadline: .now() + d) { [weak self] in self?.replan() }
         }
     }
