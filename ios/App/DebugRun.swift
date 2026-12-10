@@ -23,6 +23,8 @@ import SwiftUI
 ///                                   に書く（sim-local-signer-test.sh）
 ///   invite.txt、invite2.txt… があれば、それぞれで参加する（2つのネットワーク、§21）
 ///   -nmeshNet <ID>        そのネットワークを開いて出す
+///   動いている間に置くと読む（sim-multinet-test.sh）：ctl-new-id（新しい参加の前の鍵を作り npub-new.txt に書く）、
+///   ctl-join.txt（その招待で止めずに参加する）、ctl-off.txt（その ID のネットワークを止めずにオフにする）
 ///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
@@ -151,8 +153,10 @@ final class DebugRunner: ObservableObject {
         debugLog = dl
         NmeshSetLogger(dl)
         NmeshSetPacketWriter(pinger)
-        // SOCKS と 127.0.0.1 の DNS の待ち受けは使わない（拡張と同じ packetflow の設定）
-        let cfg = #"{"mode":"packetflow","socks":"","dns":"","dns_install":false,"mtu":1280,"listen_port":\#(listenPort)}"#
+        // SOCKS と 127.0.0.1 の DNS の待ち受けは使わない（拡張と同じ packetflow の設定）。WireGuard の UDP ポートは、
+        // 起動のときにあるネットワークごとに listenPort、listenPort+1…（シミュレータは Mac と同じポートの空間）
+        setPorts()
+        let cfg = #"{"mode":"packetflow","socks":"","dns":"","dns_install":false,"mtu":1280}"#
         var err: NSError?
         guard NmeshStart(dir.path, cfg, &err) else {
             message = "start: \(err?.localizedDescription ?? "?")"
@@ -203,9 +207,69 @@ final class DebugRunner: ObservableObject {
         running = false
     }
 
+    /// 各ネットワークの config.json の listen_port を listenPort、listenPort+1…のどれかにする（ID の順）。
+    /// もう割り当ててあるもの（動いているもの）は変えない。
+    private func setPorts() {
+        let nets = dir.appendingPathComponent("networks")
+        let ids = ((try? FileManager.default.contentsOfDirectory(atPath: nets.path)) ?? []).sorted()
+        let range = listenPort..<(listenPort + 16)
+        var configs: [(URL, [String: Any])] = []
+        var used = Set<Int>()
+        for id in ids {
+            let f = nets.appendingPathComponent(id).appendingPathComponent("config.json")
+            guard let d = try? Data(contentsOf: f), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+            if let p = obj["listen_port"] as? Int, range.contains(p), !used.contains(p) {
+                used.insert(p)
+            } else {
+                configs.append((f, obj))
+            }
+        }
+        for (f, var obj) in configs {
+            guard let p = range.first(where: { !used.contains($0) }) else { break }
+            used.insert(p)
+            obj["listen_port"] = p
+            if let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) { try? out.write(to: f) }
+        }
+    }
+
+    /// 試験の操作のファイル（動いている間）。
+    private func controlFiles() {
+        let fm = FileManager.default
+        let newID = dir.appendingPathComponent("ctl-new-id")
+        if fm.fileExists(atPath: newID.path) {
+            try? fm.removeItem(at: newID)
+            var err: NSError?
+            let id = NmeshNewJoinID(dir.path, &err)
+            if err == nil { try? (id + "\n").write(to: dir.appendingPathComponent("npub-new.txt"), atomically: true, encoding: .utf8) }
+        }
+        let join = dir.appendingPathComponent("ctl-join.txt")
+        if let s = try? String(contentsOf: join, encoding: .utf8) {
+            try? fm.removeItem(at: join)
+            invite = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            joinWhileRunning()
+        }
+        let off = dir.appendingPathComponent("ctl-off.txt")
+        if let s = try? String(contentsOf: off, encoding: .utf8) {
+            try? fm.removeItem(at: off)
+            var err: NSError?
+            NmeshSetNetworkEnabled(dir.path, s.trimmingCharacters(in: .whitespacesAndNewlines), false, &err)
+            message = err.map { "off: \($0.localizedDescription)" } ?? "オフにしました"
+            onChange?()
+        }
+    }
+
+    /// 動いている間に参加する（JoinNetwork が、止めずに core に足す。ポートは core が空いているものを選ぶ）。
+    private func joinWhileRunning() {
+        var err: NSError?
+        NmeshJoinNetwork(dir.path, invite, &err)
+        message = err.map { "join: \($0.localizedDescription)" } ?? "参加しました（止めずに）"
+        onChange?()
+    }
+
     private var ticks = 0
 
     private func tick() {
+        controlFiles()
         let core = NmeshNodeStatus()
         ticks += 1
         if ticks % 2 == 1 { writeStatus(core: core) }
