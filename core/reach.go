@@ -20,6 +20,7 @@ type reachTun struct {
 	tun.Device
 	allowed *atomic.Pointer[map[netip.Addr]bool]
 	self    *atomic.Pointer[netip.Addr]
+	dropped atomic.Uint64 // 出入口で捨てた数（テストと調べもの用）
 }
 
 func (t *reachTun) selfAddr() (netip.Addr, bool) {
@@ -45,6 +46,7 @@ func (t *reachTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 		for i := 0; i < n; i++ {
 			src, ok := packetSrc(bufs[i][offset : offset+sizes[i]])
 			if !ok || src != self {
+				t.dropped.Add(1)
 				continue
 			}
 			if k != i {
@@ -77,11 +79,14 @@ func (t *reachTun) Write(bufs [][]byte, offset int) (int, error) {
 	keep := bufs
 	for i, b := range bufs {
 		if !ok(b) {
+			t.dropped.Add(1)
 			// 捨てるものがあるときだけ、残すものを別に集める（ふだんはそのまま渡す）
 			keep = append([][]byte(nil), bufs[:i]...)
 			for _, b := range bufs[i+1:] {
 				if ok(b) {
 					keep = append(keep, b)
+				} else {
+					t.dropped.Add(1)
 				}
 			}
 			break
