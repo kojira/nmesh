@@ -36,7 +36,11 @@ func Migrate(dir string) (bool, error) {
 }
 
 // needsMigrate は、一番上に keys.json があるか（networks/ があっても、途中で止まった続きをする）。
+// ネットワークの状態ディレクトリ（networks/<ID>/、ここにも keys.json がある）は移さない。
 func needsMigrate(dir string) bool {
+	if topOf(dir) != "" {
+		return false
+	}
 	_, err := os.Stat(filepath.Join(dir, "keys.json"))
 	return err == nil
 }

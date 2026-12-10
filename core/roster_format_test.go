@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"slices"
 	"testing"
 
@@ -204,4 +205,28 @@ func flattenToMainFormat(t *testing.T, dir string) {
 	os.RemoveAll(filepath.Join(dir, networksDir))
 	os.RemoveAll(filepath.Join(dir, pendingDir))
 	saveJSON(filepath.Join(dir, "config.json"), cfg, 0600)
+}
+
+// ネットワークの状態ディレクトリ（networks/<ID>/、keys.json がある）を Migrate に渡しても、移さない
+// （CLI の admin add が、ネットワークのディレクトリで Migrate を呼んでいた）。
+func TestMigrateIgnoresNetworkDir(t *testing.T) {
+	top := t.TempDir()
+	if _, err := Init(top); err != nil {
+		t.Fatal(err)
+	}
+	r, err := AdminCreate(top, "mac", "home", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nd := NetDir(top, r.Roster.Network)
+	if moved, err := Migrate(nd); moved || err != nil {
+		t.Fatal("ネットワークのディレクトリを移した", moved, err)
+	}
+	if err := Admin(nd, []string{"add", Npub(r.Roster.Admins[0]), "x"}); err == nil || strings.Contains(err.Error(), "鍵がありません") {
+		// 同じ鍵（自分）は足せないが、鍵がないエラーにはならない
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(nd, "keys.json")); err != nil {
+		t.Fatal("鍵が動いた", err)
+	}
 }
