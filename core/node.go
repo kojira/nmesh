@@ -200,8 +200,22 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 }
 
 // conflictFor は、ネットワーク id の名簿 r が、この端末のほかのネットワークと LAN にぶつからないか（§21.2）。
+// ほかのネットワークは、先に参加したものだけと比べる（前の版の招待で範囲が分からず、名簿でぶつかったとき、
+// 後から入った方だけを止める。起動の順によらず、同じ方が止まる）。
 func (n *Node) conflictFor(id string, r *Roster) error {
-	others, _ := ListNetworks(n.top)
+	all, _ := ListNetworks(n.top)
+	var self NetEntry
+	for _, e := range all {
+		if e.ID == id {
+			self = e
+		}
+	}
+	var others []NetEntry
+	for _, e := range all {
+		if e.ID != id && (e.joined.Before(self.joined) || e.joined.Equal(self.joined) && e.ID < id) {
+			others = append(others, e)
+		}
+	}
 	n.mu.Lock()
 	for i := range others {
 		if run := n.nets[others[i].ID]; run != nil {
@@ -217,10 +231,19 @@ func (n *Node) conflictFor(id string, r *Roster) error {
 }
 
 // ownIPs は、この端末の各ネットワークでの自分の IP（LAN の検査から除く、nmesh 自身が作ったもの）。
+// 動いていないネットワークの IP も（オフにした直後や iOS の設定のやり直しの前は、まだインターフェースに残る）。
 func (n *Node) ownIPs() []netip.Prefix {
+	var out []netip.Prefix
+	l, _ := ListNetworks(n.top)
+	for _, e := range l {
+		if e.Me != nil {
+			if a, err := netip.ParseAddr(e.Me.IP); err == nil {
+				out = append(out, netip.PrefixFrom(a, 32))
+			}
+		}
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var out []netip.Prefix
 	for _, r := range n.nets {
 		if a := r.m.selfIP.Load(); a != nil {
 			out = append(out, netip.PrefixFrom(*a, 32))

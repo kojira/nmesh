@@ -64,6 +64,7 @@ type NetEntry struct {
 	Conflict string  `json:"conflict,omitempty"` // 起動中のときだけ（Node.Networks）
 	Peers    int     `json:"peers_connected"`    // 起動中のときだけ
 	Running  bool    `json:"running"`
+	joined   time.Time // keys.json の時刻（参加した順。名簿でぶつかったとき、後から入った方を止める）
 }
 
 // ListNetworks は top の networks/ を読む（ID の順）。必要なら先に移り方をする。
@@ -97,6 +98,9 @@ func readNetEntry(dir string) (NetEntry, error) {
 	}
 	ne := NetEntry{ID: filepath.Base(dir), Dir: dir, Enabled: st.Cfg.enabled(), Npub: Npub(st.Pub), Port: st.Cfg.ListenPort,
 		TunName: st.Cfg.TunName, CIDR: st.Cfg.CIDR, Domain: st.Cfg.Domain, IsAdmin: IsAdmin(dir)}
+	if fi, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
+		ne.joined = fi.ModTime()
+	}
 	var ev nostr.Event
 	if loadJSON(filepath.Join(dir, "roster-event.json"), &ev) == nil {
 		if r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now()); err == nil {
