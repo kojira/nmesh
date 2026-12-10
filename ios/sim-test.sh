@@ -87,18 +87,20 @@ echo "アプリの鍵を作りました（状態はアプリのコンテナの L
 go build -C "$ROOT" -o "$TMP/nmesh" .
 MAC="$TMP/mac"
 "$TMP/nmesh" --dir "$MAC" init >/dev/null
-"$TMP/nmesh" --dir "$MAC" admin create macnode >/dev/null
-python3 - "$MAC/config.json" "$MAC_PORT" <<'EOF'
+"$TMP/nmesh" --dir "$MAC" admin create macnode >/dev/null # 範囲は乱数の /16（この Mac の常駐の 10.77 と重ならない）
+MACNET=$(ls "$MAC/networks") # 状態ディレクトリの形は networks/<ID>/（DESIGN §21.6）
+python3 - "$MAC" "$MACNET" "$MAC_PORT" <<'EOF'
 import json, sys
-p, port = sys.argv[1], int(sys.argv[2])
-c = json.load(open(p))
-c.update(listen_port=port, mode="userspace", socks="127.0.0.1:%d" % (port + 1), dns="")
-json.dump(c, open(p, "w"), indent=2)
+top, net, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+def upd(p, **kw):
+    c = json.load(open(p)); c.update(kw); json.dump(c, open(p, "w"), indent=2)
+upd(top + "/config.json", mode="userspace", socks="127.0.0.1:%d" % (port + 1), dns="")
+upd(top + "/networks/" + net + "/config.json", listen_port=port)
 EOF
 NMESH_DEBUG_MEM=1 "$TMP/nmesh" --dir "$MAC" up >"$TMP/mac.log" 2>&1 &
 MACPID=$!
 "$TMP/nmesh" --dir "$MAC" admin add "$NPUB" sim1 | grep -o 'nmesh-invite:[A-Za-z0-9_-]*' >"$STATE/invite.txt"
-MESHIP=$(python3 -c 'import json,sys; print([m["ip"] for m in json.load(open(sys.argv[1]))["members"] if m["name"]=="macnode"][0])' "$MAC/admin-roster.json")
+MESHIP=$(python3 -c 'import json,sys; print([m["ip"] for m in json.load(open(sys.argv[1]))["members"] if m["name"]=="macnode"][0])' "$MAC/networks/$MACNET/admin-roster.json")
 echo "Mac のノード: macnode $MESHIP（userspace、UDP $MAC_PORT）"
 
 # ---- アプリで join → Start、Mac へ ping ----
@@ -108,10 +110,11 @@ report() {
 	python3 - "$STATE/debug-status.json" "$1" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
-c = d.get("core") or {}
+node = d.get("core") or {}
+c = (node.get("networks") or [{}])[0] # すべてのネットワークの状態（§21）。この試験では1つ
 me = c.get("me") or {}
 mb = lambda v: "%.1fMB" % (v / 1048576)
-mem = c.get("mem") or {}
+mem = node.get("mem") or {}
 print("[%s] 自分 %s %s  名簿 v%s  外から見えた住所 %d 件" % (sys.argv[2], me.get("name", "-"), me.get("ip", "-"), c.get("roster_version"), len(c.get("external") or [])))
 for p in c.get("peers") or []:
     print("  %-10s %-10s %-6s 候補 %2d  rx %d tx %d  ハンドシェイク %s" % (p["name"], p["ip"], p["state"], p["cands"], p["rx_bytes"], p["tx_bytes"], p.get("last_handshake", "-")))
@@ -124,7 +127,7 @@ connected() {
 	python3 - "$STATE/debug-status.json" <<'EOF' 2>/dev/null
 import json, sys
 d = json.load(open(sys.argv[1]))
-ok = any(p.get("rx_bytes", 0) > 0 and p.get("last_handshake") for p in (d.get("core") or {}).get("peers") or [])
+ok = any(p.get("rx_bytes", 0) > 0 and p.get("last_handshake") for n in (d.get("core") or {}).get("networks") or [] for p in n.get("peers") or [])
 sys.exit(0 if ok and d["ping"]["received"] > 0 else 1)
 EOF
 }
