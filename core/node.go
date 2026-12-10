@@ -98,6 +98,7 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 		ready: make(chan struct{}), nets: map[string]*netRun{}}
 	if cfg.Mode == "packetflow" {
 		n.router = NewRouter(TunnelDNSIP, n.dnsAnswer)
+		n.router.SetLogger(n.logf)
 	}
 	// 先に全部を確かめる（ネットワークが1つだけなら、今までどおりここでエラーを返す）
 	var starts []*Mesh
@@ -851,12 +852,12 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 		return nil, err
 	}
 	t := NewPacketTun(m.st.Cfg.MTU)
-	n.router.Add(id, pfx, t)
+	self, _ := netip.ParseAddr(me.IP)
+	n.router.Add(id, pfx, self, t)
 	m.mu.Lock()
 	m.dnsIP = TunnelDNSIP.String()
 	m.mu.Unlock()
-	src, _ := netip.ParseAddr(me.IP)
-	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, src, dst) }
+	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, self, dst) }
 	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, TunnelDNSIP, domain)
 	return t, nil
 }

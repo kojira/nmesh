@@ -23,6 +23,9 @@ type InviteSummary struct {
 	For        string   `json:"for_npub"`   // 招待の宛先の端末（空なら誰でも）
 	Relays     []string `json:"relays"`
 	ForThisDev bool     `json:"for_this_device"` // dir の鍵と宛先が合っているか（dir が空なら false）
+	CIDR       string   `json:"cidr,omitempty"`  // 前の版の招待では空
+	// Conflict は、この端末で参加できない理由（もう入っている、範囲・名前・LAN とぶつかる、§21.2）。dir が一番上のときだけ調べる
+	Conflict string `json:"conflict,omitempty"`
 }
 
 // ParseInvite は招待文字列を読み、確認用の要約を返す。dir（空でもよい）の鍵と宛先を比べる。
@@ -32,7 +35,7 @@ func ParseInvite(dir, s string) (*InviteSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &InviteSummary{Network: iv.Net, Name: iv.Name, Domain: iv.Domain, Device: iv.Device, Admin: Npub(iv.Admin), Relays: iv.Relays}
+	out := &InviteSummary{Network: iv.Net, Name: iv.Name, Domain: iv.Domain, Device: iv.Device, Admin: Npub(iv.Admin), Relays: iv.Relays, CIDR: iv.CIDR}
 	if iv.For != "" {
 		out.For = Npub(iv.For)
 	}
@@ -49,6 +52,7 @@ func ParseInvite(dir, s string) (*InviteSummary, error) {
 					out.ForThisDev = true
 				}
 			}
+			out.Conflict = joinConflict(dir, iv)
 		}
 	}
 	return out, nil

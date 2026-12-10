@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/miekg/dns"
 )
@@ -25,12 +26,19 @@ type Router struct {
 	dnsIP   netip.Addr
 	answer  func(*dns.Msg) *dns.Msg
 	dropped atomic.Uint64
+	// wrongSrc は、宛先のネットワークでの自分の IP でない送り元のパケットの数（§21.10 の確かめ：iOS が、
+	// 範囲 B への接続の送り元に B の自分のアドレスを選ぶか）。reachTun が捨てる。最初の1つと、その後は
+	// 増えるたびに間を空けてログに出す（実機の tunnel.log で見る）。
+	wrongSrc  atomic.Uint64
+	wrongLast atomic.Int64
+	logf      func(string, ...any)
 }
 
 type route struct {
-	id  string
-	pfx netip.Prefix
-	t   *PacketTun
+	id   string
+	pfx  netip.Prefix
+	self netip.Addr // このネットワークでの自分の IP
+	t    *PacketTun
 }
 
 // NewRouter は DNS の答え役（answer）を持つ振り分け役を作る。
@@ -38,12 +46,19 @@ func NewRouter(dnsIP netip.Addr, answer func(*dns.Msg) *dns.Msg) *Router {
 	return &Router{dnsIP: dnsIP, answer: answer}
 }
 
-// Add はネットワーク id の範囲 pfx を、t へ向ける（同じ id があれば置き換える）。
-func (r *Router) Add(id string, pfx netip.Prefix, t *PacketTun) {
+// SetLogger は、送り元の違うパケットを見つけたときのログの出し先（§21.10）。
+func (r *Router) SetLogger(f func(string, ...any)) {
+	r.mu.Lock()
+	r.logf = f
+	r.mu.Unlock()
+}
+
+// Add はネットワーク id の範囲 pfx を、t へ向ける（同じ id があれば置き換える）。self はこのネットワークでの自分の IP。
+func (r *Router) Add(id string, pfx netip.Prefix, self netip.Addr, t *PacketTun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.removeLocked(id)
-	r.routes = append(r.routes, route{id: id, pfx: pfx.Masked(), t: t})
+	r.routes = append(r.routes, route{id: id, pfx: pfx.Masked(), self: self, t: t})
 	t.SetWriter(r.writer)
 }
 
@@ -80,6 +95,9 @@ func (r *Router) SetWriter(w func([]byte)) {
 // Dropped は、どのネットワークにも入らなかったので捨てたパケットの数。
 func (r *Router) Dropped() uint64 { return r.dropped.Load() }
 
+// WrongSource は、宛先のネットワークでの自分の IP でない送り元のパケットの数（§21.10）。
+func (r *Router) WrongSource() uint64 { return r.wrongSrc.Load() }
+
 // errNoRoute は、宛先がどのネットワークの範囲にも入らない。
 var errNoRoute = errors.New("どのネットワークの範囲でもありません")
 
@@ -102,19 +120,40 @@ func (r *Router) Inject(pkt []byte) error {
 		return nil
 	}
 	r.mu.Lock()
-	var t *PacketTun
-	for _, x := range r.routes {
-		if x.pfx.Contains(dst) {
-			t = x.t
+	var hit *route
+	for i := range r.routes {
+		if r.routes[i].pfx.Contains(dst) {
+			hit = &r.routes[i]
 			break
 		}
 	}
+	var t *PacketTun
+	var self netip.Addr
+	if hit != nil {
+		t, self = hit.t, hit.self
+	}
+	logf := r.logf
 	r.mu.Unlock()
 	if t == nil {
 		r.dropped.Add(1)
 		return errNoRoute
 	}
+	if src, ok := packetSrc(pkt); ok && self.IsValid() && src != self {
+		r.noteWrongSource(src, dst, self, logf)
+	}
 	return t.Inject(pkt)
+}
+
+// noteWrongSource は、OS が宛先のネットワークでの自分の IP でない送り元を選んだことを数え、ログに出す（§21.10）。
+// このパケットは、そのネットワークの出口（reachTun）で捨てられる。ログは最初の1つと、その後は1分に1回まで。
+func (r *Router) noteWrongSource(src, dst, self netip.Addr, logf func(string, ...any)) {
+	n := r.wrongSrc.Add(1)
+	now := time.Now().Unix()
+	last := r.wrongLast.Load()
+	if logf == nil || (n > 1 && now-last < 60) || !r.wrongLast.CompareAndSwap(last, now) {
+		return
+	}
+	logf("packetflow: 送り元の違うパケット（§21.10 の確かめ）：%s → %s。このネットワークでの自分の IP は %s。捨てます（これまで %d 個）。続くなら、iOS が送り元のアドレスを宛先で選んでいません", src, dst, self, n)
 }
 
 // tunnelDNSReply は、pkt が dnsIP の UDP 53 宛てなら答えのパケット（捨てるときは nil）と true を返す。
