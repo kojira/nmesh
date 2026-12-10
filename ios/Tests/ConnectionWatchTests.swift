@@ -115,4 +115,25 @@ final class ConnectionWatchTests: XCTestCase {
         XCTAssertEqual(gone.remove, [down[0].identifier])
         XCTAssertTrue(step([mac(true)]).isEmpty)
     }
+
+    /// ネットワークごとに見るとき（§21.7）：同じ相手でも、通知の id はネットワークで分かれる。
+    func testScopeSeparatesIdentifiersPerNetwork() {
+        var home = ConnectionWatch()
+        home.scope = "aaaa"
+        var work = ConnectionWatch()
+        work.scope = "bbbb"
+        var t = now
+        var ids: [String] = []
+        for w in [0, 1] {
+            var watch = w == 0 ? home : work
+            t = now
+            _ = watch.update([mac(true)], now: t, online: true, notifyDisconnected: true, notifyConnected: false)
+            for _ in 0..<20 {
+                t += 15
+                ids += watch.update([mac(false)], now: t, online: true, notifyDisconnected: true, notifyConnected: false).post.map(\.identifier)
+            }
+        }
+        XCTAssertEqual(ids, ["nmesh.conn.aaaa:pk-mac", "nmesh.conn.bbbb:pk-mac"])
+        XCTAssertEqual(ConnectionWatch.identifier(for: ["b", "a"]), "nmesh.conn.a,b") // 分けないときは今までどおり
+    }
 }

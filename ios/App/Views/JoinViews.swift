@@ -77,6 +77,10 @@ struct JoinView: View {
             Section {
                 VStack(spacing: 12) {
                     QRCodeView(text: model.deviceNpub).frame(maxWidth: 220)
+                    if !model.networks.isEmpty {
+                        Text("A new ID for this network. Each network gets its own key for this device.")
+                            .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    }
                     Text(shortKey(model.deviceNpub)).font(.system(.footnote, design: .monospaced))
                 }
                 .frame(maxWidth: .infinity)
@@ -110,7 +114,10 @@ struct JoinView: View {
             }
             .environmentObject(model)
         }
-        .onAppear { takePending() }
+        .onAppear {
+            model.prepareJoinID()
+            takePending()
+        }
         .onReceive(model.$pendingInvite) { _ in takePending() }
     }
 
@@ -146,6 +153,7 @@ struct JoinConfirmView: View {
     @EnvironmentObject var model: AppModel
     @State private var summary: InviteSummary?
     @State private var error: String?
+    @State private var joining = false
 
     var body: some View {
         Form {
@@ -153,6 +161,7 @@ struct JoinConfirmView: View {
                 Section {
                     LabeledRow(title: "Network", value: s.name.isEmpty ? s.network : s.name)
                     LabeledRow(title: "Domain", value: s.domain.isEmpty ? "—" : s.domain)
+                    if let c = s.cidr, !c.isEmpty { LabeledRow(title: "Address range", value: c) }
                     CopyRow(title: "Owner", value: s.admin_npub, display: shortKey(s.admin_npub))
                     LabeledRow(title: "This device's name", value: s.device.isEmpty ? "—" : s.device)
                 } footer: {
@@ -161,11 +170,18 @@ struct JoinConfirmView: View {
                 if !s.for_this_device {
                     Section { ErrorText(title: "This invite is for a different device", detail: nil) }
                 }
+                if let c = s.conflict, !c.isEmpty {
+                    Section { ErrorText(title: "This network can't be added to this iPhone", detail: c) }
+                }
                 Section {
-                    Button { join() } label: { Text("Join").bold().frame(maxWidth: .infinity) }
-                        .disabled(!s.for_this_device)
+                    Button { Task { await join() } } label: { Text("Join").bold().frame(maxWidth: .infinity) }
+                        .disabled(!s.for_this_device || !(s.conflict ?? "").isEmpty || joining)
                 } footer: {
-                    Text("iOS asks once to add a VPN configuration.")
+                    if model.networks.isEmpty {
+                        Text("iOS asks once to add a VPN configuration.")
+                    } else {
+                        Text("Your other networks keep running.")
+                    }
                 }
             }
             if let error { Section { ErrorText(title: "Couldn't join", detail: error) } }
@@ -176,8 +192,12 @@ struct JoinConfirmView: View {
         }
     }
 
-    private func join() {
-        do { try model.join(invite) } catch { self.error = error.localizedDescription }
+    private func join() async {
+        joining = true
+        defer { joining = false }
+        do {
+            if try await model.join(invite) { model.networkError = tooManyMessage }
+        } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -192,4 +212,10 @@ struct LabeledRow: View {
             Text(value).multilineTextAlignment(.trailing)
         }
     }
+}
+
+/// 参加した・作ったが、オンのネットワークが多すぎてオフで足したとき（§21.7 の 4 つまで）。
+var tooManyMessage: String {
+    String(format: NSLocalizedString("Added, but turned off: up to %lld networks can be on at the same time. Turn another one off first.", comment: ""),
+           Int64(NetworkLimits.maxEnabled))
 }

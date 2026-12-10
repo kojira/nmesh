@@ -36,6 +36,8 @@ struct ConnectionWatch {
         case down
     }
 
+    /// ネットワーク ID（通知の id をネットワークごとに分ける、§21.7）。空なら分けない。
+    var scope = ""
     var threshold: TimeInterval = 180
     var minInterval: TimeInterval = 60
 
@@ -44,7 +46,9 @@ struct ConnectionWatch {
     private var downNotice: [String: String] = [:]
     private var lastDownPost: Date?
 
-    static func identifier(for ids: [String]) -> String { "nmesh.conn." + ids.sorted().joined(separator: ",") }
+    static func identifier(for ids: [String], scope: String = "") -> String {
+        "nmesh.conn." + (scope.isEmpty ? "" : scope + ":") + ids.sorted().joined(separator: ",")
+    }
 
     mutating func update(_ peers: [Peer], now: Date, online: Bool, notifyDisconnected: Bool, notifyConnected: Bool) -> Output {
         var out = Output()
@@ -96,14 +100,14 @@ struct ConnectionWatch {
         }
 
         if !wentDown.isEmpty {
-            let id = Self.identifier(for: wentDown.map(\.id))
+            let id = Self.identifier(for: wentDown.map(\.id), scope: scope)
             for p in wentDown { downNotice[p.id] = id }
             out.post.append(Notice(kind: .disconnected, names: wentDown.map(\.name), identifier: id))
             lastDownPost = now
         }
         if !cameBack.isEmpty {
             // 戻った相手がみな同じ切れたの通知に入っていて、その通知の相手が全員戻ったなら、同じ identifier で置き換える
-            var id = Self.identifier(for: cameBack.map(\.id))
+            var id = Self.identifier(for: cameBack.map(\.id), scope: scope)
             let olds = Set(noticeOfCameBack.values)
             if olds.count == 1, noticeOfCameBack.count == cameBack.count, let old = olds.first, !downNotice.values.contains(old) {
                 id = old

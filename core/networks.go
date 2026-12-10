@@ -58,6 +58,7 @@ type NetEntry struct {
 	Enabled  bool      `json:"enabled"`
 	Npub     string    `json:"device_npub"`
 	Me       *Member   `json:"me,omitempty"`
+	Members  int       `json:"members"` // 手元の名簿のメンバーの数（自分を含む。名簿がまだなければ 0）
 	Port     int       `json:"listen_port"`
 	TunName  string    `json:"tun_name,omitempty"`
 	IsAdmin  bool      `json:"is_admin"`
@@ -106,6 +107,7 @@ func readNetEntry(dir string) (NetEntry, error) {
 		if r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now()); err == nil {
 			ne.Name, ne.Domain, ne.CIDR = r.Name, r.Domain, r.CIDR
 			ne.Me = r.member(st.Pub)
+			ne.Members = len(r.Members)
 		}
 	}
 	return ne, nil

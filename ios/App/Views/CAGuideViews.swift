@@ -1,12 +1,18 @@
 import SwiftUI
 
-/// ホームのカード：ネットワークに CA があり、この iPhone がまだ信頼していなければ出す。
+/// ホームのカード：ネットワークに CA があり、この iPhone がまだ信頼していなければ出す（ネットワークごと、§21.7）。
 struct CAGuideCard: View {
+    /// ネットワーク ID（nil なら、ネットワークが1つだけのときのそれ）。
+    var net: String?
+    /// 一覧に出すとき、どのネットワークの CA か。
+    var networkName: String?
+
     var body: some View {
-        NavigationLink(destination: CAGuideView()) {
+        NavigationLink(destination: CAGuideView(net: net)) {
             HStack(spacing: 12) {
                 Image(systemName: "lock.shield").font(.title2).foregroundColor(.accentColor).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
+                    if let networkName { Text(verbatim: networkName).font(.footnote.weight(.semibold)).foregroundColor(.secondary) }
                     Text("Make devices open in Safari (once)").font(.body.weight(.semibold))
                     Text("Trust this network's certificate so https://<device>.<domain>/ opens without warnings.")
                         .font(.footnote).foregroundColor(.secondary)
@@ -47,6 +53,8 @@ struct CAGuideView: View {
     enum Kind { case network, localSigner }
 
     var kind: Kind = .network
+    /// ネットワークの CA のとき、どのネットワークか（nil なら開いているネットワーク）。
+    var net: String?
     @EnvironmentObject var model: AppModel
     @State private var info: CAInfo?
     @State private var loadError: String?
@@ -80,6 +88,7 @@ struct CAGuideView: View {
                 }
             }
             .onAppear {
+                if kind == .network, let net, model.selected != net { model.selected = net }
                 load()
                 autoCheck()
                 #if DEBUG
@@ -153,6 +162,9 @@ struct CAGuideView: View {
     }
 
     private func domain(_ info: CAInfo) -> String { info.dns?.first ?? model.roster?.domain ?? "" }
+
+    /// このネットワークの ID（一覧のカードから開いたときはそのネットワーク、ほかは開いているネットワーク）。
+    private var network: String? { net ?? model.selected }
 
     // ---- 指紋 ----
 
@@ -292,7 +304,7 @@ struct CAGuideView: View {
 
     private func load() {
         do {
-            info = try kind == .localSigner ? Core.localCAInfo() : Core.caInfo()
+            info = try kind == .localSigner ? Core.localCAInfo() : Core.caInfo(net: network)
             loadError = nil
         } catch {
             loadError = error.localizedDescription
@@ -302,7 +314,7 @@ struct CAGuideView: View {
     /// プロファイルを 127.0.0.1 で 2 分だけ出し、Safari で開く。アプリが裏に回っても答えられるよう、少しの間だけ動き続ける。
     private func openProfile() {
         do {
-            let url = try kind == .localSigner ? Core.serveLocalCAProfile(seconds: 120) : Core.serveCAProfile(seconds: 120)
+            let url = try kind == .localSigner ? Core.serveLocalCAProfile(seconds: 120) : Core.serveCAProfile(seconds: 120, net: network)
             let app = UIApplication.shared
             var task = UIBackgroundTaskIdentifier.invalid
             task = app.beginBackgroundTask(withName: "ca-profile") { app.endBackgroundTask(task) }
@@ -317,7 +329,7 @@ struct CAGuideView: View {
 
     private func saveToFiles() {
         do {
-            let data = try kind == .localSigner ? Core.localCAProfile() : Core.caProfile()
+            let data = try kind == .localSigner ? Core.localCAProfile() : Core.caProfile(net: network)
             let name = kind == .localSigner ? "nmesh-local-ca.mobileconfig" : "nmesh-ca.mobileconfig"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
@@ -345,7 +357,7 @@ struct CAGuideView: View {
         checking = true
         defer {
             checking = false
-            if kind == .localSigner { model.refreshLocalCATrust() } else { model.refreshCATrust() }
+            if kind == .localSigner { model.refreshLocalCATrust() } else { model.refreshCATrust(); model.refreshAllCATrust() }
         }
         let der = info.der
         let local = await Task.detached { CATrust.evaluate(der: der) }.value

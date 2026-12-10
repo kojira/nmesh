@@ -10,7 +10,8 @@ import SwiftUI
 ///
 /// 起動引数（`xcrun simctl launch <udid> <NMESH_BUNDLE_ID> -nmeshAuto 1 ...`）:
 ///   -nmeshAuto 1          起動したら init（鍵がなければ）→ invite.txt があれば join → Start
-///   -nmeshPing <IPv4>     名簿を受け取ったら、この宛先へ ICMP エコーを送り続ける
+///   -nmeshPing <IPv4>[,<IPv4>…]  名簿を受け取ったら、この宛先へ ICMP エコーを送り続ける（カンマで区切ると、どれにも。
+///                         送り元は、宛先の範囲のネットワークでの自分の IP）
 ///   -nmeshPingSize <n>    ICMP のデータの大きさ（既定 56、最大 1200）
 ///   -nmeshPingInterval <秒> ping の間隔（既定 1、0.01 まで）
 ///   -nmeshPingBurst <n>   1回に送る数（既定 1。メモリを測るときに流す量を増やす）
@@ -20,6 +21,8 @@ import SwiftUI
 ///   -nmeshLocalSigner 1             メッシュなしで、この iPhone の中の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870）
 ///                                   だけをアプリの中で始め、bunker:// を local-bunker.txt（ws://）と local-bunker-tls.txt（wss://）
 ///                                   に書く（sim-local-signer-test.sh）
+///   invite.txt、invite2.txt… があれば、それぞれで参加する（2つのネットワーク、§21）
+///   -nmeshNet <ID>        そのネットワークを開いて出す
 ///   owner-import.txt があれば、起動時にその nsec を本人の鍵として取り込み、消す（試験用の使い捨ての鍵だけ）
 /// 状態ディレクトリは StateDirectory（今はアプリのコンテナの Library/Application Support/nmesh）。
 /// そこへ npub.txt（-nmeshAuto のとき）と debug-status.json（2秒ごと）を書く。
@@ -37,7 +40,7 @@ final class DebugRunner: ObservableObject {
 
     private var timer: Timer?
     private let pinger = DebugPinger()
-    private var pingTarget: String?
+    private var pingTargets: [String] = []
     private var startedAt: Date?
     private var pingInterval: TimeInterval = 1
     private var pingBurst = 1
@@ -88,7 +91,7 @@ final class DebugRunner: ObservableObject {
         guard !autoRan else { return }
         autoRan = true
         let d = UserDefaults.standard
-        pingTarget = d.string(forKey: "nmeshPing")
+        pingTargets = (d.string(forKey: "nmeshPing") ?? "").split(separator: ",").map(String.init)
         let size = d.integer(forKey: "nmeshPingSize")
         if size > 0 { pinger.payloadSize = min(size, 1200) }
         let interval = d.double(forKey: "nmeshPingInterval")
@@ -101,11 +104,13 @@ final class DebugRunner: ObservableObject {
         loadID() // 初めての起動なら、AppModel が先に鍵を作っている
         if npub.isEmpty { initKeys() }
         try? (npub + "\n").write(to: dir.appendingPathComponent("npub.txt"), atomically: true, encoding: .utf8)
-        let inviteFile = dir.appendingPathComponent("invite.txt")
-        if let s = try? String(contentsOf: inviteFile, encoding: .utf8) {
-            invite = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            if join() {
-                try? FileManager.default.removeItem(at: inviteFile) // 一度使った招待は消す
+        for name in ["invite.txt", "invite2.txt", "invite3.txt"] {
+            let inviteFile = dir.appendingPathComponent(name)
+            if let s = try? String(contentsOf: inviteFile, encoding: .utf8) {
+                invite = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if join() {
+                    try? FileManager.default.removeItem(at: inviteFile) // 一度使った招待は消す
+                }
             }
         }
         start()
@@ -123,11 +128,21 @@ final class DebugRunner: ObservableObject {
     @discardableResult
     func join() -> Bool {
         var err: NSError?
-        NmeshJoin(dir.path, invite.trimmingCharacters(in: .whitespacesAndNewlines), &err)
+        NmeshJoinNetwork(dir.path, invite.trimmingCharacters(in: .whitespacesAndNewlines), &err)
         if let err { message = "join: \(err.localizedDescription)"; return false }
         message = "参加の設定をしました"
+        networksChanged()
         onChange?()
         return true
+    }
+
+    /// 参加・作る・抜けるのあと：動いている core に、足す・外すを知らせる（止めずに）。
+    func networksChanged() {
+        guard running else { return }
+        DispatchQueue.global().async {
+            var err: NSError?
+            NmeshReloadNetworks(&err)
+        }
     }
 
     func start() {
@@ -150,7 +165,7 @@ final class DebugRunner: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        if pingTarget != nil {
+        if !pingTargets.isEmpty {
             pingTimer = Timer.scheduledTimer(withTimeInterval: pingInterval, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.ping() }
             }
@@ -160,7 +175,9 @@ final class DebugRunner: ObservableObject {
     }
 
     private func ping() {
-        if let target = pingTarget, let me = Self.myIP(NmeshStatus()) {
+        let st = NmeshNodeStatus()
+        for target in pingTargets {
+            guard let me = Self.myIP(st, for: target) else { continue }
             for _ in 0..<pingBurst { pinger.send(from: me, to: target) }
         }
     }
@@ -189,7 +206,7 @@ final class DebugRunner: ObservableObject {
     private var ticks = 0
 
     private func tick() {
-        let core = NmeshStatus()
+        let core = NmeshNodeStatus()
         ticks += 1
         if ticks % 2 == 1 { writeStatus(core: core) }
         summary = Self.summarize(core) + "\n" + pinger.summary()
@@ -211,20 +228,34 @@ final class DebugRunner: ObservableObject {
         }
     }
 
-    static func myIP(_ core: String) -> String? {
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(core.utf8)) as? [String: Any],
-              let me = obj["me"] as? [String: Any], obj["dns_ip"] != nil else { return nil }
-        return me["ip"] as? String
+    /// target の範囲のネットワークでの自分の IP（名簿に自分が載り、動いているときだけ）。
+    static func myIP(_ core: String, for target: String) -> String? {
+        guard let st = NodeStatusSnapshot.decode(core), st.dns_ip != nil else { return nil }
+        for n in st.networkList where n.ready {
+            guard let cidr = n.cidr, let me = n.me, inRange(target, cidr) else { continue }
+            return me.ip
+        }
+        return nil
+    }
+
+    static func inRange(_ ip: String, _ cidr: String) -> Bool {
+        let parts = cidr.split(separator: "/")
+        guard parts.count == 2, let bits = Int(parts[1]), let a = DebugPinger.ipv4(ip), let b = DebugPinger.ipv4(String(parts[0])) else { return false }
+        let v = { (x: [UInt8]) in x.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } }
+        let m: UInt32 = bits == 0 ? 0 : ~UInt32(0) << UInt32(32 - bits)
+        return v(a) & m == v(b) & m
     }
 
     static func summarize(_ core: String) -> String {
         guard let obj = try? JSONSerialization.jsonObject(with: Data(core.utf8)) as? [String: Any] else { return core }
         var lines: [String] = []
-        let me = (obj["me"] as? [String: Any]).map { "\($0["name"] ?? "") \($0["ip"] ?? "")" } ?? "（名簿を待っています）"
-        lines.append("自分: \(me)  名簿 v\(obj["roster_version"] ?? 0)  UDP \(obj["listen_port"] ?? 0)")
-        lines.append("外から見えた住所: \((obj["external"] as? [String])?.joined(separator: ", ") ?? "-")")
-        for p in obj["peers"] as? [[String: Any]] ?? [] {
-            lines.append("\(p["name"] ?? "") \(p["ip"] ?? "") \(p["state"] ?? "") 候補 \(p["cands"] ?? 0) rx \(p["rx_bytes"] ?? 0) tx \(p["tx_bytes"] ?? 0)")
+        for net in obj["networks"] as? [[String: Any]] ?? [] {
+            let me = (net["me"] as? [String: Any]).map { "\($0["name"] ?? "") \($0["ip"] ?? "")" } ?? "（名簿を待っています）"
+            lines.append("[\(net["name"] ?? net["network"] ?? "")] 自分: \(me)  名簿 v\(net["roster_version"] ?? 0)  UDP \(net["listen_port"] ?? 0)\((net["enabled"] as? Bool) == false ? "  オフ" : "")")
+            lines.append("  外から見えた住所: \((net["external"] as? [String])?.joined(separator: ", ") ?? "-")")
+            for p in net["peers"] as? [[String: Any]] ?? [] {
+                lines.append("  \(p["name"] ?? "") \(p["ip"] ?? "") \(p["state"] ?? "") 候補 \(p["cands"] ?? 0) rx \(p["rx_bytes"] ?? 0) tx \(p["tx_bytes"] ?? 0)")
+            }
         }
         if let mem = obj["mem"] as? [String: Any] {
             let mb = { (k: String) in String(format: "%.1f", Double(mem[k] as? Int ?? 0) / 1_048_576) }
@@ -252,6 +283,8 @@ final class DebugRunner: ObservableObject {
 final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendable {
     private let lock = NSLock()
     private var sent = 0, received = 0, otherPackets = 0, rxBytes = 0
+    /// 宛先ごとの送った数・返ってきた数（2つのネットワークの試験、sim-multinet-test.sh）。
+    private var sentTo: [String: Int] = [:], receivedFrom: [String: Int] = [:]
     private var seq: UInt16 = 0
     private var sentAt: [UInt16: Date] = [:]
     private var lastRTT: Double = 0, minRTT: Double = 0, maxRTT: Double = 0, sumRTT: Double = 0
@@ -265,6 +298,7 @@ final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendabl
         let s = seq
         sentAt[s] = Date()
         sent += 1
+        sentTo[to, default: 0] += 1
         lock.unlock()
         let pkt = Self.echoRequest(src: src, dst: dst, ident: ident, seq: s, payload: payloadSize)
         NmeshWritePacket(pkt, nil)
@@ -283,6 +317,7 @@ final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendabl
               UInt16(b[ihl + 4]) << 8 | UInt16(b[ihl + 5]) == ident else { otherPackets += 1; return }
         let s = UInt16(b[ihl + 6]) << 8 | UInt16(b[ihl + 7])
         guard let t = sentAt.removeValue(forKey: s) else { return }
+        receivedFrom[b[12..<16].map(String.init).joined(separator: "."), default: 0] += 1
         let rtt = Date().timeIntervalSince(t) * 1000
         received += 1
         lastRTT = rtt
@@ -296,7 +331,7 @@ final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendabl
         lock.lock()
         defer { lock.unlock() }
         return ["sent": sent, "received": received, "other_packets": otherPackets, "rx_bytes": rxBytes,
-                "payload": payloadSize,
+                "payload": payloadSize, "sent_to": sentTo, "received_from": receivedFrom,
                 "rtt_ms": ["last": lastRTT, "min": minRTT, "max": maxRTT, "avg": received > 0 ? sumRTT / Double(received) : 0]]
     }
 

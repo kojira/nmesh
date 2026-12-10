@@ -74,6 +74,7 @@ targets:
       - Tests
       - Shared/SignerRequestStore.swift
       - Shared/ConnectionWatch.swift
+      - Shared/NetworkModel.swift
       - App/CATrust.swift
       - App/ReachSelection.swift
     settings:

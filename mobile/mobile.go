@@ -135,11 +135,23 @@ func NodeStatus() string {
 	return string(n.Status())
 }
 
-// Running は、core が起動しているか。
-func Running() bool {
+// Running は、core が起動していて、まだ止まっていないか（動いているネットワークが全部エラーで止まると、core も止まる）。
+func Running() bool { return liveNode() != nil }
+
+// liveNode は、止まっていない core（なければ nil）。
+func liveNode() *core.Node {
 	mu.Lock()
-	defer mu.Unlock()
-	return node != nil
+	n := node
+	mu.Unlock()
+	if n == nil {
+		return nil
+	}
+	select {
+	case <-n.Done():
+		return nil
+	default:
+		return n
+	}
 }
 
 // ---- ネットワークの一覧、オン・オフ、参加・作る・抜ける（DESIGN §21.7）----
@@ -150,9 +162,7 @@ const MaxEnabledNetworks = 4
 // Networks は、この端末のネットワークの一覧（core.NetEntry の JSON 配列）。起動中なら、動いているか・
 // つながっている数・ぶつかりも入る。
 func Networks(stateDir string) (string, error) {
-	mu.Lock()
-	n := node
-	mu.Unlock()
+	n := liveNode()
 	if n != nil {
 		return toJSON(nonNil(n.Networks()), nil)
 	}
@@ -183,9 +193,7 @@ func SetNetworkEnabled(stateDir, id string, on bool) error {
 			return err
 		}
 	}
-	mu.Lock()
-	n := node
-	mu.Unlock()
+	n := liveNode()
 	if n != nil {
 		return n.SetEnabled(id, on)
 	}
@@ -257,9 +265,7 @@ func CreateNetwork(stateDir, deviceName, netName, domain string) (string, error)
 // LeaveNetwork はネットワーク id から抜ける（networks/<ID>/ を鍵ごと消す）。起動中なら、先にそれだけを止める。
 // ほかのネットワークと署名役は動き続ける。
 func LeaveNetwork(stateDir, id string) error {
-	mu.Lock()
-	n := node
-	mu.Unlock()
+	n := liveNode()
 	if n != nil {
 		if err := n.SetEnabled(id, false); err != nil {
 			return err
@@ -275,9 +281,7 @@ func LeaveNetwork(stateDir, id string) error {
 // ReloadNetworks は、状態ディレクトリを読み直し、足されたネットワークを起動し、なくなった・オフのものを止める
 // （アプリが参加・作る・抜けるをしたあと、拡張が呼ぶ）。起動していなければ何もしない。
 func ReloadNetworks() error {
-	mu.Lock()
-	n := node
-	mu.Unlock()
+	n := liveNode()
 	if n == nil {
 		return nil
 	}
