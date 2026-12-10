@@ -77,16 +77,23 @@ func (m *Mesh) startDNS(addr string) error {
 	return nil
 }
 
+// resolverDir は macOS の、ドメインごとの問い合わせ先のディレクトリ（テストで差し替える）。
+var resolverDir = "/etc/resolver"
+
 // installResolver は OS に「このドメインだけ nmesh の DNS に聞く」と設定する（root が必要）。
+// ネットワークごとに1つ（/etc/resolver/<ドメイン>、§21.3）。後片付けは、そのファイルだけを消す。
 // 戻り値は後片付けの関数。
 func installResolver(domain, host string, port int, iface string) (func(), error) {
 	switch runtime.GOOS {
 	case "darwin":
-		p := filepath.Join("/etc/resolver", domain)
+		if domain == "" || strings.ContainsAny(domain, "/\\") {
+			return nil, fmt.Errorf("ドメインが不正: %q", domain)
+		}
+		p := filepath.Join(resolverDir, domain)
 		if b, err := os.ReadFile(p); err == nil && !strings.Contains(string(b), "# nmesh") {
 			return nil, fmt.Errorf("%s は nmesh 以外が作ったファイルなので触りません", p)
 		}
-		os.MkdirAll("/etc/resolver", 0755)
+		os.MkdirAll(resolverDir, 0755)
 		body := fmt.Sprintf("# nmesh\nnameserver %s\nport %d\n", host, port)
 		if err := os.WriteFile(p, []byte(body), 0644); err != nil {
 			return nil, err

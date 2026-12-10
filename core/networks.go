@@ -50,20 +50,20 @@ func pendingKeyDir(top string, k Keys) (string, error) {
 
 // NetEntry は、この端末の1つのネットワーク（起動していなくても読める）。
 type NetEntry struct {
-	ID       string  `json:"id"`
-	Dir      string  `json:"-"`
-	Name     string  `json:"name,omitempty"`
-	Domain   string  `json:"domain,omitempty"`
-	CIDR     string  `json:"cidr,omitempty"`
-	Enabled  bool    `json:"enabled"`
-	Npub     string  `json:"device_npub"`
-	Me       *Member `json:"me,omitempty"`
-	Port     int     `json:"listen_port"`
-	TunName  string  `json:"tun_name,omitempty"`
-	IsAdmin  bool    `json:"is_admin"`
-	Conflict string  `json:"conflict,omitempty"` // 起動中のときだけ（Node.Networks）
-	Peers    int     `json:"peers_connected"`    // 起動中のときだけ
-	Running  bool    `json:"running"`
+	ID       string    `json:"id"`
+	Dir      string    `json:"-"`
+	Name     string    `json:"name,omitempty"`
+	Domain   string    `json:"domain,omitempty"`
+	CIDR     string    `json:"cidr,omitempty"`
+	Enabled  bool      `json:"enabled"`
+	Npub     string    `json:"device_npub"`
+	Me       *Member   `json:"me,omitempty"`
+	Port     int       `json:"listen_port"`
+	TunName  string    `json:"tun_name,omitempty"`
+	IsAdmin  bool      `json:"is_admin"`
+	Conflict string    `json:"conflict,omitempty"` // 起動中のときだけ（Node.Networks）
+	Peers    int       `json:"peers_connected"`    // 起動中のときだけ
+	Running  bool      `json:"running"`
 	joined   time.Time // keys.json の時刻（参加した順。名簿でぶつかったとき、後から入った方を止める）
 }
 
@@ -122,6 +122,9 @@ func SelectNetwork(top, sel string) (NetEntry, error) {
 	}
 	return selectFrom(l, sel)
 }
+
+// SelectFrom は、l から --net で選ぶ（SelectNetwork と同じ選び方。status.json の一覧など、ディレクトリを読めないとき）。
+func SelectFrom(l []NetEntry, sel string) (NetEntry, error) { return selectFrom(l, sel) }
 
 func selectFrom(l []NetEntry, sel string) (NetEntry, error) {
 	if len(l) == 0 {

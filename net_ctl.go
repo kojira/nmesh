@@ -204,7 +204,12 @@ func statusCmd(dir, netSel string) error {
 	}
 	nets := s.Networks
 	if netSel != "" {
-		e, err := core.SelectNetwork(dir, netSel)
+		// 常駐の状態ディレクトリの networks/ は root だけが読めるので、status.json の一覧から選ぶ
+		var l []core.NetEntry
+		for _, x := range s.Networks {
+			l = append(l, core.NetEntry{ID: x.Network, Name: x.Name, Domain: x.Domain, CIDR: x.CIDR})
+		}
+		e, err := core.SelectFrom(l, netSel)
 		if err != nil {
 			return err
 		}
@@ -251,7 +256,18 @@ func loadStatus(dir string, s *core.NodeStatus) error {
 	if err != nil {
 		return fmt.Errorf("状態がありません（起動していない？）: %w", err)
 	}
-	return json.Unmarshal(b, s)
+	if err := json.Unmarshal(b, s); err != nil {
+		return err
+	}
+	if len(s.Networks) == 0 {
+		// 前の版のデーモンの status.json（1つのネットワーク）
+		var one core.Status
+		if json.Unmarshal(b, &one) == nil && one.Network != "" {
+			one.Enabled, one.Running = true, one.Me != nil
+			s.Updated, s.Mode, s.Networks = one.Updated, one.Mode, []core.Status{one}
+		}
+	}
+	return nil
 }
 
 // withNet は ctl.sock のクエリに net を足す。

@@ -4,6 +4,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -329,5 +332,42 @@ func TestReachTunNoBridging(t *testing.T) {
 	}
 	if dst, _ := packetDst(bufs[1][:sizes[1]]); dst.String() != "10.77.0.8" {
 		t.Fatal("詰め直しが壊れた", dst)
+	}
+}
+
+// /etc/resolver/<ドメイン> はネットワークごとに1つ。片付けは、そのファイルだけ。nmesh 以外のファイルには触らない（§21.3）。
+func TestResolverPerNetwork(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS の /etc/resolver")
+	}
+	old := resolverDir
+	resolverDir = t.TempDir()
+	defer func() { resolverDir = old }()
+	undoA, err := installResolver("a.mesh", "127.0.0.1", 53053, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	undoB, err := installResolver("b.mesh", "127.0.0.1", 53053, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(resolverDir, "a.mesh"))
+	if string(b) != "# nmesh\nnameserver 127.0.0.1\nport 53053\n" {
+		t.Fatal(string(b))
+	}
+	undoA()
+	if _, err := os.Stat(filepath.Join(resolverDir, "a.mesh")); !os.IsNotExist(err) {
+		t.Fatal("A を片付けていない")
+	}
+	if _, err := os.Stat(filepath.Join(resolverDir, "b.mesh")); err != nil {
+		t.Fatal("A の片付けで B を消した")
+	}
+	undoB()
+	os.WriteFile(filepath.Join(resolverDir, "c.mesh"), []byte("nameserver 1.1.1.1\n"), 0644)
+	if _, err := installResolver("c.mesh", "127.0.0.1", 53053, ""); err == nil {
+		t.Fatal("nmesh 以外のファイルを書き換えた")
+	}
+	if _, err := installResolver("../x", "127.0.0.1", 53053, ""); err == nil {
+		t.Fatal("不正なドメイン")
 	}
 }
