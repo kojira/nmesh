@@ -90,7 +90,7 @@ func defaultDir() string {
 // 手元の状態ディレクトリ（既定 ~/.nmesh）に鍵がなく、常駐の状態ディレクトリに status.json か ctl.sock があれば、そちらを使う。
 // admin は add|reach|remove|show を ctl.sock で常駐へ頼む（admin_ctl.go）。create と cert は sudo のまま。
 func daemonDir(dir, cmd string) string {
-	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin") {
+	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin" && cmd != "networks") {
 		return dir
 	}
 	for _, f := range []string{"keys.json", "networks"} {
