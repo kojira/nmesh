@@ -55,9 +55,10 @@ struct KeysView: View {
             } footer: {
                 Text("Like Amber: apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.")
             }
-            if model.joined {
+            // 端末の鍵はネットワークごと（§21.1）。2つ以上なら、各ネットワークの詳細に出す
+            if model.networks.count == 1, let e = model.networks.first {
                 Section {
-                    CopyRow(title: "Device key", value: model.deviceNpub, display: shortKey(model.deviceNpub))
+                    CopyRow(title: "Device key", value: e.device_npub, display: shortKey(e.device_npub))
                 } footer: {
                     Text("The key on the member list. Separate from the owner key.")
                 }
@@ -172,6 +173,8 @@ struct OwnerImportView: View {
 /// ⑩ 設定：通知、リレー、Safari で開けるようにする（CA の案内）、ログ、抜ける。
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    /// ネットワークが1つだけ（ネットワークの設定もここに出す）。
+    private var single: Bool { model.networks.count == 1 }
     @State private var confirmLeave = false
     @State private var notifyDisconnected = NotificationSettings.disconnected
     @State private var notifyConnected = NotificationSettings.connected
@@ -197,19 +200,22 @@ struct SettingsView: View {
                     Text("Notifies when a device has been unreachable for more than 3 minutes, and when the VPN stops by itself. Not while this iPhone has no network.")
                 }
                 Section {
-                    NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
-                        HStack {
-                            Text("Relays")
-                            Spacer()
-                            Text("\(model.info?.relays?.count ?? 0)").foregroundColor(.secondary)
+                    // リレーと CA はネットワークごと。2つ以上なら、各ネットワークの詳細に出す
+                    if single {
+                        NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
+                            HStack {
+                                Text("Relays")
+                                Spacer()
+                                Text("\(model.info?.relays?.count ?? 0)").foregroundColor(.secondary)
+                            }
                         }
-                    }
-                    if model.roster?.ca != nil {
-                        NavigationLink(destination: CAGuideView()) { Text("Open in Safari (certificate)") }
+                        if model.roster?.ca != nil {
+                            NavigationLink(destination: CAGuideView()) { Text("Open in Safari (certificate)") }
+                        }
                     }
                     NavigationLink(destination: LogsView()) { Text("Logs") }
                 }
-                if model.joined {
+                if single, model.selected != nil {
                     Section {
                         Button("Leave the network", role: .destructive) { confirmLeave = true }
                     } footer: {
@@ -232,11 +238,14 @@ struct SettingsView: View {
             .confirmationDialog(Text("Leave the network?"), isPresented: $confirmLeave, titleVisibility: .visible) {
                 Button("Leave", role: .destructive) {
                     Task {
-                        do { try await model.leave(); error = nil } catch { self.error = error.localizedDescription }
+                        do {
+                            if let net = model.selected { try await model.leave(net) }
+                            error = nil
+                        } catch { self.error = error.localizedDescription }
                     }
                 }
             } message: {
-                Text("The VPN stops and the network's keys and member list are deleted from this device. This device's key stays. To come back, you need a new invite.")
+                Text("This network's keys and member list are deleted from this device. To come back, you need a new invite.")
             }
         }
         .navigationViewStyle(.stack)

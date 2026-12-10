@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +123,189 @@ func Status() string {
 	return string(b)
 }
 
+// NodeStatus は、すべてのネットワークの状態の JSON（core.NodeStatus の形：{"dns_ip","networks":[…],"mem"}）。
+// 起動していなければ "{}"。拡張は、running で me のあるネットワークを全部トンネルの設定に入れる（DESIGN §21.7）。
+func NodeStatus() string {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n == nil {
+		return "{}"
+	}
+	return string(n.Status())
+}
+
+// Running は、core が起動していて、まだ止まっていないか（動いているネットワークが全部エラーで止まると、core も止まる）。
+func Running() bool { return liveNode() != nil }
+
+// liveNode は、止まっていない core（なければ nil）。
+func liveNode() *core.Node {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n == nil {
+		return nil
+	}
+	select {
+	case <-n.Done():
+		return nil
+	default:
+		return n
+	}
+}
+
+// ---- ネットワークの一覧、オン・オフ、参加・作る・抜ける（DESIGN §21.7）----
+
+// MaxEnabledNetworks は、iOS で同時にオンにできるネットワークの数（§21.7。拡張のメモリの上限のため）。
+const MaxEnabledNetworks = 4
+
+// Networks は、この端末のネットワークの一覧（core.NetEntry の JSON 配列）。起動中なら、動いているか・
+// つながっている数・ぶつかりも入る。
+func Networks(stateDir string) (string, error) {
+	n := liveNode()
+	if n != nil {
+		return toJSON(nonNil(n.Networks()), nil)
+	}
+	l, err := core.ListNetworks(stateDir)
+	return toJSON(nonNil(l), err)
+}
+
+func nonNil(l []core.NetEntry) []core.NetEntry {
+	if l == nil {
+		return []core.NetEntry{}
+	}
+	return l
+}
+
+// NetDir は、ネットワーク id の状態ディレクトリ。Info・Admin*・CA* にこれを渡すと、そのネットワークを扱う。
+func NetDir(stateDir, id string) string { return core.NetDir(stateDir, id) }
+
+// SetNetworkEnabled は、ネットワーク id をオン・オフする（config.json に書く）。起動中なら止めずに反映する
+// （オフ：その Mesh を止める。オン：起動する。トンネルの設定は拡張が NodeStatus を見てやり直す）。
+// オンにして MaxEnabledNetworks を超えるときはエラー。
+func SetNetworkEnabled(stateDir, id string, on bool) error {
+	l, err := core.ListNetworks(stateDir)
+	if err != nil {
+		return err
+	}
+	if on {
+		if err := checkEnabledLimit(l, id); err != nil {
+			return err
+		}
+	}
+	n := liveNode()
+	if n != nil {
+		return n.SetEnabled(id, on)
+	}
+	return core.SetEnabled(core.NetDir(stateDir, id), on)
+}
+
+// ErrTooManyNetworks は、オンのネットワークが MaxEnabledNetworks を超えるとき。
+var ErrTooManyNetworks = fmt.Errorf("同時にオンにできるネットワークは %d つまでです。ほかのネットワークをオフにしてください", MaxEnabledNetworks)
+
+func checkEnabledLimit(l []core.NetEntry, id string) error {
+	on := 0
+	for _, e := range l {
+		if e.Enabled && e.ID != id {
+			on++
+		}
+	}
+	if on >= MaxEnabledNetworks {
+		return ErrTooManyNetworks
+	}
+	return nil
+}
+
+// limitNewNetwork は、参加した・作ったネットワーク id を足すと MaxEnabledNetworks を超えるなら、オフにしておく。
+// オフにしたら true（画面で知らせる）。
+func limitNewNetwork(stateDir, id string) bool {
+	l, err := core.ListNetworks(stateDir)
+	if err != nil || checkEnabledLimit(l, id) == nil {
+		return false
+	}
+	return core.SetEnabled(core.NetDir(stateDir, id), false) == nil
+}
+
+// NewJoinID は、招待で参加する画面を開いたとき：新しい参加の前の鍵を作り（30日より古いものは消す）、その npub を返す（§21.7）。
+func NewJoinID(stateDir string) (string, error) { return core.NewJoinID(stateDir, time.Now()) }
+
+// joinResult は JoinNetwork・CreateNetwork の結果（JSON で返す）。
+type joinResult struct {
+	Network  string            `json:"network"`            // ネットワーク ID
+	Disabled bool              `json:"disabled,omitempty"` // オンのネットワークが多すぎるので、オフで足した
+	Admin    *core.AdminResult `json:"admin,omitempty"`    // 作ったとき
+}
+
+// JoinNetwork は招待で参加する（ぶつかりを調べ、networks/<ID>/ を作る）。起動中なら止めずに足す。
+// 結果は {"network","disabled"}。
+func JoinNetwork(stateDir, invite string) (string, error) {
+	dir, err := core.JoinNetwork(stateDir, core.InviteFromLink(invite))
+	if err != nil {
+		return "", err
+	}
+	res := joinResult{Network: filepath.Base(dir)}
+	res.Disabled = limitNewNetwork(stateDir, res.Network)
+	reloadNetworks()
+	return toJSON(res, nil)
+}
+
+// CreateNetwork は新しい鍵で新しいネットワークを作る（範囲は乱数の /16、§21.2）。起動中なら止めずに足す。
+// 結果は {"network","disabled","admin":core.AdminResult}。
+func CreateNetwork(stateDir, deviceName, netName, domain string) (string, error) {
+	r, err := core.AdminCreate(stateDir, deviceName, netName, "", domain)
+	if err != nil {
+		return "", err
+	}
+	res := joinResult{Network: r.Roster.Network, Admin: r}
+	res.Disabled = limitNewNetwork(stateDir, res.Network)
+	reloadNetworks()
+	return toJSON(res, nil)
+}
+
+// LeaveNetwork はネットワーク id から抜ける（networks/<ID>/ を鍵ごと消す）。起動中なら、先にそれだけを止める。
+// ほかのネットワークと署名役は動き続ける。
+func LeaveNetwork(stateDir, id string) error {
+	n := liveNode()
+	if n != nil {
+		if err := n.SetEnabled(id, false); err != nil {
+			return err
+		}
+	}
+	if err := core.LeaveNetwork(core.NetDir(stateDir, id)); err != nil {
+		return err
+	}
+	reloadNetworks()
+	return nil
+}
+
+// ReloadNetworks は、状態ディレクトリを読み直し、足されたネットワークを起動し、なくなった・オフのものを止める
+// （アプリが参加・作る・抜けるをしたあと、拡張が呼ぶ）。起動していなければ何もしない。
+func ReloadNetworks() error {
+	n := liveNode()
+	if n == nil {
+		return nil
+	}
+	return n.ReloadNetworks()
+}
+
+func reloadNetworks() {
+	if err := ReloadNetworks(); err != nil {
+		logLine("ネットワークを読み直せません: " + err.Error())
+	}
+}
+
+func logLine(s string) {
+	mu.Lock()
+	l := logger
+	mu.Unlock()
+	if l != nil {
+		l.Log(s)
+	}
+}
+
+// SetMemoryLimit は Go のメモリの上限（MB）。拡張（上限 約50MB）は 30 にする（DESIGN §16、§21.7）。
+func SetMemoryLimit(mb int) { debug.SetMemoryLimit(int64(mb) << 20) }
+
 // WritePacket は packetFlow.readPackets で受けた IP パケットをメッシュへ入れる。
 func WritePacket(pkt []byte) error {
 	mu.Lock()
@@ -216,20 +401,24 @@ func AdminRemove(stateDir, name string) (string, error) {
 // AdminShow は管理者の名簿（nmesh admin show）。
 func AdminShow(stateDir string) (string, error) { return toJSON(core.AdminRoster(stateDir)) }
 
-// Reload は、管理の操作で変えた名簿と鍵を、起動中の nmesh に読み直させ、メンバーへ合図を送る。
+// Reload は、管理の操作で変えた名簿と鍵を、起動中の nmesh に読み直させ、メンバーへ合図を送る（動いている全部）。
 // 起動していなければ何もしない。数秒かかることがあるので、画面のスレッドでは呼ばない。
-func Reload() {
+func Reload() { ReloadNetwork("") }
+
+// ReloadNetwork は Reload を、ネットワーク id（空なら動いている全部）だけにする。
+func ReloadNetwork(id string) {
 	mu.Lock()
 	n := node
 	mu.Unlock()
 	if n != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		n.Reload(ctx, "")
+		n.Reload(ctx, id)
 	}
 }
 
-// Ping はメッシュ内の端末（名前か IP）へ ping し、往復の時間（ミリ秒）を返す。
+// Ping はメッシュ内の端末（名前か IP）へ ping し、往復の時間（ミリ秒）を返す。ネットワークは宛先から選ぶ
+// （IP なら範囲、名前ならドメイン）。
 func Ping(to string) (float64, error) {
 	mu.Lock()
 	n := node

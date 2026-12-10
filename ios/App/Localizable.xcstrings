@@ -1,11 +1,61 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@: Connected to %@ again": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@ とつながりました"
+          }
+        }
+      }
+    },
+    "%@: Lost connection to %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$@ と切れました"
+          }
+        }
+      }
+    },
     "%lld": {
       "shouldTranslate": false
     },
+    "%lld devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末 %lld 台"
+          }
+        }
+      }
+    },
     "%lld ms": {
       "shouldTranslate": false
+    },
+    "%lld of %lld devices online": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 台中 %1$lld 台とつながっています"
+          }
+        }
+      }
+    },
+    "%lld of %lld networks on": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 個中 %1$lld 個のネットワークがオン"
+          }
+        }
+      }
     },
     "1. Show this QR to the admin so they can add you": {
       "localizations": {
@@ -73,6 +123,16 @@
         }
       }
     },
+    "A new ID for this network. Each network gets its own key for this device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワーク用の新しい ID です。この端末の鍵は、ネットワークごとに別です。"
+          }
+        }
+      }
+    },
     "Add": {
       "localizations": {
         "ja": {
@@ -93,6 +153,16 @@
         }
       }
     },
+    "Add a network": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークを足す"
+          }
+        }
+      }
+    },
     "Add another device": {
       "localizations": {
         "ja": {
@@ -103,12 +173,32 @@
         }
       }
     },
+    "Added, but turned off: up to %lld networks can be on at the same time. Turn another one off first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "足しましたが、オフにしてあります。同時にオンにできるのは %lld 個までです。先にほかのネットワークをオフにしてください。"
+          }
+        }
+      }
+    },
     "Adding, replacing and revoking admin devices with the owner key (§17) comes in a later version.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "本人の鍵で管理者の端末を足す・替える・取り消す機能（§17）は、次の版で入ります。"
+          }
+        }
+      }
+    },
+    "Address range": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレスの範囲"
           }
         }
       }
@@ -229,6 +319,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "端末を追加できませんでした"
+          }
+        }
+      }
+    },
+    "Couldn't change the network": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークを変えられませんでした"
           }
         }
       }
@@ -413,6 +513,16 @@
         }
       }
     },
+    "For https, first trust this network's certificate: the card on the network's screen.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https で開くには、先にこのネットワークの証明書を信頼してください（ネットワークの画面のカード）。"
+          }
+        }
+      }
+    },
     "IP": {
       "shouldTranslate": false
     },
@@ -442,6 +552,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "参加"
+          }
+        }
+      }
+    },
+    "Join a network": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークに参加"
           }
         }
       }
@@ -516,12 +636,32 @@
         }
       }
     },
+    "Leave this network": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークから抜ける"
+          }
+        }
+      }
+    },
     "Logs": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "ログ"
+          }
+        }
+      }
+    },
+    "Manage this network": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークを管理"
           }
         }
       }
@@ -562,6 +702,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ネットワーク名"
+          }
+        }
+      }
+    },
+    "Networks": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワーク"
           }
         }
       }
@@ -626,6 +776,16 @@
         }
       }
     },
+    "Off": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフ"
+          }
+        }
+      }
+    },
     "Offline": {
       "localizations": {
         "ja": {
@@ -636,12 +796,32 @@
         }
       }
     },
+    "On": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オン"
+          }
+        }
+      }
+    },
     "Open in Safari": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "Safari で開く"
+          }
+        }
+      }
+    },
+    "Other devices in this network can't reach this iPhone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークのほかの端末から、この iPhone へは届きません。"
           }
         }
       }
@@ -906,6 +1086,26 @@
         }
       }
     },
+    "The address range is picked at random (a 10.x.0.0/16 that doesn't overlap your other networks or this iPhone's Wi-Fi).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレスの範囲は乱数で選びます（ほかのネットワークや、この iPhone の Wi-Fi と重ならない 10.x.0.0/16）。"
+          }
+        }
+      }
+    },
+    "The network “%@” uses %@. Choose another name.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワーク「%1$@」が %2$@ を使っています。ほかの名前にしてください。"
+          }
+        }
+      }
+    },
     "The VPN can't run in the Simulator. It needs a real device and an app signed with a paid developer account.": {
       "localizations": {
         "ja": {
@@ -962,6 +1162,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "この端末が、ネットワークの管理者の端末になります。"
+          }
+        }
+      }
+    },
+    "This device has a separate key in each network, so networks can't link it by key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末の鍵はネットワークごとに別なので、鍵からネットワークどうしを結びつけることはできません。"
           }
         }
       }
@@ -1036,12 +1246,92 @@
         }
       }
     },
+    "This name is already used on this iPhone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この名前は、この iPhone のほかのネットワークで使われています"
+          }
+        }
+      }
+    },
+    "This network can't be added to this iPhone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークは、この iPhone に足せません"
+          }
+        }
+      }
+    },
+    "This network is off": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークはオフです"
+          }
+        }
+      }
+    },
+    "This network isn't running": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークは動いていません"
+          }
+        }
+      }
+    },
+    "This network's keys and member list are deleted from this device. Other networks keep running. To come back, you need a new invite.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークの鍵と名簿を、この端末から消します。ほかのネットワークは動き続けます。戻るには、新しい招待が必要です。"
+          }
+        }
+      }
+    },
+    "This network's keys and member list are deleted from this device. To come back, you need a new invite.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このネットワークの鍵と名簿を、この端末から消します。戻るには、新しい招待が必要です。"
+          }
+        }
+      }
+    },
     "To create a network, you need the owner key (a Nostr key).": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "ネットワークを作るには、本人の鍵（Nostr の鍵）が必要です"
+          }
+        }
+      }
+    },
+    "Turn on": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにする"
+          }
+        }
+      }
+    },
+    "Up to %lld networks can be on at the same time. Each network is separate: devices in one can't see the others.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同時にオンにできるのは %lld 個までです。ネットワークどうしは別々で、ほかのネットワークの端末は見えません。"
           }
         }
       }
@@ -1086,12 +1376,32 @@
         }
       }
     },
+    "Warning": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警告"
+          }
+        }
+      }
+    },
     "Welcome to nmesh": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "nmesh へようこそ"
+          }
+        }
+      }
+    },
+    "Your other networks keep running.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのネットワークは動き続けます。"
           }
         }
       }

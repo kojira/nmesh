@@ -1,0 +1,104 @@
+import XCTest
+
+/// NetworkModel：1台でいくつものネットワーク（DESIGN §21.7）の一覧、トンネルの設定、オンにできる数、名前のぶつかり。
+final class NetworkModelTests: XCTestCase {
+    private let nodeJSON = """
+    {"updated":"2026-12-13T00:00:00Z","mode":"packetflow","dns_ip":"198.18.0.53","networks":[
+     {"network":"aaaa","name":"home","roster_version":3,"me":{"pubkey":"p1","name":"iphone","ip":"10.77.0.3"},
+      "peers":[{"name":"mac","ip":"10.77.0.2","pubkey":"m","state":"接続中","state_code":"direct","rx_bytes":1,"tx_bytes":1},
+               {"name":"pi","ip":"10.77.0.4","pubkey":"q","state":"告知待ち","state_code":"waiting","rx_bytes":0,"tx_bytes":0}],
+      "cidr":"10.77.0.0/16","domain":"mesh","enabled":true,"running":true},
+     {"network":"bbbb","name":"work","roster_version":1,"me":{"pubkey":"p2","name":"phone","ip":"10.91.0.5"},"peers":[],
+      "cidr":"10.91.0.0/16","domain":"work.mesh","enabled":true,"running":true},
+     {"network":"cccc","name":"lab","me":null,"cidr":"","enabled":true,"running":false},
+     {"network":"dddd","name":"clash","me":{"pubkey":"p4","name":"x","ip":"10.77.0.9"},"cidr":"10.77.0.0/16","domain":"lab.mesh",
+      "enabled":true,"running":false,"conflict":"範囲が重なります"}
+    ],"mem":{"heap_alloc":1,"heap_sys":1,"sys":1,"goroutines":1}}
+    """
+
+    private func entry(_ id: String, enabled: Bool = true, domain: String? = nil, members: Int? = nil, admin: Bool = false) -> NetEntry {
+        NetEntry(id: id, name: nil, domain: domain, cidr: nil, enabled: enabled, device_npub: "npub1" + id, me: nil, members: members,
+                 is_admin: admin, conflict: nil, peers_connected: nil, running: nil)
+    }
+
+    func testDecodesNodeStatus() throws {
+        let st = try XCTUnwrap(NodeStatusSnapshot.decode(nodeJSON))
+        XCTAssertEqual(st.networkList.count, 4)
+        XCTAssertTrue(st.networkList[0].ready)
+        XCTAssertFalse(st.networkList[2].ready) // 名簿を待っている
+        XCTAssertFalse(st.networkList[3].ready) // ぶつかって止めた
+        XCTAssertNil(NodeStatusSnapshot.decode("{}")?.networks)
+    }
+
+    func testTunnelPlanCarriesAllReadyNetworks() throws {
+        let plan = TunnelPlan(NodeStatusSnapshot.decode(nodeJSON))
+        XCTAssertEqual(plan.addresses, ["10.77.0.3", "10.91.0.5"])
+        XCTAssertEqual(plan.routes, [.init(address: "10.77.0.0", mask: "255.255.0.0"),
+                                     .init(address: "10.91.0.0", mask: "255.255.0.0"),
+                                     .init(address: "198.18.0.53", mask: "255.255.255.255")])
+        XCTAssertEqual(plan.matchDomains, ["mesh", "work.mesh"])
+        XCTAssertEqual(plan.dnsIP, "198.18.0.53")
+        XCTAssertEqual(plan.networks, ["aaaa", "bbbb"])
+        XCTAssertFalse(plan.signerOnly)
+    }
+
+    func testTunnelPlanSignerOnlyWhenNothingReady() {
+        XCTAssertTrue(TunnelPlan(nil).signerOnly)
+        let off = """
+        {"dns_ip":"198.18.0.53","networks":[{"network":"aaaa","me":{"pubkey":"p","name":"i","ip":"10.77.0.3"},
+         "cidr":"10.77.0.0/16","domain":"mesh","enabled":false,"running":false}]}
+        """
+        let plan = TunnelPlan(NodeStatusSnapshot.decode(off))
+        XCTAssertTrue(plan.signerOnly)
+        XCTAssertNil(plan.dnsIP)
+        XCTAssertTrue(plan.routes.isEmpty)
+    }
+
+    func testTunnelPlanEquality() {
+        // 同じ状態なら、設定をやり直さない（拡張は Equatable で比べる）
+        XCTAssertEqual(TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)), TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)))
+        XCTAssertNotEqual(TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)), TunnelPlan(nil))
+    }
+
+    func testSplitCIDR() {
+        XCTAssertEqual(TunnelPlan.split(cidr: "10.77.0.0/16").1, "255.255.0.0")
+        XCTAssertEqual(TunnelPlan.split(cidr: "10.64.128.0/17").1, "255.255.128.0")
+        XCTAssertEqual(TunnelPlan.split(cidr: "198.18.0.53/32").1, "255.255.255.255")
+        XCTAssertEqual(TunnelPlan.split(cidr: "0.0.0.0/0").1, "0.0.0.0")
+    }
+
+    func testRowsMergeEntriesAndStatus() {
+        let entries = [entry("aaaa", domain: "mesh", members: 3, admin: true), entry("bbbb", domain: "work.mesh", members: 4),
+                       entry("dddd", domain: "lab.mesh"), entry("eeee", enabled: false, domain: "off.mesh", members: 5)]
+        let rows = NetworkRow.rows(entries: entries, status: NodeStatusSnapshot.decode(nodeJSON))
+        XCTAssertEqual(rows.map(\.id), ["aaaa", "bbbb", "dddd", "eeee"])
+        XCTAssertEqual(rows[0].name, "home")
+        XCTAssertEqual(rows[0].devices, 2)
+        XCTAssertEqual(rows[0].online, 1)
+        XCTAssertTrue(rows[0].isAdmin)
+        XCTAssertEqual(rows[1].devices, 3) // 状態に相手がいなければ、名簿から自分を除いた数
+        XCTAssertEqual(rows[2].problem, "範囲が重なります")
+        XCTAssertFalse(rows[3].enabled)
+        XCTAssertEqual(rows[3].name, "eeee") // 名前がなければ ID
+        XCTAssertEqual(rows[3].devices, 4)
+        XCTAssertFalse(rows[3].running)
+    }
+
+    func testEnableLimit() {
+        var entries = (0..<4).map { entry("n\($0)") }
+        XCTAssertFalse(NetworkLimits.canEnable("x", entries: entries + [entry("x", enabled: false)]))
+        XCTAssertTrue(NetworkLimits.canEnable("n0", entries: entries)) // もうオンのものは数えない
+        entries[0] = entry("n0", enabled: false)
+        XCTAssertTrue(NetworkLimits.canEnable("x", entries: entries))
+    }
+
+    func testDomainClash() {
+        let entries = [entry("a", domain: "mesh"), entry("b", domain: "home.example")]
+        XCTAssertEqual(NetworkLimits.domainClash("MESH", entries: entries)?.id, "a")
+        XCTAssertEqual(NetworkLimits.domainClash("home.mesh", entries: entries)?.id, "a") // 末尾
+        XCTAssertEqual(NetworkLimits.domainClash("example", entries: entries)?.id, "b") // 片方がもう片方の末尾
+        XCTAssertNil(NetworkLimits.domainClash("work.nostr", entries: entries))
+        XCTAssertNil(NetworkLimits.domainClash("xmesh", entries: entries)) // ラベルの区切りでないものはぶつからない
+        XCTAssertNil(NetworkLimits.domainClash("", entries: entries))
+    }
+}

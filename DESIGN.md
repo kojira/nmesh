@@ -873,7 +873,7 @@ kojira の決定：
 - **限界**：reach を絞った端末にも、名簿とネットワーク鍵は今までどおり届く。名簿から、ほかの端末の名前とメッシュ IP は分かる。ただし、ほかの端末が相手にしないので、つながれない。
 - **テスト**：決まりの単体テスト、admin add/reach（名前の検査、all、版、鍵の世代）、`reachTun`、DNS と serve、ctl.sock の `/admin`。userspace の3台（mac・phone は全員、friend は `[mac]`）：friend↔mac と phone↔mac は ping が通り、friend↔phone は通らず、phone に friend の WireGuard の相手がない。friend が自分で phone を相手に入れても届かない。friend を全員にすると止めずに friend↔phone が通り、戻すと切れる。
 
-## 21. 1台で、いくつものネットワークに同時に入る（2026-12-13、Issue #26。Go の core・CLI・Mac の常駐は実装済み、§21.12）
+## 21. 1台で、いくつものネットワークに同時に入る（2026-12-13、Issue #26。Go の core・CLI・Mac の常駐・iOS は実装済み、§21.12、§21.13）
 
 **ひとことで**：会社のネットワークと自分のネットワークに、同じ端末から同時に入る。切り替えはしない。行き先の IP（範囲）と名前（ドメイン）で、どのネットワークへ送るかが決まる。両方に入っている端末は、両方から届く。ただし、ネットワークどうしをつなぐことはしない。TestFlight の前に作る。
 
@@ -1100,7 +1100,7 @@ kojira の決定：
 
 ### 21.12 実装（Go の core、CLI、Mac の常駐）と、設計に書いていなかったところの決め方
 
-実装したもの：`core/networks.go`（形、一覧、選び方、`pending/`、join・create・leave・オン・オフ）、`core/migrate.go`、`core/overlap.go`、`core/router.go`、`core/node.go`（`Node` がネットワークごとに `Mesh` を動かす）、`reachTun` の出入口の検査、`net_ctl.go`（ctl.sock の `/networks*` と `net`、`nmesh networks`、`nmesh status`）。iOS は、アプリの画面と拡張をまだ1つのネットワークのまま使う（下）。
+実装したもの：`core/networks.go`（形、一覧、選び方、`pending/`、join・create・leave・オン・オフ）、`core/migrate.go`、`core/overlap.go`、`core/router.go`、`core/node.go`（`Node` がネットワークごとに `Mesh` を動かす）、`reachTun` の出入口の検査、`net_ctl.go`（ctl.sock の `/networks*` と `net`、`nmesh networks`、`nmesh status`）。iOS は §21.13。
 
 設計に書いていなかったところは、いちばん単純な形にした：
 - **ネットワークを扱う関数の dir**：`AdminAdd` などは、ネットワークの状態ディレクトリ（`networks/<ID>/`）を受ける。一番上を渡したときは、ネットワークが1つだけならそれを使う（前の使い方と iOS のアプリがそのまま動く）。2つ以上なら一覧つきのエラー。
@@ -1115,7 +1115,7 @@ kojira の決定：
 - **status.json**：`{"updated","mode","dns_ip","networks":[…]}`。各要素は今の1つのネットワークの形に `name`、`enabled`、`running`、`conflict`、`warning`、`error` を足したもの。`nmesh status` は前の版の常駐が書いた形も読む。
 - **ctl.sock**：`/ping`、`/reload` は `?net=`、`/serve/*` と `/admin` は JSON の `"net"`（`/serve/list` はクエリ）。`/reload` で `net` を省くと、動いている全部を読み直す。
 - **`/etc/resolver`**：今の処理（Mesh の起動のときに書き、止めたときに消す）を、ネットワークごとにそのまま使う。待ち受け（`127.0.0.1:53053`）は Node が1つ持つ。
-- **iOS（まだ1つのネットワーク）**：`mobile.Status()` は最初のネットワークを今の形で返す（`dns_ip` は `198.18.0.53`、名簿を待っている間は空）。拡張は includedRoutes に `198.18.0.53/32` を足す。アプリの `Init`・`ID`・`Join`・`Info`・`Leave` は一番上の状態ディレクトリのまま動く（`Leave` は `networks/<ID>/` を消し、次の参加のための鍵を `pending/` に作る）。§21.7 の画面、オン・オフ、通知、30日での `pending/` の片付け、メモリの上限はこれから。
+- **iOS**：§21.13。前の入口（`mobile.Status()` は最初のネットワーク、`Leave`・`Join`・`AdminCreate` は一番上の状態ディレクトリ）は、そのまま残す。
 - **`service install --import`**：写し元は前の形でも新しい形でもよい。写したあと、同じ移り方をする。`service uninstall` は、全部のネットワークの `/etc/resolver/<ドメイン>` を片付ける。
 
 テスト：`core/multinet_test.go`（ぶつかり、乱数の範囲、作る・参加・選び方、振り分け役、DNS の振り分け、出入口の検査、resolver）、`core/roster_format_test.go`（移り方：参加済み・管理者・鍵だけ、2回目、途中からの続き）、`core/multinet_e2e_test.go`（userspace の2つのネットワークと共有の端末、§21.10 の e2e。前の形の状態ディレクトリから起動する端末を含む。最初の名簿でのぶつかり）、`core/interop_test.go`（main のビルドと新しい版を同じネットワークで。`NMESH_OLD_BIN`・`NMESH_NEW_BIN` を設定したときだけ）、`net_ctl_test.go`（ctl.sock と CLI の選び方）。
@@ -1124,3 +1124,18 @@ kojira の決定：
 1. `sudo nmesh --dir /tmp/nm2 init`、`sudo nmesh --dir /tmp/nm2 admin create a --name x --domain x.test`、同じく `--name y --domain y.test`（範囲は乱数で別になる）。
 2. `/tmp/nm2/config.json` の `dns` を空いているポート（例 `127.0.0.1:53153`）、`dns_install` を true に。`sudo nmesh --dir /tmp/nm2 up --mode tun`。
 3. `ifconfig` に utun が2つ、`netstat -rn` にそれぞれの範囲、`/etc/resolver/x.test` と `/etc/resolver/y.test` があること。`nmesh --dir /tmp/nm2 networks off y` で y の utun と resolver だけが消え、x は続くこと。止めると両方とも片付くこと。
+
+### 21.13 iOS の実装
+
+- **mobile の入口**（`mobile/mobile.go`）：`Networks`（一覧、`core.NetEntry` の JSON 配列。起動中なら動いているか・つながっている数・ぶつかりも）、`NodeStatus`（全部のネットワークの状態）、`NetDir`（ネットワークの状態ディレクトリ。`Info`・`Admin*`・`CA*` に渡すとそのネットワークを扱う）、`SetNetworkEnabled`、`NewJoinID`、`JoinNetwork`、`CreateNetwork`、`LeaveNetwork`、`ReloadNetworks`、`ReloadNetwork`、`SetMemoryLimit`、`Running`。起動中なら、参加・作る・抜ける・オン・オフは core を止めずに反映する（`Node.ReloadNetworks`・`Node.SetEnabled`）。
+- **同時にオンにできる数**：`mobile.MaxEnabledNetworks`（4）。オンにして超えるならエラー。参加・作るで超えるなら、オフで足して結果の `disabled` で知らせる（画面に「足しましたが、オフにしてあります」）。数えるのは mobile だけ（Mac と Linux には制限なし）。
+- **拡張**（`PacketTunnelProvider`）：起動のとき、オンのネットワークの名簿を 30 秒まで待ち、準備のできたもので設定する（来なかったものは後で足す）。`TunnelPlan`（`ios/Shared/NetworkModel.swift`）が `NodeStatus` から、アドレス（各ネットワークでの自分の IP /32）、経路（各範囲と `198.18.0.53/32`）、matchDomains（オンのドメイン全部）を作る。5 秒ごとと、アプリからの操作のあと（10 秒の間に数回）に作り直し、変わっていれば `setTunnelNetworkSettings` をやり直す（トンネルも署名役も止めない）。準備のできたネットワークがなければ、署名役だけの設定（`198.18.0.1`、経路なし）。ネットワークのない状態で起動したトンネルに、あとから参加したときは、そこで core を起こす。`debug.SetMemoryLimit` は 30MB。
+- **アプリ → 拡張**：`status`（`NodeStatus`）、`ping <宛先>`（宛先からネットワークを選ぶ）、`reload [<id>]`、`net-enable <id> on|off`、`net-added <id>`、`net-leave <id>`。VPN がオフのときは、アプリが状態ディレクトリを直接変える。
+- **参加の画面**：どこにも入っていなければ、最初の鍵のまま（前と同じ）。1つ以上に入っていれば、画面を開くたびに新しい鍵（`NewJoinID`、30日より古い `pending/` は消す）。確認の画面に、範囲と、ぶつかり（`InviteSummary.conflict`：もう入っている、範囲・ドメイン・LAN）を出し、ぶつかれば参加させない。
+- **作る画面**：範囲は乱数の /16（core）。ドメインがこの iPhone のほかのネットワークとぶつかれば、その場で出して作らせない（範囲と LAN のぶつかりは core のエラー文）。
+- **画面の形**：ネットワークが1つ（かまだない）なら今までの画面（一覧を飛ばす。管理のタブ、設定のリレー・CA・抜けるも今までどおり）。2つ以上なら、ホームはネットワークの一覧（名前、ドメイン、オン・オフのスイッチ、「N 台中 M 台とつながっています」、ぶつかり・止まった理由）と、まだ信頼していない CA のカード（ネットワークの名前つき）。行を開くと、ネットワークの詳細（オン・オフ、CA のカード、端末の一覧、管理、CA の案内、リレー、この端末の名前・鍵・範囲、抜ける）。管理のタブは出さない（詳細から）。鍵のタブ（本人の鍵と署名役）は端末に1つのまま。右上の「＋」から「ネットワークに参加」「新しいネットワークを作る」。
+- **通知**：拡張がネットワークごとに `ConnectionWatch` を持つ。文は「home：mac と切れました」、id は `nmesh.conn.<ネットワークID>:<公開鍵…>`、threadIdentifier もネットワークごと。
+- **送り元のアドレス（§21.10 の確かめ）**：書き換えの表は作っていない。振り分け役が、宛先のネットワークでの自分の IP でない送り元のパケットを数え、最初の1つと、その後は1分に1回までログに出す（「packetflow: 送り元の違うパケット（§21.10 の確かめ）：<送り元> → <宛先>…」）。そのパケットは出口の `reachTun` が捨てる。実機で2つのネットワークを入れて Safari で両方を開き、`tunnel.log` にこの行が出なければ、OS が宛先で送り元を選んでいる。出るなら、§21.10 の書き換えを作る。
+- **見つけて直したもの**：`Migrate` にネットワークの状態ディレクトリ（`networks/<ID>/`、ここにも keys.json がある）を渡すと、前の形と見て、鍵を `networks/<ID>/networks/<ID>/` へ移していた（CLI の `--dir <一番上> admin add` が、ネットワークのディレクトリで `Migrate` を呼ぶ）。ネットワークの状態ディレクトリは移さない。
+- **テスト**：`ios/Tests/NetworkModelTests.swift`（状態の読み取り、`TunnelPlan`、一覧の行、オンにできる数、ドメインのぶつかり）、`ConnectionWatchTests`（ネットワークごとの id）、`mobile/mobile_test.go`（一覧、5つ目、作る・抜ける）、`core/multinet_test.go`（`NewJoinID`、招待のぶつかり、送り元の違うパケット）、`core/roster_format_test.go`（ネットワークの状態ディレクトリを移さない）。シミュレータ：`ios/sim-multinet-test.sh`（Debug のアプリ内の core で、Mac の2つのネットワークに参加し、止めずに2つ目に参加、両方へ ping、ネットワークごとに鍵が違う、A をオフにしても B は続く）、`ios/sim-migrate-test.sh`（前の版で作った前の形の状態を App Group に置き、新しい版のアプリが移して、参加し直さずに前の版の管理者の端末へ ping が返る。鍵・npub・IP は同じ）、`sim-test.sh`（新しい形に合わせた）、`sim-local-signer-test.sh`。
+- **実機で確かめること**：上の送り元のアドレス。オン・オフ・参加・抜けるで設定をやり直したとき、ほかのネットワークの開いている接続が切れないこと。3つのネットワークで拡張のメモリ（待っているとき、流しているとき）。

@@ -65,6 +65,9 @@ struct InviteSummary: Codable {
     let for_npub: String
     let relays: [String]?
     let for_this_device: Bool
+    var cidr: String? = nil
+    /// この端末で参加できない理由（もう入っている、範囲・名前・LAN とぶつかる、§21.2）。
+    var conflict: String? = nil
 }
 
 /// core.AdminResult
@@ -95,6 +98,27 @@ struct CoreStatus: Codable {
     let cidr: String?
     let domain: String?
     let dns_ip: String?
+    /// 1台でいくつものネットワーク（§21）：名前、オン・オフ、動いているか、ぶつかり・止まった理由。
+    var name: String? = nil
+    var enabled: Bool? = nil
+    var running: Bool? = nil
+    var conflict: String? = nil
+    var warning: String? = nil
+    var error: String? = nil
+}
+
+/// core.NodeStatus：すべてのネットワークの状態（拡張の "status"、mobile.NodeStatus）。
+struct CoreNodeStatus: Codable {
+    let dns_ip: String?
+    let networks: [CoreStatus]?
+}
+
+/// mobile.JoinNetwork・CreateNetwork の結果。
+struct JoinResult: Codable {
+    let network: String
+    /// オンのネットワークが多すぎる（§21.7 の 4 つ）ので、オフで足した。
+    let disabled: Bool?
+    let admin: AdminResult?
 }
 
 /// core.SignerClient：つないだ頼む側。
@@ -168,50 +192,71 @@ enum Core {
         try JSONDecoder().decode(T.self, from: Data(s.utf8))
     }
 
+    /// ネットワーク net の状態ディレクトリ。nil なら一番上（ネットワークが1つだけなら、core がそれを選ぶ）。
+    static func dir(_ net: String?) -> String {
+        guard let net, !net.isEmpty else { return dir }
+        return NmeshNetDir(dir, net)
+    }
+
+    private static func run(_ f: (NSErrorPointer) -> Void) throws {
+        var err: NSError?
+        f(&err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+    }
+
+    // ---- ネットワークの一覧、オン・オフ、参加・作る・抜ける（§21.7）----
+
+    /// この端末のネットワーク（core.NetEntry）。
+    static func networks() throws -> [NetEntry] { try decode([NetEntry].self, call { NmeshNetworks(dir, $0) }) }
+
+    /// 招待で参加する画面を開いたとき：新しい参加の前の鍵の npub（30日より古いものは消す）。
+    static func newJoinID() throws -> String { try call { NmeshNewJoinID(dir, $0) } }
+
+    static func joinNetwork(_ invite: String) throws -> JoinResult {
+        try decode(JoinResult.self, call { NmeshJoinNetwork(dir, invite, $0) })
+    }
+
+    /// 新しいネットワーク（範囲は乱数の /16）。
+    static func createNetwork(deviceName: String, networkName: String, domain: String) throws -> JoinResult {
+        try decode(JoinResult.self, call { NmeshCreateNetwork(dir, deviceName, networkName, domain, $0) })
+    }
+
+    static func setNetworkEnabled(_ net: String, on: Bool) throws { try run { NmeshSetNetworkEnabled(dir, net, on, $0) } }
+
+    static func leaveNetwork(_ net: String) throws { try run { NmeshLeaveNetwork(dir, net, $0) } }
+
+    static var maxEnabledNetworks: Int { Int(NmeshMaxEnabledNetworks) }
+
     /// この端末の鍵の npub。鍵がなければ作る（初めての起動）。
+    /// ネットワークが2つ以上なら、端末の鍵はネットワークごと（§21.1）なので空を返す（各ネットワークの画面に出す）。
     static func ensureDeviceKey() throws -> String {
         var err: NSError?
         let id = NmeshID(dir, &err)
         if err == nil { return id }
+        if let nets = try? networks(), !nets.isEmpty { return "" }
         return try call { NmeshInit(dir, $0) }
     }
 
-    static func info() throws -> NetworkInfo { try decode(NetworkInfo.self, call { NmeshInfo(dir, $0) }) }
+    static func info(net: String? = nil) throws -> NetworkInfo { try decode(NetworkInfo.self, call { NmeshInfo(dir(net), $0) }) }
 
     static func parseInvite(_ s: String) throws -> InviteSummary {
         try decode(InviteSummary.self, call { NmeshParseInvite(dir, s, $0) })
     }
 
-    static func join(_ invite: String) throws {
-        var err: NSError?
-        NmeshJoin(dir, NmeshInviteFromLink(invite), &err)
-        if let err { throw CoreError(detail: err.localizedDescription) }
-    }
-
-    static func leave() throws {
-        var err: NSError?
-        NmeshLeave(dir, &err)
-        if let err { throw CoreError(detail: err.localizedDescription) }
-    }
-
-    static func adminCreate(deviceName: String, networkName: String, domain: String) throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminCreate(dir, deviceName, networkName, domain, $0) })
-    }
-
     /// reach は話してよい端末の名前をカンマで区切ったもの（空なら全員、§20）。
-    static func adminAdd(pubkey: String, name: String, reach: String = "") throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminAdd(dir, pubkey, name, reach, $0) })
+    static func adminAdd(pubkey: String, name: String, reach: String = "", net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminAdd(dir(net), pubkey, name, reach, $0) })
     }
 
-    static func adminReach(name: String, reach: String) throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminReach(dir, name, reach, $0) })
+    static func adminReach(name: String, reach: String, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminReach(dir(net), name, reach, $0) })
     }
 
-    static func adminRemove(name: String) throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminRemove(dir, name, $0) })
+    static func adminRemove(name: String, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminRemove(dir(net), name, $0) })
     }
 
-    static func adminShow() throws -> AdminResult { try decode(AdminResult.self, call { NmeshAdminShow(dir, $0) }) }
+    static func adminShow(net: String? = nil) throws -> AdminResult { try decode(AdminResult.self, call { NmeshAdminShow(dir(net), $0) }) }
 
     static func inviteLink(_ invite: String) -> String? {
         var err: NSError?
@@ -279,19 +324,19 @@ enum Core {
     }
 
     /// 名簿の CA の構成プロファイル（.mobileconfig）。
-    static func caProfile() throws -> Data {
+    static func caProfile(net: String? = nil) throws -> Data {
         var err: NSError?
-        let d = NmeshCAProfile(dir, &err)
+        let d = NmeshCAProfile(dir(net), &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
         return d ?? Data()
     }
 
     /// 名簿の CA の要約。名簿に CA がなければエラー。
-    static func caInfo() throws -> CAInfo { try decode(CAInfo.self, call { NmeshCAInfo(dir, $0) }) }
+    static func caInfo(net: String? = nil) throws -> CAInfo { try decode(CAInfo.self, call { NmeshCAInfo(dir(net), $0) }) }
 
     /// 構成プロファイルを http://127.0.0.1:<port>/ca.mobileconfig で seconds 秒だけ出し、その URL を返す。
-    static func serveCAProfile(seconds: Int) throws -> URL {
-        let s = try call { NmeshServeCAProfile(dir, seconds, $0) }
+    static func serveCAProfile(seconds: Int, net: String? = nil) throws -> URL {
+        let s = try call { NmeshServeCAProfile(dir(net), seconds, $0) }
         guard let url = URL(string: s) else { throw CoreError(detail: s) }
         return url
     }
@@ -318,9 +363,9 @@ enum Core {
     static func profileServed(_ url: URL) -> Bool { NmeshProfileServed(url.absoluteString) }
 
     /// 管理者の端末で CA を作る（nmesh ca init）。見本の画面だけが使う。
-    static func caInit() throws {
+    static func caInit(net: String? = nil) throws {
         var err: NSError?
-        NmeshCAInit(dir, &err)
+        NmeshCAInit(dir(net), &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
     }
     static func defaultDomain(network: String, ownerNpub: String) throws -> String {
@@ -329,11 +374,10 @@ enum Core {
 
     // ---- アプリの中で core を動かしているとき（Debug のアプリ内の実行）----
 
-    /// このプロセスの core の状態。動いていなければ nil。
-    static func inProcessStatus() -> CoreStatus? {
-        let s = NmeshStatus()
-        guard s != "{}" else { return nil }
-        return try? decode(CoreStatus.self, s)
+    /// このプロセスの core の状態（すべてのネットワーク）。動いていなければ nil。
+    static func inProcessNodeStatus() -> Data? {
+        let s = NmeshNodeStatus()
+        return s == "{}" ? nil : Data(s.utf8)
     }
 
     static func inProcessPing(_ to: String) throws -> Double {
@@ -344,7 +388,7 @@ enum Core {
         return ms
     }
 
-    static func inProcessReload() { NmeshReload() }
+    static func inProcessReload(net: String? = nil) { NmeshReloadNetwork(net ?? "") }
 }
 
 /// npub を短く見せる（npub1q8…x7k2）。

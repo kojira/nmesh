@@ -58,6 +58,7 @@ type NetEntry struct {
 	Enabled  bool      `json:"enabled"`
 	Npub     string    `json:"device_npub"`
 	Me       *Member   `json:"me,omitempty"`
+	Members  int       `json:"members"` // 手元の名簿のメンバーの数（自分を含む。名簿がまだなければ 0）
 	Port     int       `json:"listen_port"`
 	TunName  string    `json:"tun_name,omitempty"`
 	IsAdmin  bool      `json:"is_admin"`
@@ -106,6 +107,7 @@ func readNetEntry(dir string) (NetEntry, error) {
 		if r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now()); err == nil {
 			ne.Name, ne.Domain, ne.CIDR = r.Name, r.Domain, r.CIDR
 			ne.Me = r.member(st.Pub)
+			ne.Members = len(r.Members)
 		}
 	}
 	return ne, nil
@@ -248,6 +250,23 @@ func NewPendingKey(top string) (string, error) {
 	return Npub(pub), nil
 }
 
+// pendingMaxAge は、使われなかった参加の前の鍵を消すまでの日数（§21.7）。
+const pendingMaxAge = 30 * 24 * time.Hour
+
+// NewJoinID は、招待で参加する画面を開いたときの端末の ID（§21.7）：30日より古い参加の前の鍵を消し、
+// 新しい鍵を pending/ に作って npub を返す（2人の管理者に同じ ID を見せない。使われなかった鍵は後で消える）。
+func NewJoinID(top string, now time.Time) (string, error) {
+	if _, err := Migrate(top); err != nil {
+		return "", err
+	}
+	for _, p := range listPending(top) {
+		if !p.mod.IsZero() && now.Sub(p.mod) > pendingMaxAge {
+			os.RemoveAll(p.dir)
+		}
+	}
+	return NewPendingKey(top)
+}
+
 // ---- 一番上のコマンド（init、id、join、create） ----
 
 // Init は一番上の config.json と、最初の参加の前の鍵を作り、その npub を返す（nmesh init）。
@@ -329,12 +348,7 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, e := range l {
-		if e.ID == iv.Net {
-			return "", fmt.Errorf("ネットワーク %s（%s）には既に入っています", e.Name, e.ID)
-		}
-	}
-	if err := checkConflicts(iv.CIDR, iv.Domain, "", l, lanCheck(nil)); err != nil {
+	if err := joinCheck(l, iv); err != nil {
 		return "", err
 	}
 	var keys Keys
@@ -376,6 +390,28 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 		os.RemoveAll(from) // 使った鍵は pending/ から消す（2つのネットワークで同じ鍵を使わない）
 	}
 	return dir, nil
+}
+
+// joinCheck は、招待 iv で参加できるか（同じネットワークにもう入っていないか、§21.2 のぶつかり）。
+func joinCheck(l []NetEntry, iv invite) error {
+	for _, e := range l {
+		if e.ID == iv.Net {
+			return fmt.Errorf("ネットワーク %s（%s）には既に入っています", displayName(e), e.ID)
+		}
+	}
+	return checkConflicts(iv.CIDR, iv.Domain, "", l, lanCheck(nil))
+}
+
+// joinConflict は、参加の確認の画面に出す、参加できない理由（なければ空）。
+func joinConflict(top string, iv invite) string {
+	l, err := ListNetworks(top)
+	if err != nil {
+		return err.Error()
+	}
+	if err := joinCheck(l, iv); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // makeNetDir は networks/<id>/ に鍵と config.json を書く（keys.json を最後に。途中で止まっても一覧に出ない）。

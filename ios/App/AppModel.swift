@@ -14,15 +14,28 @@ struct DeviceRow: Identifiable, Hashable {
 }
 
 /// アプリ全体の状態。画面はここだけを見る。
+/// 1台でいくつものネットワーク（DESIGN §21.7）：networks が一覧、selected が今開いているネットワーク。
+/// info・status・adminRoster・caTrust は、開いているネットワークのもの（端末・管理・CA の案内の画面はそれを見る）。
 @MainActor
 final class AppModel: ObservableObject {
     enum Tab: Hashable { case devices, admin, keys, settings, debug }
 
     @Published var tab: Tab = .devices
+    /// 参加の前の鍵の npub（招待で参加する画面を開くたびに新しく作る、§21.7）。
     @Published private(set) var deviceNpub = ""
+    /// この端末のネットワーク（ディスクの状態）。
+    @Published private(set) var networks: [NetEntry] = []
+    /// すべてのネットワークの動いている状態（VPN か Debug のアプリ内の実行。止まっていれば nil）。
+    @Published private(set) var nodeStatus: CoreNodeStatus?
+    /// 開いているネットワークの ID（一覧から選ぶ。ネットワークが1つだけなら、それ）。
+    @Published var selected: String? { didSet { if selected != oldValue { selectionChanged() } } }
     @Published private(set) var info: NetworkInfo?
     @Published private(set) var status: CoreStatus?
     @Published private(set) var adminRoster: AdminResult?
+    /// 一覧の操作（オン・オフ、抜ける）のエラー。
+    @Published var networkError: String?
+    /// 参加した・作ったネットワーク（ホームが参加・作るの画面を閉じて、そのネットワークを開く）。
+    @Published var addedNetwork: String?
     @Published private(set) var ownerNpub: String?
     @Published var pingMs: [String: Double] = [:]
     /// この iPhone が、名簿の CA を信頼しているか（ホームの「Safari で開けるようにする」のカード）。CA がなければ nil。
@@ -46,12 +59,27 @@ final class AppModel: ObservableObject {
 
     private var forward: [AnyCancellable] = []
 
-    var joined: Bool { info?.joined ?? false }
+    /// どれかのネットワークに入っている。
+    var joined: Bool { !networks.isEmpty }
+    /// 開いているネットワークの管理者か。
     var isAdmin: Bool { info?.is_admin ?? false }
+    /// どれかのネットワークの管理者か（管理のタブを出す）。
+    var isAnyAdmin: Bool { networks.contains { $0.is_admin } }
     var roster: Roster? { adminRoster?.roster ?? info?.roster }
+    /// 開いているネットワークの一覧の1つ。
+    var selectedEntry: NetEntry? { networks.first { $0.id == selected } }
+    /// 一覧の行（名前、ドメイン、オン・オフ、端末の数とつながっている数、ぶつかり）。
+    var networkRows: [NetworkRow] {
+        let snap = nodeStatus.flatMap { try? JSONEncoder().encode($0) }.flatMap { try? JSONDecoder().decode(NodeStatusSnapshot.self, from: $0) }
+        return NetworkRow.rows(entries: networks, status: snap)
+    }
 
-    /// 初めての起動：端末の鍵がなければ作る（Go の Init）。
+    private var booted = false
+
+    /// 初めての起動：端末の鍵がなければ作る（Go の Init）。1回だけ。
     func bootstrap() {
+        guard !booted else { return }
+        booted = true
         #if DEBUG
         if let name = UserDefaults.standard.string(forKey: "nmeshDemo") {
             Demo.prepare(name, model: self)
@@ -72,6 +100,7 @@ final class AppModel: ObservableObject {
             bootError = error.localizedDescription
             log.append("device key: \(error.localizedDescription)")
         }
+        if let s = UserDefaults.standard.string(forKey: "nmeshNet") { selected = s }
         signer.start()
         reloadOwnerKey()
         reloadInfo()
@@ -85,18 +114,59 @@ final class AppModel: ObservableObject {
         #endif
     }
 
+    /// ネットワークの一覧と、開いているネットワークの要約を読み直す。
     func reloadInfo() {
-        info = try? Core.info()
-        adminRoster = isAdmin ? try? Core.adminShow() : nil
-        if !isAdmin && tab == .admin { tab = .devices }
+        networks = (try? Core.networks()) ?? []
+        if let s = selected, !networks.contains(where: { $0.id == s }) { selected = nil }
+        if selected == nil, networks.count == 1 { selected = networks[0].id }
+        loadSelected()
     }
 
-    /// 名簿の CA を、この iPhone が信頼しているか見直す（ホームを開いたとき、アプリに戻ったとき）。
+    private func loadSelected() {
+        guard let net = selected else {
+            info = nil
+            adminRoster = nil
+            status = nil
+            caTrust = nil
+            if tab == .admin { tab = .devices }
+            return
+        }
+        info = try? Core.info(net: net)
+        adminRoster = isAdmin ? try? Core.adminShow(net: net) : nil
+        status = nodeStatus?.networks?.first { $0.network == net }
+        // 管理のタブはネットワークが1つだけのとき（2つ以上なら、各ネットワークの詳細から）
+        if tab == .admin && !(isAdmin && networks.count == 1) { tab = .devices }
+    }
+
+    private func selectionChanged() {
+        pingMs = [:]
+        caTrust = nil
+        loadSelected()
+        refreshCATrust()
+    }
+
+    /// 名簿の CA を、この iPhone が信頼しているか見直す（ネットワークの画面を開いたとき、アプリに戻ったとき）。
     func refreshCATrust() {
-        guard roster?.ca != nil, let der = (try? Core.caInfo())?.der else { caTrust = nil; return }
+        guard let net = selected, roster?.ca != nil, let der = (try? Core.caInfo(net: net))?.der else { caTrust = nil; return }
         Task {
             let t = await Task.detached { CATrust.evaluate(der: der) }.value
-            caTrust = t
+            if selected == net { caTrust = t }
+        }
+    }
+
+    /// ネットワークごとの CA の信頼（一覧の CA のカード、§21.7）。ネットワーク ID → 信頼しているか。CA のないネットワークは入らない。
+    @Published private(set) var caTrustByNetwork: [String: CATrust.Local] = [:]
+
+    /// 一覧の CA のカードのために、全部のネットワークの CA の信頼を見直す。
+    func refreshAllCATrust() {
+        let nets = networks.map(\.id)
+        Task {
+            var out: [String: CATrust.Local] = [:]
+            for net in nets {
+                guard let der = (try? Core.caInfo(net: net))?.der else { continue }
+                out[net] = await Task.detached { CATrust.evaluate(der: der) }.value
+            }
+            caTrustByNetwork = out
         }
     }
 
@@ -132,19 +202,25 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if demo { return }
         if debugRun.running {
-            status = Core.inProcessStatus()
-            reloadInfoIfRosterChanged()
+            setNodeStatus(Core.inProcessNodeStatus().flatMap { try? JSONDecoder().decode(CoreNodeStatus.self, from: $0) })
             await pingDirectPeers()
             return
         }
         #endif
-        status = await tunnel.status()
-        reloadInfoIfRosterChanged()
+        setNodeStatus(await tunnel.status())
         await pingDirectPeers()
     }
 
-    private func reloadInfoIfRosterChanged() {
-        if let v = status?.roster_version, v != info?.roster?.version { reloadInfo() }
+    private func setNodeStatus(_ s: CoreNodeStatus?) {
+        nodeStatus = s
+        status = selected.flatMap { net in s?.networks?.first { $0.network == net } }
+        // 名簿が変わった（版が上がった、初めて届いた）なら、一覧と要約を読み直す
+        let changed = (s?.networks ?? []).contains { st in
+            guard let v = st.roster_version, v > 0 else { return false }
+            let e = networks.first { $0.id == st.network }
+            return e == nil || (st.network == selected && v != info?.roster?.version) || (e?.members ?? 0) == 0
+        }
+        if changed { reloadInfo() }
     }
 
     private func pingDirectPeers() async {
@@ -163,16 +239,17 @@ final class AppModel: ObservableObject {
         return try await tunnel.ping(to)
     }
 
-    /// 管理の操作のあと：起動中の core に名簿と鍵を読み直させ、メンバーへ合図を送る。
+    /// 管理の操作のあと：起動中の core に、開いているネットワークの名簿と鍵を読み直させ、メンバーへ合図を送る。
     func notifyRosterChanged() async {
         reloadInfo()
+        let net = selected
         #if DEBUG
         if debugRun.running {
-            await Task.detached { Core.inProcessReload() }.value
+            await Task.detached { Core.inProcessReload(net: net) }.value
             return
         }
         #endif
-        await tunnel.reload()
+        await tunnel.reload(net: net)
     }
 
     // ---- 一覧 ----
@@ -207,40 +284,106 @@ final class AppModel: ObservableObject {
         pendingInvite = url.absoluteString
     }
 
-    func join(_ invite: String) throws {
-        try Core.join(invite)
-        log.append("joined a network")
-        reloadInfo()
-        tab = .devices
-        tunnel.setOn(true)
+    /// 招待で参加する画面を開いたとき：ほかのネットワークに入っていれば、新しい参加の前の鍵を作る（§21.7。
+    /// 2人の管理者に同じ ID を見せない）。まだどこにも入っていなければ、最初に作った鍵のまま。
+    func prepareJoinID() {
+        #if DEBUG
+        if demo { return }
+        #endif
+        do {
+            deviceNpub = networks.isEmpty ? try Core.ensureDeviceKey() : try Core.newJoinID()
+            bootError = nil
+        } catch {
+            bootError = error.localizedDescription
+        }
     }
 
-    func leave() async throws {
-        tunnel.setOn(false)
+    /// 参加した・作ったネットワークを開き、動いている core に知らせる（VPN がオフなら入れる）。
+    /// 返すのは、オンのネットワークが多すぎてオフで足したとき true。
+    private func added(_ r: JoinResult) async -> Bool {
+        reloadInfo()
+        selected = r.network
+        tab = .devices
+        addedNetwork = r.network
         #if DEBUG
-        debugRun.markStopped() // core は Leave の中で止める（止まるまで待ってから消す）
+        if debugRun.running {
+            debugRun.networksChanged()
+            return r.disabled ?? false
+        }
         #endif
-        try await Task.detached { try Core.leave() }.value
-        log.append("left the network")
-        status = nil
+        if tunnel.isOn {
+            do { _ = try await tunnel.networkCommand("net-added " + r.network) } catch { networkError = error.localizedDescription }
+        } else {
+            tunnel.setOn(true)
+        }
+        return r.disabled ?? false
+    }
+
+    @discardableResult
+    func join(_ invite: String) async throws -> Bool {
+        let r = try Core.joinNetwork(invite)
+        log.append("joined a network")
+        return await added(r)
+    }
+
+    /// ネットワーク net をオン・オフする（動いていれば、トンネルを止めずに）。
+    func setEnabled(_ net: String, on: Bool) async {
+        networkError = nil
+        do {
+            #if DEBUG
+            if debugRun.running {
+                try Core.setNetworkEnabled(net, on: on) // このプロセスの core が止めずに反映する
+                reloadInfo()
+                return
+            }
+            #endif
+            if try await !tunnel.networkCommand("net-enable \(net) \(on ? "on" : "off")") {
+                try Core.setNetworkEnabled(net, on: on)
+            }
+            log.append("network \(on ? "on" : "off")")
+        } catch {
+            networkError = error.localizedDescription
+        }
+        reloadInfo()
+    }
+
+    /// ネットワーク net から抜ける（鍵ごと消す）。ほかのネットワークと署名役は動き続ける。
+    func leave(_ net: String) async throws {
+        #if DEBUG
+        if debugRun.running {
+            try await Task.detached { try Core.leaveNetwork(net) }.value
+            finishLeave(net)
+            return
+        }
+        #endif
+        if try await !tunnel.networkCommand("net-leave " + net) {
+            try await Task.detached { try Core.leaveNetwork(net) }.value
+        }
+        finishLeave(net)
+    }
+
+    private func finishLeave(_ net: String) {
+        log.append("left a network")
+        if selected == net { selected = nil }
         pingMs = [:]
         reloadInfo()
+        if networks.isEmpty, tunnel.isOn, signer.ownerState == .none { tunnel.setOn(false) }
     }
 
     // ---- 管理 ----
 
-    func createNetwork(networkName: String, deviceName: String, domain: String) throws {
+    @discardableResult
+    func createNetwork(networkName: String, deviceName: String, domain: String) async throws -> Bool {
         // TODO(§17): 本人の鍵で「この端末を管理者に」の証明書に署名する（NIP-46）。
         // core にまだ証明書（admin_certs）がないので、今は今までの admin create に
         // §17.1 のドメインを渡すだけ。本人の鍵は名前（ドメイン）を決めるのにだけ使う。
-        _ = try Core.adminCreate(deviceName: deviceName, networkName: networkName, domain: domain)
+        let r = try Core.createNetwork(deviceName: deviceName, networkName: networkName, domain: domain)
         log.append("created a network")
-        reloadInfo()
-        tab = .devices
+        return await added(r)
     }
 
     func addDevice(pubkey: String, name: String, reach: String) async throws -> AdminResult {
-        let r = try Core.adminAdd(pubkey: pubkey, name: name, reach: reach)
+        let r = try Core.adminAdd(pubkey: pubkey, name: name, reach: reach, net: selected)
         log.append("added a device to the roster")
         await notifyRosterChanged()
         return r
@@ -248,13 +391,13 @@ final class AppModel: ObservableObject {
 
     /// 端末が話してよい相手を変える（§20）。reach が空なら全員。
     func setReach(_ name: String, reach: String) async throws {
-        _ = try Core.adminReach(name: name, reach: reach)
+        _ = try Core.adminReach(name: name, reach: reach, net: selected)
         log.append("changed a device's reach")
         await notifyRosterChanged()
     }
 
     func removeDevice(_ name: String) async throws {
-        _ = try Core.adminRemove(name: name)
+        _ = try Core.adminRemove(name: name, net: selected)
         log.append("removed a device from the roster")
         await notifyRosterChanged()
     }
@@ -318,6 +461,7 @@ final class AppModel: ObservableObject {
     func setDemo(device: String, status: CoreStatus?, owner: String?, ping: [String: Double]) {
         deviceNpub = device
         reloadInfo()
+        if let status { nodeStatus = CoreNodeStatus(dns_ip: status.dns_ip, networks: [status]) }
         self.status = status
         ownerNpub = owner
         pingMs = ping

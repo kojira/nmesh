@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 	"golang.zx2c4.com/wireguard/tun"
@@ -176,8 +177,10 @@ func TestRouter(t *testing.T) {
 	rt := NewRouter(TunnelDNSIP, answer)
 	var out [][]byte
 	rt.SetWriter(func(b []byte) { out = append(out, append([]byte(nil), b...)) })
-	rt.Add("A", netip.MustParsePrefix("10.77.0.0/16"), ta)
-	rt.Add("B", netip.MustParsePrefix("10.91.0.0/16"), tb)
+	rt.Add("A", netip.MustParsePrefix("10.77.0.0/16"), netip.MustParseAddr("10.77.0.2"), ta)
+	rt.Add("B", netip.MustParsePrefix("10.91.0.0/16"), netip.MustParseAddr("10.91.0.2"), tb)
+	var logged []string
+	rt.SetLogger(func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
 	me := [4]byte{10, 77, 0, 2}
 	ip := func(dst [4]byte) []byte {
 		return udp4Packet(me, dst, 1000, 2000, []byte("x"))
@@ -203,6 +206,10 @@ func TestRouter(t *testing.T) {
 	}
 	if read(ta) != 1 || read(tb) != 1 {
 		t.Fatal("宛先の範囲で振り分けていない")
+	}
+	// 送り元が A の自分の IP のまま B へ向かったパケットは数えてログに出す（§21.10 の確かめ。捨てるのは B の reachTun）
+	if rt.WrongSource() != 1 || len(logged) != 1 || !strings.Contains(logged[0], "10.77.0.2 → 10.91.0.9") {
+		t.Fatal("送り元の違うパケット", rt.WrongSource(), logged)
 	}
 	// DNS は 198.18.0.53 でその場で答える（WireGuard へは渡さない）
 	q := new(dns.Msg)
@@ -369,5 +376,54 @@ func TestResolverPerNetwork(t *testing.T) {
 	}
 	if _, err := installResolver("../x", "127.0.0.1", 53053, ""); err == nil {
 		t.Fatal("不正なドメイン")
+	}
+}
+
+// 参加の画面の ID（§21.7）：開くたびに新しい鍵、30日より古い参加の前の鍵は消す。
+// 参加の確認の画面のぶつかり（ParseInvite の conflict、§21.2）。
+func TestNewJoinIDAndInviteConflict(t *testing.T) {
+	top := t.TempDir()
+	adm := t.TempDir()
+	if _, err := Init(adm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AdminCreate(adm, "mac", "home", "10.77.0.0/16", "mesh"); err != nil {
+		t.Fatal(err)
+	}
+	old, err := NewPendingKey(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := listPending(top)
+	past := time.Now().Add(-31 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(p[0].dir, "keys.json"), past, past)
+	id1, err := NewJoinID(top, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, _ := NewJoinID(top, time.Now())
+	if id1 == id2 || id1 == old {
+		t.Fatal("開くたびに新しい ID にしていない")
+	}
+	if p := listPending(top); len(p) != 2 {
+		t.Fatal("30日より古い鍵を消していない", len(p))
+	}
+	add, err := AdminAdd(adm, id2, "phone", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ParseInvite(top, add.Invite)
+	if err != nil || !s.ForThisDev || s.Conflict != "" || s.CIDR != "10.77.0.0/16" {
+		t.Fatal("招待の要約", s, err)
+	}
+	// 同じ範囲のネットワークがこの端末にあれば、確認の画面でぶつかりを出す
+	if _, err := AdminCreate(top, "phone", "other", "10.77.0.0/16", "other.mesh"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := ParseInvite(top, add.Invite); !strings.Contains(s.Conflict, "重なります") {
+		t.Fatal("ぶつかりを出していない", s.Conflict)
+	}
+	if _, err := JoinNetwork(top, add.Invite); err == nil {
+		t.Fatal("ぶつかる招待で参加した")
 	}
 }

@@ -1,51 +1,27 @@
 import SwiftUI
 
-/// ① ホーム：VPN のスイッチと端末の一覧。
+/// ① ホーム。ネットワークが1つ（かまだない）なら、今までと同じ：VPN のスイッチと端末の一覧（一覧を飛ばして詳細を出す、§21.7）。
+/// 2つ以上なら、ネットワークの一覧（名前、ドメイン、オン・オフ、端末の数）→ ネットワークの詳細。
+/// どちらも「＋」から「招待で参加する」「新しいネットワークを作る」。
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var tunnel: TunnelController
+    @State private var showJoin = false
+    @State private var showCreate = false
+    @State private var openNetwork: String?
 
     var body: some View {
         NavigationView {
-            List {
-                Section {
-                    vpnCard
-                    if let p = tunnel.problem {
-                        ErrorText(title: p, detail: tunnel.problemDetail)
-                        #if DEBUG
-                        Text("In Debug builds, use the Debug tab to run the mesh inside the app.")
-                            .font(.footnote).foregroundColor(.secondary)
-                        #endif
-                    }
-                }
-                if model.roster?.ca != nil && model.caTrust != .trusted {
-                    Section { CAGuideCard() }
-                }
-                Section {
-                    if model.deviceRows.isEmpty {
-                        Text(model.roster == nil ? "Waiting for the member list…" : "No other devices yet.")
-                            .foregroundColor(.secondary)
-                    }
-                    ForEach(model.deviceRows) { row in
-                        NavigationLink(destination: DeviceDetailView(row: row)) { DeviceRowView(row: row, ping: model.pingMs[row.id]) }
-                    }
-                } header: {
-                    Text("Devices")
-                } footer: {
-                    if let me = model.info?.me {
-                        Text("This device: \(me.name) · \(me.ip)")
-                    }
+            Group {
+                if model.networks.count > 1 {
+                    NetworkListView(tunnel: tunnel, openNetwork: $openNetwork)
+                } else {
+                    SingleNetworkView(tunnel: tunnel)
                 }
             }
-            .listStyle(.insetGrouped)
-            .refreshable { await model.refresh() }
-            .onAppear { model.refreshCATrust() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshCATrust() }
-            .navigationTitle(title)
+            .background(links)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if let d = model.roster?.domain { Text(d).font(.caption).foregroundColor(.secondary) }
-                }
+                ToolbarItem(placement: .navigationBarTrailing) { addMenu }
             }
         }
         .navigationViewStyle(.stack)
@@ -56,26 +32,67 @@ struct HomeView: View {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
+        .onReceive(model.$pendingInvite) { if $0 != nil { showJoin = true } }
+        .onReceive(model.$addedNetwork) { net in
+            guard let net else { return }
+            showJoin = false
+            showCreate = false
+            model.addedNetwork = nil
+            if model.networks.count > 1 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openNetwork = net }
+            }
+        }
     }
 
-    /// ネットワーク名。名前のないネットワーク（CLI で --name なし）なら「端末」。
-    private var title: Text {
-        if let n = model.roster?.name, !n.isEmpty { return Text(verbatim: n) }
-        return Text("Devices")
+    private var links: some View {
+        VStack {
+            NavigationLink(destination: JoinView(), isActive: $showJoin) { EmptyView() }
+            NavigationLink(destination: CreateNetworkView(), isActive: $showCreate) { EmptyView() }
+        }
+        .hidden()
     }
 
-    private var vpnCard: some View {
+    private var addMenu: some View {
+        Menu {
+            Button { showJoin = true } label: { Label("Join a network", systemImage: "qrcode.viewfinder") }
+            Button { showCreate = true } label: { Label("Create a new network", systemImage: "plus.circle") }
+        } label: {
+            Image(systemName: "plus").accessibilityLabel(Text("Add a network"))
+        }
+    }
+}
+
+/// VPN 全体のスイッチ（トンネルは1つ。オンのネットワークを全部乗せる）。
+struct VPNCard: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var tunnel: TunnelController
+    /// 1つのネットワークだけのとき、その端末の数を出す。
+    var single = false
+
+    var body: some View {
         Toggle(isOn: Binding(get: { tunnel.isOn }, set: { tunnel.setOn($0) })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(vpnTitle).font(.title3.bold())
                 if model.running {
-                    Text("Connected to \(model.connectedCount) of \(model.deviceRows.count) devices")
-                        .font(.subheadline).foregroundColor(.secondary)
+                    if single {
+                        Text("Connected to \(model.connectedCount) of \(model.deviceRows.count) devices")
+                            .font(.subheadline).foregroundColor(.secondary)
+                    } else {
+                        Text("\(model.networks.filter(\.enabled).count) of \(model.networks.count) networks on")
+                            .font(.subheadline).foregroundColor(.secondary)
+                    }
                 }
             }
         }
         .toggleStyle(SwitchToggleStyle(tint: .green))
         .padding(.vertical, 6)
+        if let p = tunnel.problem {
+            ErrorText(title: p, detail: tunnel.problemDetail)
+            #if DEBUG
+            Text("In Debug builds, use the Debug tab to run the mesh inside the app.")
+                .font(.footnote).foregroundColor(.secondary)
+            #endif
+        }
     }
 
     private var vpnTitle: LocalizedStringKey {
@@ -88,6 +105,228 @@ struct HomeView: View {
             if model.running { return "Running in the app (Debug)" }
             #endif
             return "VPN off"
+        }
+    }
+}
+
+/// ネットワークが1つだけのときのホーム（今までの画面）。
+struct SingleNetworkView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var tunnel: TunnelController
+
+    var body: some View {
+        List {
+            Section { VPNCard(tunnel: tunnel, single: true) }
+            if model.roster?.ca != nil && model.caTrust != .trusted {
+                Section { CAGuideCard(net: model.selected) }
+            }
+            if let entry = model.selectedEntry, !entry.enabled {
+                Section { NetworkOffNotice(net: entry.id) }
+            }
+            if let p = model.status?.conflict ?? model.status?.error, !p.isEmpty {
+                Section { ErrorText(title: "This network isn't running", detail: p) }
+            }
+            DevicesSection()
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await model.refresh() }
+        .onAppear { model.refreshCATrust() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshCATrust() }
+        .navigationTitle(networkTitle(model.roster))
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if let d = model.roster?.domain { Text(d).font(.caption).foregroundColor(.secondary) }
+            }
+        }
+    }
+}
+
+/// ネットワーク名。名前のないネットワーク（CLI で --name なし）なら「端末」。
+func networkTitle(_ r: Roster?) -> Text {
+    if let n = r?.name, !n.isEmpty { return Text(verbatim: n) }
+    return Text("Devices")
+}
+
+/// オフのネットワーク：オンにするボタン。
+struct NetworkOffNotice: View {
+    let net: String
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("This network is off").font(.body.weight(.semibold))
+            Text("Other devices in this network can't reach this iPhone.").font(.footnote).foregroundColor(.secondary)
+            Button("Turn on") { Task { await model.setEnabled(net, on: true) } }
+        }
+    }
+}
+
+/// 開いているネットワークの端末の一覧。
+struct DevicesSection: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Section {
+            if model.deviceRows.isEmpty {
+                Text(model.roster == nil ? "Waiting for the member list…" : "No other devices yet.")
+                    .foregroundColor(.secondary)
+            }
+            ForEach(model.deviceRows) { row in
+                NavigationLink(destination: DeviceDetailView(row: row)) { DeviceRowView(row: row, ping: model.pingMs[row.id]) }
+            }
+        } header: {
+            Text("Devices")
+        } footer: {
+            if let me = model.info?.me {
+                Text("This device: \(me.name) · \(me.ip)")
+            }
+        }
+    }
+}
+
+/// ネットワークが2つ以上のとき：ネットワークの一覧（§21.7）。
+struct NetworkListView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var tunnel: TunnelController
+    @Binding var openNetwork: String?
+
+    var body: some View {
+        List {
+            Section { VPNCard(tunnel: tunnel) }
+            // ネットワークごとの CA の案内（まだ信頼していないものだけ）
+            ForEach(model.networks.filter { model.caTrustByNetwork[$0.id].map { $0 != .trusted } ?? false }) { e in
+                Section { CAGuideCard(net: e.id, networkName: e.displayName) }
+            }
+            Section {
+                ForEach(model.networkRows) { row in
+                    NavigationLink(tag: row.id, selection: $openNetwork) {
+                        NetworkDetailView(net: row.id)
+                    } label: {
+                        NetworkRowView(row: row)
+                    }
+                }
+            } header: {
+                Text("Networks")
+            } footer: {
+                Text("Up to \(NetworkLimits.maxEnabled) networks can be on at the same time. Each network is separate: devices in one can't see the others.")
+            }
+            if let e = model.networkError {
+                Section { ErrorText(title: "Couldn't change the network", detail: e) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await model.refresh() }
+        .onAppear { model.refreshAllCATrust() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshAllCATrust() }
+        .navigationTitle(Text("Networks"))
+    }
+}
+
+/// 一覧の1行：名前、ドメイン、端末の数とつながっている数、ぶつかり、オン・オフのスイッチ。
+struct NetworkRowView: View {
+    let row: NetworkRow
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(verbatim: row.name).font(.body.weight(.semibold))
+                    if row.isAdmin { Image(systemName: "person.badge.key").font(.caption).foregroundColor(.secondary).accessibilityLabel(Text("Admin")) }
+                }
+                Text(verbatim: row.domain).font(.footnote).foregroundColor(.secondary)
+                Text(summary).font(.footnote).foregroundColor(.secondary)
+                if let p = row.problem {
+                    Label(p, systemImage: "exclamationmark.triangle").font(.footnote).foregroundColor(.orange).lineLimit(3)
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: Binding(get: { row.enabled }, set: { on in Task { await model.setEnabled(row.id, on: on) } }))
+                .labelsHidden()
+                .accessibilityLabel(Text(verbatim: row.name))
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var summary: String {
+        if !row.enabled { return NSLocalizedString("Off", comment: "") }
+        if model.running && row.running {
+            return String(format: NSLocalizedString("%lld of %lld devices online", comment: ""), Int64(row.online), Int64(row.devices))
+        }
+        return String(format: NSLocalizedString("%lld devices", comment: ""), Int64(row.devices))
+    }
+}
+
+/// ネットワークの詳細（§21.7）：オン・オフ、CA の案内、端末の一覧、管理（管理者のとき）、この端末の名前と ID、抜ける。
+struct NetworkDetailView: View {
+    let net: String
+    @EnvironmentObject var model: AppModel
+    @State private var confirmLeave = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let e = model.selectedEntry, e.id == net {
+                Section {
+                    Toggle(isOn: Binding(get: { e.enabled }, set: { on in Task { await model.setEnabled(net, on: on) } })) {
+                        Text("On")
+                    }
+                    if let p = model.status?.conflict ?? model.status?.error, !p.isEmpty {
+                        ErrorText(title: "This network isn't running", detail: p)
+                    }
+                    if let w = model.status?.warning, !w.isEmpty { ErrorText(title: "Warning", detail: w) }
+                    if let err = model.networkError { ErrorText(title: "Couldn't change the network", detail: err) }
+                }
+                if model.roster?.ca != nil && model.caTrust != .trusted {
+                    Section { CAGuideCard(net: net) }
+                }
+                DevicesSection()
+                Section {
+                    if model.isAdmin {
+                        NavigationLink(destination: AdminView(embedded: true)) { Label("Manage this network", systemImage: "person.badge.key") }
+                    }
+                    if model.roster?.ca != nil {
+                        NavigationLink(destination: CAGuideView(net: net)) { Text("Open in Safari (certificate)") }
+                    }
+                    NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
+                        HStack {
+                            Text("Relays")
+                            Spacer()
+                            Text("\(model.info?.relays?.count ?? 0)").foregroundColor(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    if let me = model.info?.me { LabeledRow(title: "This device's name", value: me.name) }
+                    CopyRow(title: "Device key", value: e.device_npub, display: shortKey(e.device_npub))
+                    LabeledRow(title: "Address range", value: model.roster?.cidr ?? e.cidr ?? "—")
+                } footer: {
+                    Text("This device has a separate key in each network, so networks can't link it by key.")
+                }
+                Section {
+                    Button("Leave this network", role: .destructive) { confirmLeave = true }
+                } footer: {
+                    if model.isAdmin {
+                        Text("This device is the admin. If it leaves, nobody can manage this network any more.")
+                    }
+                }
+                if let error { Section { ErrorText(title: "Couldn't leave the network", detail: error) } }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await model.refresh() }
+        .onAppear {
+            if model.selected != net { model.selected = net }
+            model.refreshCATrust()
+        }
+        .navigationTitle(networkTitle(model.roster))
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(Text("Leave the network?"), isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave", role: .destructive) {
+                Task {
+                    do { try await model.leave(net); error = nil } catch { self.error = error.localizedDescription }
+                }
+            }
+        } message: {
+            Text("This network's keys and member list are deleted from this device. Other networks keep running. To come back, you need a new invite.")
         }
     }
 }
@@ -167,7 +406,7 @@ struct DeviceDetailView: View {
                 Text("Open in Safari")
             } footer: {
                 if model.roster?.ca != nil && model.caTrust != .trusted {
-                    Text("For https, first trust this network's certificate: the card on the Devices screen.")
+                    Text("For https, first trust this network's certificate: the card on the network's screen.")
                 }
             }
             if !shortcuts.isEmpty {

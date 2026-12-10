@@ -2,12 +2,21 @@ import SwiftUI
 
 /// ⑥ 管理（この端末が管理者のときだけ）。
 struct AdminView: View {
+    /// ネットワークの詳細から開いたとき（NavigationView の中）。
+    var embedded = false
     @EnvironmentObject var model: AppModel
     @State private var removing: Member?
     @State private var error: String?
 
     var body: some View {
-        NavigationView {
+        if embedded {
+            content
+        } else {
+            NavigationView { content }.navigationViewStyle(.stack)
+        }
+    }
+
+    private var content: some View {
             List {
                 if let r = model.roster {
                     Section {
@@ -21,7 +30,7 @@ struct AdminView: View {
                     Section {
                         NavigationLink(destination: AddDeviceView()) { Label("Add a device", systemImage: "plus") }
                     }
-                    if r.ca != nil, let ca = try? Core.caInfo() {
+                    if r.ca != nil, let ca = try? Core.caInfo(net: model.selected) {
                         Section {
                             LabeledRow(title: "Name", value: ca.name)
                             VStack(alignment: .leading, spacing: 4) {
@@ -84,8 +93,6 @@ struct AdminView: View {
             } message: {
                 Text("The device is cut off right away and does not get the new network key.")
             }
-        }
-        .navigationViewStyle(.stack)
     }
 
     private var gen: String {
@@ -253,6 +260,7 @@ struct CreateNetworkView: View {
     @State private var deviceName = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
     @State private var customDomain = ""
     @State private var error: String?
+    @State private var creating = false
 
     var body: some View {
         Form {
@@ -270,16 +278,23 @@ struct CreateNetworkView: View {
             } header: { Text("This device's name") }
             Section {
                 TextField(defaultDomain ?? "home.xxxxxxxx.nostr", text: $customDomain).keyField()
+                if let c = clash {
+                    ErrorText(title: "This name is already used on this iPhone",
+                              detail: String(format: NSLocalizedString("The network “%@” uses %@. Choose another name.", comment: ""), c.displayName, c.domain ?? ""))
+                }
             } header: {
                 Text("Domain")
             } footer: {
                 Text("Leave empty to use the default: <network>.<first 8 characters of the owner npub>.nostr")
             }
             Section {
-                Button { create() } label: { Text("Create").bold().frame(maxWidth: .infinity) }
-                    .disabled(domain == nil || deviceName.isEmpty || networkName.isEmpty)
+                Button { Task { await create() } } label: { Text("Create").bold().frame(maxWidth: .infinity) }
+                    .disabled(domain == nil || deviceName.isEmpty || networkName.isEmpty || clash != nil || creating)
             } footer: {
-                Text("This device becomes the admin device of the network.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("This device becomes the admin device of the network.")
+                    Text("The address range is picked at random (a 10.x.0.0/16 that doesn't overlap your other networks or this iPhone's Wi-Fi).")
+                }
             }
             if let error { Section { ErrorText(title: "Couldn't create the network", detail: error) } }
         }
@@ -297,10 +312,18 @@ struct CreateNetworkView: View {
         return d.isEmpty ? defaultDomain : d
     }
 
-    private func create() {
+    /// この iPhone のほかのネットワークと名前（ドメイン）がぶつかるか（§21.2）。範囲のぶつかりは core が作るときに調べる。
+    private var clash: NetEntry? { domain.flatMap { NetworkLimits.domainClash($0, entries: model.networks) } }
+
+    private func create() async {
         guard let domain else { return }
+        creating = true
+        defer { creating = false }
         do {
-            try model.createNetwork(networkName: networkName, deviceName: deviceName, domain: domain)
+            if try await model.createNetwork(networkName: networkName, deviceName: deviceName, domain: domain) {
+                model.networkError = tooManyMessage
+            }
+            error = nil
         } catch {
             self.error = error.localizedDescription
         }

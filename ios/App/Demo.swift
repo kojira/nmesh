@@ -55,7 +55,7 @@ enum Demo {
                 inviteForConfirm = try makeInvite(adminDir: admin, device: device, domain: domain)
                 ownerShown = nil
             default:
-                _ = try Core.adminCreate(deviceName: "iphone", networkName: "home", domain: domain)
+                _ = try Core.createNetwork(deviceName: "iphone", networkName: "home", domain: domain)
                 try Core.caInit()
                 var peerStatus: [CoreStatus.Peer] = []
                 let now = ISO8601DateFormatter().string(from: Date())
@@ -101,7 +101,7 @@ enum Demo {
         Core.dirOverride = adminDir
         defer { Core.dirOverride = saved }
         _ = try Core.ensureDeviceKey()
-        _ = try Core.adminCreate(deviceName: "mac-a", networkName: "home", domain: domain)
+        _ = try Core.createNetwork(deviceName: "mac-a", networkName: "home", domain: domain)
         return try Core.adminAdd(pubkey: device, name: "iphone").invite ?? ""
     }
 

@@ -141,9 +141,10 @@ final class TunnelController: ObservableObject {
         }
     }
 
-    func status() async -> CoreStatus? {
+    /// すべてのネットワークの状態（拡張の "status"）。
+    func status() async -> CoreNodeStatus? {
         guard let d = await send("status") else { return nil }
-        return try? JSONDecoder().decode(CoreStatus.self, from: d)
+        return try? JSONDecoder().decode(CoreNodeStatus.self, from: d)
     }
 
     /// 往復の時間（ミリ秒）。拡張の答えは {"ms":…} か {"error":"…"}。
@@ -154,7 +155,19 @@ final class TunnelController: ObservableObject {
         throw CoreError(detail: obj?["error"] as? String ?? "?")
     }
 
-    func reload() async { _ = await send("reload") }
+    /// 管理の操作のあと、ネットワーク net の名簿と鍵を読み直させる（nil なら動いている全部）。
+    func reload(net: String? = nil) async { _ = await send("reload" + (net.map { " " + $0 } ?? "")) }
+
+    /// ネットワークの操作（net-enable・net-added・net-leave、DESIGN §21.7）。トンネルは止めない。
+    /// 拡張の答えが {"error":"…"} なら投げる。VPN がオフなら false（呼んだ側が状態ディレクトリを直接変える）。
+    func networkCommand(_ message: String) async throws -> Bool {
+        guard phase == .on else { return false }
+        guard let d = await send(message) else { throw CoreError(detail: "VPN") }
+        if let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let e = obj["error"] as? String {
+            throw CoreError(detail: e)
+        }
+        return true
+    }
 
     /// 本人の鍵を取り込んだあと、拡張で署名役を始める（VPN がオンのとき）。
     func startSigner() async { _ = await send("signer-start") }
