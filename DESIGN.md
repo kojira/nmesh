@@ -873,7 +873,7 @@ kojira の決定：
 - **限界**：reach を絞った端末にも、名簿とネットワーク鍵は今までどおり届く。名簿から、ほかの端末の名前とメッシュ IP は分かる。ただし、ほかの端末が相手にしないので、つながれない。
 - **テスト**：決まりの単体テスト、admin add/reach（名前の検査、all、版、鍵の世代）、`reachTun`、DNS と serve、ctl.sock の `/admin`。userspace の3台（mac・phone は全員、friend は `[mac]`）：friend↔mac と phone↔mac は ping が通り、friend↔phone は通らず、phone に friend の WireGuard の相手がない。friend が自分で phone を相手に入れても届かない。friend を全員にすると止めずに friend↔phone が通り、戻すと切れる。
 
-## 21. 1台で、いくつものネットワークに同時に入る（2026-12-13、Issue #26、設計のみ）
+## 21. 1台で、いくつものネットワークに同時に入る（2026-12-13、Issue #26。Go の core・CLI・Mac の常駐は実装済み、§21.12）
 
 **ひとことで**：会社のネットワークと自分のネットワークに、同じ端末から同時に入る。切り替えはしない。行き先の IP（範囲）と名前（ドメイン）で、どのネットワークへ送るかが決まる。両方に入っている端末は、両方から届く。ただし、ネットワークどうしをつなぐことはしない。TestFlight の前に作る。
 
@@ -1097,3 +1097,30 @@ kojira の決定：
 - 1つのデーモン、`networks/<ID>/`、`--net`、今の状態は自動で1回だけ移す（鍵は変えない）。
 - 共有の端末は、ネットワークごとの IP でだけ、そのネットワークのメンバーに届く。中継はしない（出入口で宛先と送り元を確かめる）。
 - 署名役は端末に1つ。
+
+### 21.12 実装（Go の core、CLI、Mac の常駐）と、設計に書いていなかったところの決め方
+
+実装したもの：`core/networks.go`（形、一覧、選び方、`pending/`、join・create・leave・オン・オフ）、`core/migrate.go`、`core/overlap.go`、`core/router.go`、`core/node.go`（`Node` がネットワークごとに `Mesh` を動かす）、`reachTun` の出入口の検査、`net_ctl.go`（ctl.sock の `/networks*` と `net`、`nmesh networks`、`nmesh status`）。iOS は、アプリの画面と拡張をまだ1つのネットワークのまま使う（下）。
+
+設計に書いていなかったところは、いちばん単純な形にした：
+- **ネットワークを扱う関数の dir**：`AdminAdd` などは、ネットワークの状態ディレクトリ（`networks/<ID>/`）を受ける。一番上を渡したときは、ネットワークが1つだけならそれを使う（前の使い方と iOS のアプリがそのまま動く）。2つ以上なら一覧つきのエラー。
+- **端末の項目**：ネットワークの `State.Cfg` には、一番上の config.json の端末の項目（mode、socks、dns、dns_install、mtu）を重ねて読む。書くときは、ネットワークの config.json に端末の項目を書かない。
+- **`nmesh init`**：一番上の config.json と、`pending/` の鍵を1つ作る（どちらかの鍵がもうあれば断る）。`nmesh id` は、ネットワークが1つならその npub だけ（今と同じ表示）、2つ以上か `pending/` があれば一覧。
+- **`admin create` は、いつも新しい鍵で**（`pending/` も前の鍵も使わない、§21.6 のとおり）。そのため、前の版の `init` → `admin create` の流れでは、`init` の鍵は `pending/` に残る（次の参加に使える）。
+- **ネットワークの config.json に `cidr`・`domain`**：招待の `cidr`・`domain`（あれば）と、作ったときの値を書く。名簿で初めて分かったときも書く。
+- **最初の名簿でのぶつかり**：比べるのは、先に参加したネットワーク（`keys.json` の時刻）だけ。後から入った方だけが止まり、起動の順によらない。止めたネットワークは `conflict` を状態に出し、DNS にも答えない。Mesh はリレーの購読を続ける（オフにするか抜けるまで）。
+- **LAN と予約の範囲を起動のときに確かめるのは、範囲を名簿で初めて知ったときだけ**。範囲が分かっていたネットワーク（作った、招待に `cidr` があった、前に名簿を受け取った、前の形から移った）は、起動のときの LAN では止めない。動いている間の重なりは、5秒ごとの状態で警告にする（§21.2 の最後）。今の常駐（10.77.0.0/16）が、自分の utun のアドレスで止まらないように、各ネットワークでの自分の IP は LAN の検査から除く。
+- **`pending/` の鍵の名前**：npub の先頭16文字（`npub1` を含む）。
+- **ポートの割り当て**：41820 から 100 個のうち、ほかのネットワークが使っておらず、今 UDP で開けるもの。見つからなければ `0`（空いているポート）。Linux の tun の名前は `nmesh0`、`nmesh1`…のうち、ほかのネットワークもインターフェースも使っていないもの。
+- **status.json**：`{"updated","mode","dns_ip","networks":[…]}`。各要素は今の1つのネットワークの形に `name`、`enabled`、`running`、`conflict`、`warning`、`error` を足したもの。`nmesh status` は前の版の常駐が書いた形も読む。
+- **ctl.sock**：`/ping`、`/reload` は `?net=`、`/serve/*` と `/admin` は JSON の `"net"`（`/serve/list` はクエリ）。`/reload` で `net` を省くと、動いている全部を読み直す。
+- **`/etc/resolver`**：今の処理（Mesh の起動のときに書き、止めたときに消す）を、ネットワークごとにそのまま使う。待ち受け（`127.0.0.1:53053`）は Node が1つ持つ。
+- **iOS（まだ1つのネットワーク）**：`mobile.Status()` は最初のネットワークを今の形で返す（`dns_ip` は `198.18.0.53`、名簿を待っている間は空）。拡張は includedRoutes に `198.18.0.53/32` を足す。アプリの `Init`・`ID`・`Join`・`Info`・`Leave` は一番上の状態ディレクトリのまま動く（`Leave` は `networks/<ID>/` を消し、次の参加のための鍵を `pending/` に作る）。§21.7 の画面、オン・オフ、通知、30日での `pending/` の片付け、メモリの上限はこれから。
+- **`service install --import`**：写し元は前の形でも新しい形でもよい。写したあと、同じ移り方をする。`service uninstall` は、全部のネットワークの `/etc/resolver/<ドメイン>` を片付ける。
+
+テスト：`core/multinet_test.go`（ぶつかり、乱数の範囲、作る・参加・選び方、振り分け役、DNS の振り分け、出入口の検査、resolver）、`core/roster_format_test.go`（移り方：参加済み・管理者・鍵だけ、2回目、途中からの続き）、`core/multinet_e2e_test.go`（userspace の2つのネットワークと共有の端末、§21.10 の e2e。前の形の状態ディレクトリから起動する端末を含む。最初の名簿でのぶつかり）、`core/interop_test.go`（main のビルドと新しい版を同じネットワークで。`NMESH_OLD_BIN`・`NMESH_NEW_BIN` を設定したときだけ）、`net_ctl_test.go`（ctl.sock と CLI の選び方）。
+
+手で確かめる手順（tun モードの2つのネットワーク。root が要るので自動にしない。常駐には触らない）：
+1. `sudo nmesh --dir /tmp/nm2 init`、`sudo nmesh --dir /tmp/nm2 admin create a --name x --domain x.test`、同じく `--name y --domain y.test`（範囲は乱数で別になる）。
+2. `/tmp/nm2/config.json` の `dns` を空いているポート（例 `127.0.0.1:53153`）、`dns_install` を true に。`sudo nmesh --dir /tmp/nm2 up --mode tun`。
+3. `ifconfig` に utun が2つ、`netstat -rn` にそれぞれの範囲、`/etc/resolver/x.test` と `/etc/resolver/y.test` があること。`nmesh --dir /tmp/nm2 networks off y` で y の utun と resolver だけが消え、x は続くこと。止めると両方とも片付くこと。
