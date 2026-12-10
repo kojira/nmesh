@@ -70,7 +70,7 @@ enum Demo {
                 }
                 let info = try Core.info()
                 status = CoreStatus(network: info.network, roster_version: info.roster?.version, me: info.me, external: ["192.0.2.10:41820"],
-                                    peers: peerStatus, cidr: info.roster?.cidr, domain: info.roster?.domain, dns_ip: "10.77.255.254")
+                                    peers: peerStatus, cidr: info.roster?.cidr, domain: info.roster?.domain, dns_ip: "198.18.0.53")
                 model.tunnel.setDemoOn()
                 if screen == .add { addDeviceID = try Demo.randomNpub() }
                 if screen == .logs {

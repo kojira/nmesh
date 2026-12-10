@@ -78,8 +78,12 @@ func TestForwardCLIEditsConfig(t *testing.T) {
 	if _, err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
-	// 知らない項目は残す
-	path := filepath.Join(dir, "config.json")
+	if err := Admin(dir, []string{"create", "a"}); err != nil {
+		t.Fatal(err)
+	}
+	// forward はネットワークごとの設定（§21.6）。知らない項目は残す
+	nd, _ := SingleNetworkDir(dir)
+	path := filepath.Join(nd, "config.json")
 	var raw map[string]any
 	loadJSON(path, &raw)
 	raw["future_field"] = "keep"
@@ -104,7 +108,7 @@ func TestForwardCLIEditsConfig(t *testing.T) {
 	if err := ForwardCommand(dir, []string{"list"}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := loadState(dir)
+	st, err := loadState(nd)
 	if err != nil || len(st.Cfg.Forward) != 2 || st.Cfg.Socks != "127.0.0.1:1080" {
 		t.Fatal(st.Cfg, err)
 	}
@@ -119,7 +123,7 @@ func TestForwardCLIEditsConfig(t *testing.T) {
 	}
 	raw = nil
 	loadJSON(path, &raw)
-	if _, ok := raw["forward"]; ok || raw["future_field"] != "keep" || raw["socks"] != "127.0.0.1:1080" {
+	if _, ok := raw["forward"]; ok || raw["future_field"] != "keep" || raw["socks"] != nil {
 		t.Fatal(raw)
 	}
 	for _, bad := range [][]string{{}, {"add", "127.0.0.1:1"}, {"rm"}, {"nope"}} {

@@ -18,6 +18,7 @@ import (
 
 // adminCtlRequest は POST /admin の本文。Args は nmesh admin のあとの引数（例 ["reach","friend","mac"]）。
 type adminCtlRequest struct {
+	Net  string   `json:"net,omitempty"` // ネットワーク（§21.6）。省いて1つならそれ
 	Args []string `json:"args"`
 }
 
@@ -29,7 +30,7 @@ type adminCtlResponse struct {
 
 // adminNode は ctl.sock から使う Node の admin の操作。
 type adminNode interface {
-	Admin(ctx context.Context, args []string) (*core.AdminResult, error)
+	Admin(ctx context.Context, net string, args []string) (*core.AdminResult, error)
 }
 
 // adminViaCtl は ctl.sock で扱う admin のサブコマンド（create と cert は状態ディレクトリを直接書くので扱わない）。
@@ -50,7 +51,7 @@ func handleAdmin(mux *http.ServeMux, n adminNode) {
 			json.NewEncoder(w).Encode(adminCtlResponse{Error: "本文が不正（args は add|reach|remove|show から）"})
 			return
 		}
-		res, err := n.Admin(r.Context(), req.Args)
+		res, err := n.Admin(r.Context(), req.Net, req.Args)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(adminCtlResponse{Error: err.Error()})
@@ -61,8 +62,8 @@ func handleAdmin(mux *http.ServeMux, n adminNode) {
 }
 
 // adminViaDaemon は起動中の nmesh の ctl.sock で admin を実行する。つながらなければ errNoDaemon。
-func adminViaDaemon(dir string, args []string) (*core.AdminResult, error) {
-	b, _ := json.Marshal(adminCtlRequest{Args: args})
+func adminViaDaemon(dir, netSel string, args []string) (*core.AdminResult, error) {
+	b, _ := json.Marshal(adminCtlRequest{Net: netSel, Args: args})
 	resp, err := ctlClient(dir, 30*time.Second).Post("http://nmesh/admin", "application/json", strings.NewReader(string(b)))
 	if err != nil {
 		return nil, errNoDaemon
@@ -86,9 +87,9 @@ func adminViaDaemon(dir string, args []string) (*core.AdminResult, error) {
 
 // adminCmd は nmesh admin …。add|reach|remove|show は、起動中の nmesh があれば ctl.sock で（sudo なしで、すぐ反映）、
 // なければ、または create|cert は、状態ディレクトリを直接書く（今までどおり）。
-func adminCmd(dir string, args []string) error {
+func adminCmd(dir, netSel string, args []string) error {
 	if len(args) > 0 && adminViaCtl(args[0]) {
-		res, err := adminViaDaemon(dir, args)
+		res, err := adminViaDaemon(dir, netSel, args)
 		if err == nil {
 			core.PrintAdminResult(args[0], res)
 			if args[0] != "show" {
@@ -100,11 +101,15 @@ func adminCmd(dir string, args []string) error {
 			return err
 		}
 	}
-	if err := core.Admin(dir, args); err != nil {
+	e, err := core.SelectNetwork(dir, netSel)
+	if err != nil {
+		return err
+	}
+	if err := core.Admin(e.Dir, args); err != nil {
 		return err
 	}
 	if len(args) > 0 && args[0] != "show" && args[0] != "cert" {
-		notifyDaemon(dir, args[0])
+		notifyDaemon(dir, e.ID, args[0])
 	}
 	return nil
 }

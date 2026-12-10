@@ -43,20 +43,28 @@ func TestInitIDJoin(t *testing.T) {
 	}
 	pub, _ := decodePub(npub)
 	other, _ := decodePub(Npub(strings.Repeat("ab", 32)))
-	st, _ := loadState(admin)
-	kr := &keyring{dir: admin}
+	adminNet, _ := SingleNetworkDir(admin)
+	st, _ := loadState(adminNet)
+	kr := &keyring{dir: adminNet}
 	kr.update(time.Now(), nil)
 	cur, _ := kr.current()
 	mk := func(forPub string) string {
 		return invite{V: 1, Net: st.Cfg.Network, Admin: st.Pub, For: forPub, Gen: cur.Gen, T: cur.T, K: cur.K}.String()
 	}
-	if err := Join(dev, mk(other)); err == nil {
-		t.Fatal("別の端末向けの招待を受け入れた")
+	if err := Join(dev, mk(other)); err == nil || !strings.Contains(err.Error(), "どの ID 宛てでもありません") {
+		t.Fatal("別の端末向けの招待を受け入れた", err)
 	}
 	if err := Join(dev, mk(pub)); err != nil {
 		t.Fatal(err)
 	}
-	ds, _ := loadState(dev)
+	if err := Join(dev, mk("")); err == nil || !strings.Contains(err.Error(), "既に入っています") {
+		t.Fatal("同じネットワークへ2回参加した", err)
+	}
+	devNet, _ := SingleNetworkDir(dev)
+	ds, _ := loadState(devNet)
+	if Npub(ds.Pub) != npub {
+		t.Fatal("pending/ の鍵を使っていない")
+	}
 	if ds.Cfg.Network != st.Cfg.Network || len(ds.Cfg.Admins) != 1 || ds.Cfg.Admins[0] != st.Pub {
 		t.Fatal(ds.Cfg)
 	}

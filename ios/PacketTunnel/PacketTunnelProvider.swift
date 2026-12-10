@@ -174,7 +174,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let s = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let v4 = NEIPv4Settings(addresses: [st.me!.ip], subnetMasks: ["255.255.255.255"])
         let (net, mask) = Self.split(cidr: st.cidr!)
-        v4.includedRoutes = [NEIPv4Route(destinationAddress: net, subnetMask: mask)]
+        // DNS は範囲によらない決まったアドレス（198.18.0.53、DESIGN §21.3）。そこへの経路もトンネルへ
+        v4.includedRoutes = [NEIPv4Route(destinationAddress: net, subnetMask: mask),
+                             NEIPv4Route(destinationAddress: st.dns_ip!, subnetMask: "255.255.255.255")]
         s.ipv4Settings = v4
         s.mtu = 1280
         let dns = NEDNSSettings(servers: [st.dns_ip!])

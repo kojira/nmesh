@@ -28,6 +28,9 @@ func adminRosterPath(dir string) string { return filepath.Join(dir, "admin-roste
 
 // IsAdmin は、この端末が管理者か（admin create を済ませたか）。
 func IsAdmin(dir string) bool {
+	if d, err := netDir(dir); err == nil {
+		dir = d
+	}
 	_, err := os.Stat(adminRosterPath(dir))
 	return err == nil
 }
@@ -41,8 +44,19 @@ func loadAdminRoster(dir string) (*Roster, error) {
 }
 
 // AdminCreate は新しいネットワークを作り、この端末を管理者・メンバー（deviceName）にする。
-// cidr・domain が空なら 10.77.0.0/16・mesh。
+// dir が一番上の状態ディレクトリなら、新しい鍵で networks/<ID>/ を作る（§21.6）。cidr が空なら乱数の /16、domain が空なら mesh。
+// dir が前の形なら、先に移す。
 func AdminCreate(dir, deviceName, netName, cidr, domain string) (*AdminResult, error) {
+	if t := topOf(dir); t != "" {
+		dir = t
+	}
+	if _, err := Migrate(dir); err != nil {
+		return nil, err
+	}
+	return CreateNetwork(dir, deviceName, netName, cidr, domain)
+}
+
+func adminCreateWithID(dir, id, deviceName, netName, cidr, domain string) (*AdminResult, error) {
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -53,19 +67,14 @@ func AdminCreate(dir, deviceName, netName, cidr, domain string) (*AdminResult, e
 	if deviceName == "" {
 		return nil, errors.New("この端末の名前が必要です")
 	}
-	if cidr == "" {
-		cidr = "10.77.0.0/16"
-	}
-	if domain == "" {
-		domain = "mesh"
-	}
-	r := Roster{Network: newNetworkID(), Name: netName, CIDR: cidr, Domain: domain, Admins: []string{st.Pub}}
+	r := Roster{Network: id, Name: netName, CIDR: cidr, Domain: domain, Admins: []string{st.Pub}}
 	ip, err := r.nextIP()
 	if err != nil {
 		return nil, err
 	}
 	r.Members = []Member{{Pubkey: st.Pub, Name: deviceName, IP: ip.String()}}
 	st.Cfg.Network, st.Cfg.Admins = r.Network, []string{st.Pub}
+	st.Cfg.CIDR, st.Cfg.Domain = cidr, domain
 	if err := st.saveConfig(); err != nil {
 		return nil, err
 	}
@@ -98,6 +107,10 @@ func checkReach(r *Roster, reach []string) ([]string, error) {
 // AdminAdd は端末（npub か hex）を名前 name で名簿に足し、その端末向けの招待文字列を返す。
 // reach が空でなければ、その端末が話してよい端末の名前（§20）。空なら全員。
 func AdminAdd(dir, pubkey, name string, reach []string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -135,13 +148,17 @@ func AdminAdd(dir, pubkey, name string, reach []string) (*AdminResult, error) {
 	}
 	cur, _ := kr.current()
 	res.Invite = invite{V: 1, Net: r.Network, Admin: st.Pub, For: pub, Relays: st.Cfg.Relays, Gen: cur.Gen, T: cur.T, K: cur.K,
-		Name: r.Name, Domain: r.Domain, Device: name}.String()
+		Name: r.Name, Domain: r.Domain, Device: name, CIDR: r.CIDR}.String()
 	return res, nil
 }
 
 // AdminReach は端末 name の reach（話してよい端末の名前、§20）を変える。nil か ["all"] で全員。
 // メンバーは変わらないので、ネットワーク鍵の世代は変えない。
 func AdminReach(dir, name string, reach []string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -162,6 +179,10 @@ func AdminReach(dir, name string, reach []string) (*AdminResult, error) {
 
 // AdminRemove は名前（または 名前.ドメイン）の端末を名簿から外す。自分は外せない。
 func AdminRemove(dir, name string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -189,6 +210,10 @@ func AdminRemove(dir, name string) (*AdminResult, error) {
 
 // AdminRoster は管理者の名簿と、今のネットワーク鍵の世代（なければ -1）。
 func AdminRoster(dir string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := loadState(dir); err != nil {
 		return nil, err
 	}
@@ -290,6 +315,10 @@ func splitReach(s string) []string {
 // AdminRun は admin add|reach|remove|show を実行する（CLI と、起動中の nmesh の ctl.sock の /admin が使う）。
 // 名簿を変えたら、使う側が起動中の nmesh へ知らせる。フラグの誤りでもプロセスは止めない。
 func AdminRun(dir string, args []string) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	if len(args) == 0 {
 		return nil, errors.New("nmesh admin add|reach|remove|show")
 	}
@@ -360,6 +389,30 @@ func Admin(dir string, args []string) error {
 	if len(args) == 0 {
 		return errors.New("nmesh admin create|add|reach|remove|show|cert")
 	}
+	if _, err := Migrate(dir); err != nil {
+		return err
+	}
+	if args[0] == "create" && topOf(dir) == "" {
+		// 一番上の状態ディレクトリ：新しい鍵で新しいネットワークを作る（§21.6）
+		fs := flag.NewFlagSet("create", flag.ExitOnError)
+		cidr := fs.String("cidr", "", "メッシュのアドレス範囲（省くと 10.64〜10.191 の /16 から乱数）")
+		domain := fs.String("domain", "mesh", "名前のドメイン")
+		name := fs.String("name", "", "ネットワーク名")
+		pos, _ := parseFlagsAnywhere(fs, args[1:])
+		if len(pos) != 1 {
+			return errors.New("nmesh admin create <この端末の名前> [--name ネットワーク名] [--cidr 範囲] [--domain ドメイン]")
+		}
+		res, err := CreateNetwork(dir, pos[0], *name, *cidr, *domain)
+		if err != nil {
+			return err
+		}
+		PrintAdminResult("create", res)
+		return nil
+	}
+	dir, err := netDir(dir)
+	if err != nil {
+		return err
+	}
 	if _, err := loadState(dir); err != nil {
 		return err
 	}
@@ -367,7 +420,6 @@ func Admin(dir string, args []string) error {
 		return fmt.Errorf("この端末は管理者ではありません（admin create 未実行）")
 	}
 	var res *AdminResult
-	var err error
 	switch args[0] {
 	case "create":
 		if IsAdmin(dir) {

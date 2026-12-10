@@ -95,9 +95,10 @@ func Stop() {
 	}
 }
 
-// Status は status.json と同じ形の JSON。起動していなければ "{}"。
-// cidr（経路）、domain、dns_ip（packetflow の DNS）、me.ip（自分のアドレス）を、
-// NEPacketTunnelNetworkSettings に使う。
+// Status は1つのネットワークの状態の JSON（core.Status の形）。起動していなければ "{}"。
+// cidr（経路）、domain、dns_ip（packetflow の DNS、198.18.0.53）、me.ip（自分のアドレス）を、
+// NEPacketTunnelNetworkSettings に使う。core は複数のネットワークを持てるが（DESIGN §21）、
+// アプリはまだ1つだけを使うので、最初のネットワークを返す。
 func Status() string {
 	mu.Lock()
 	n := node
@@ -105,7 +106,19 @@ func Status() string {
 	if n == nil {
 		return "{}"
 	}
-	return string(n.Status())
+	var ns core.NodeStatus
+	if err := json.Unmarshal(n.Status(), &ns); err != nil || len(ns.Networks) == 0 {
+		return "{}"
+	}
+	st := ns.Networks[0]
+	st.Mem = ns.Mem
+	if st.Running {
+		st.DNSIP = ns.DNSIP
+	} else {
+		st.DNSIP = "" // 名簿を待っている間は、トンネルの設定をまだしない（dns_ip が出るのを待つ）
+	}
+	b, _ := json.Marshal(st)
+	return string(b)
 }
 
 // WritePacket は packetFlow.readPackets で受けた IP パケットをメッシュへ入れる。
@@ -212,7 +225,7 @@ func Reload() {
 	if n != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		n.Reload(ctx)
+		n.Reload(ctx, "")
 	}
 }
 
@@ -226,7 +239,7 @@ func Ping(to string) (float64, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, d, err := n.Ping(ctx, to)
+	_, d, err := n.Ping(ctx, "", to)
 	if err != nil {
 		return 0, err
 	}

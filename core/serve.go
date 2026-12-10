@@ -466,12 +466,16 @@ func (m *Mesh) maintainCert() {
 
 // ---- 起動中の nmesh への serve add|rm|list（ctl.sock から。DESIGN §18.3） ----
 
-// ServeAdd は config.json の serve に足して保存し（ServeAdd と同じ検査）、すぐ待ち受けを始める。
+// ServeAdd は net のネットワークの config.json の serve に足して保存し（ServeAdd と同じ検査）、すぐ待ち受けを始める。
 // 始められなければ（ポートが使用中など）、config.json を元に戻してエラーを返す。
-func (n *Node) ServeAdd(listen, to string) error {
+func (n *Node) ServeAdd(net, listen, to string) error {
 	n.serveMu.Lock()
 	defer n.serveMu.Unlock()
-	m := n.m
+	r, err := n.pick(net)
+	if err != nil {
+		return err
+	}
+	m := r.m
 	prev, err := ServeList(m.st.Dir)
 	if err != nil {
 		return err
@@ -479,9 +483,9 @@ func (n *Node) ServeAdd(listen, to string) error {
 	if err := ServeAdd(m.st.Dir, listen, to); err != nil {
 		return err
 	}
-	if err := n.serveReload(); err != nil {
+	if err := serveReload(m); err != nil {
 		if !m.serveRunning(listen, to) {
-			n.serveRestore(prev)
+			serveRestore(m, prev)
 			return err
 		}
 		m.logf("serve: %v", err)
@@ -489,42 +493,52 @@ func (n *Node) ServeAdd(listen, to string) error {
 	return nil
 }
 
-// ServeRemove は config.json の serve から消して保存し、すぐ待ち受けを閉じる。
-func (n *Node) ServeRemove(listen string) error {
+// ServeRemove は net のネットワークの config.json の serve から消して保存し、すぐ待ち受けを閉じる。
+func (n *Node) ServeRemove(net, listen string) error {
 	n.serveMu.Lock()
 	defer n.serveMu.Unlock()
-	if err := ServeRemove(n.m.st.Dir, listen); err != nil {
+	r, err := n.pick(net)
+	if err != nil {
 		return err
 	}
-	if err := n.serveReload(); err != nil {
-		n.m.logf("serve: %v", err) // 消した項目は閉じている。残りの項目の誤り
+	if err := ServeRemove(r.m.st.Dir, listen); err != nil {
+		return err
+	}
+	if err := serveReload(r.m); err != nil {
+		r.m.logf("serve: %v", err) // 消した項目は閉じている。残りの項目の誤り
 	}
 	return nil
 }
 
-// ServeList は、起動中の nmesh の serve の一覧。
-func (n *Node) ServeList() []Serve { return n.m.serveConfig() }
+// ServeList は、起動中の nmesh の net のネットワークの serve の一覧。
+func (n *Node) ServeList(net string) ([]Serve, error) {
+	r, err := n.pick(net)
+	if err != nil {
+		return nil, err
+	}
+	return r.m.serveConfig(), nil
+}
 
 // serveReload は config.json の serve を読み、動いているメッシュへ反映する。
-func (n *Node) serveReload() error {
-	l, err := ServeList(n.m.st.Dir)
+func serveReload(m *Mesh) error {
+	l, err := ServeList(m.st.Dir)
 	if err != nil {
 		return err
 	}
-	return n.m.serveApply(l)
+	return m.serveApply(l)
 }
 
 // serveRestore は、反映できなかった変更の前の serve へ戻す。
-func (n *Node) serveRestore(prev []Serve) {
-	st, err := loadState(n.m.st.Dir)
+func serveRestore(m *Mesh, prev []Serve) {
+	st, err := loadState(m.st.Dir)
 	if err == nil {
 		st.Cfg.Serve = prev
 		err = st.saveConfig()
 	}
 	if err != nil {
-		n.m.logf("serve: config.json を元に戻せません: %v", err)
+		m.logf("serve: config.json を元に戻せません: %v", err)
 	}
-	n.m.serveApply(prev)
+	m.serveApply(prev)
 }
 
 // serveRunning は、listen で to への転送が動いているか。
@@ -549,6 +563,10 @@ func (m *Mesh) serveRunning(listen, to string) bool {
 
 // ServeAdd は config.json の serve に足す（同じ listen があれば置き換える）。起動中の nmesh には反映しない（Node.ServeAdd を使う）。
 func ServeAdd(dir, listen, to string) error {
+	dir, err := netDir(dir)
+	if err != nil {
+		return err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return err
@@ -572,6 +590,10 @@ func ServeAdd(dir, listen, to string) error {
 
 // ServeRemove は listen の項目を消す。
 func ServeRemove(dir, listen string) error {
+	dir, err := netDir(dir)
+	if err != nil {
+		return err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return err
@@ -591,6 +613,10 @@ func ServeRemove(dir, listen string) error {
 
 // ServeList は config.json の serve。
 func ServeList(dir string) ([]Serve, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err

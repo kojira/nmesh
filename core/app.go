@@ -37,8 +37,18 @@ func ParseInvite(dir, s string) (*InviteSummary, error) {
 		out.For = Npub(iv.For)
 	}
 	if dir != "" {
-		if st, err := loadState(dir); err == nil {
-			out.ForThisDev = iv.For == "" || iv.For == st.Pub
+		if topOf(dir) != "" {
+			if st, err := loadState(dir); err == nil {
+				out.ForThisDev = iv.For == "" || iv.For == st.Pub
+			}
+		} else if _, err := Migrate(dir); err == nil {
+			// 参加の前の鍵（pending/）のどれかと合えば、この端末宛て（§21.6）
+			out.ForThisDev = iv.For == ""
+			for _, p := range listPending(dir) {
+				if p.pub == iv.For {
+					out.ForThisDev = true
+				}
+			}
 		}
 	}
 	return out, nil
@@ -57,7 +67,24 @@ type NetworkInfo struct {
 }
 
 // Info は dir の鍵・設定・手元の名簿から、ネットワークの要約を作る。
+// dir が一番上で、ネットワークがまだなければ、参加の前の鍵（新しいもの）の npub を DeviceNpub に出す（§21.6）。
 func Info(dir string) (*NetworkInfo, error) {
+	if topOf(dir) == "" {
+		if _, err := Migrate(dir); err != nil {
+			return nil, err
+		}
+		if l, err := ListNetworks(dir); err == nil && len(l) == 0 {
+			p := listPending(dir)
+			if len(p) == 0 {
+				return nil, errors.New("鍵がありません（nmesh init を先に）")
+			}
+			return &NetworkInfo{DeviceNpub: Npub(p[0].pub), Relays: defaultRelays}, nil
+		}
+	}
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return nil, err
@@ -79,7 +106,32 @@ func Info(dir string) (*NetworkInfo, error) {
 // Leave はネットワークから抜ける。この端末の鍵（keys.json）は残し、ネットワークの設定・鍵・名簿を消す。
 // 管理者の端末なら、管理者の名簿も消える（そのネットワークは、ほかの端末からは管理できなくなる）。
 // 起動中なら、先に止めておく。
+//
+// dir が一番上なら（ネットワークが1つだけのとき）、networks/<ID>/ を丸ごと消し（鍵も、§21.6）、
+// 参加の前の鍵がなければ新しく作る（次の参加に使う ID。iOS のアプリはいつも ID を出す）。
 func Leave(dir string) error {
+	if topOf(dir) == "" {
+		if _, err := Migrate(dir); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(dir, "keys.json")); err != nil {
+			nd, err := SingleNetworkDir(dir)
+			if err != nil {
+				return err
+			}
+			if err := os.RemoveAll(nd); err != nil {
+				return err
+			}
+			if len(listPending(dir)) == 0 {
+				_, err = NewPendingKey(dir)
+			}
+			return err
+		}
+	}
+	dir, err := netDir(dir)
+	if err != nil {
+		return err
+	}
 	st, err := loadState(dir)
 	if err != nil {
 		return err

@@ -207,6 +207,7 @@ type invite struct {
 	Name   string `json:"name,omitempty"`
 	Domain string `json:"domain,omitempty"`
 	Device string `json:"device,omitempty"` // 管理者が付けた、この端末の名前
+	CIDR   string `json:"cidr,omitempty"`   // 参加の前のぶつかりの検査に使う（§21.2）。前の版の招待にはない
 }
 
 const invitePrefix = "nmesh-invite:"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/kojira/nmesh/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,5 +118,38 @@ func TestImportState(t *testing.T) {
 	}
 	if _, err := importState(t.TempDir(), t.TempDir()); err == nil {
 		t.Fatal("鍵のないディレクトリから写した")
+	}
+}
+
+// 新しい形（networks/<ID>/、§21.6）の状態ディレクトリからも写せる。写したあと移り方は何もしない。
+func TestImportStateNewFormat(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	if _, err := core.Init(src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.AdminCreate(src, "mac", "home", "10.91.0.0/16", "home.mesh"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(src, "status.json"), []byte("{}"), 0644)
+	got, err := importState(src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(got, ","), "keys.json") {
+		t.Fatal(got)
+	}
+	if moved, err := core.Migrate(dst); err != nil || moved {
+		t.Fatal(moved, err)
+	}
+	a, _ := core.ListNetworks(src)
+	b, err := core.ListNetworks(dst)
+	if err != nil || len(b) != 1 || b[0].ID != a[0].ID || b[0].Npub != a[0].Npub || b[0].Me == nil || b[0].Me.IP != "10.91.0.1" {
+		t.Fatal(b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "status.json")); err == nil {
+		t.Fatal("status.json を写した")
+	}
+	if _, err := importState(src, dst); err == nil {
+		t.Fatal("既にある鍵を上書きした")
 	}
 }

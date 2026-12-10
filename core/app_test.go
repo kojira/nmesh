@@ -27,11 +27,12 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsAdmin(admin) || res.Roster.Name != "home" || res.Roster.Domain != "home.abcd1234.nostr" || res.Roster.CIDR != "10.77.0.0/16" || len(res.Roster.Members) != 1 {
+	if !IsAdmin(admin) || res.Roster.Name != "home" || res.Roster.Domain != "home.abcd1234.nostr" || !strings.HasPrefix(res.Roster.CIDR, "10.") || !strings.HasSuffix(res.Roster.CIDR, ".0.0/16") || len(res.Roster.Members) != 1 {
 		t.Fatal(res)
 	}
-	if _, err := AdminCreate(admin, "mac", "home", "", ""); err == nil {
-		t.Fatal("2回目の create")
+	// 2つ目のネットワークは作れる（§21）。ただしドメインがぶつかるものは断る
+	if _, err := AdminCreate(admin, "mac", "home", "", "abcd1234.nostr"); err == nil || !strings.Contains(err.Error(), "ぶつかります") {
+		t.Fatal("ドメインがぶつかる create", err)
 	}
 	add, err := AdminAdd(admin, devNpub, "phone", nil)
 	if err != nil || !strings.HasPrefix(add.Invite, invitePrefix) || add.Gen <= res.Gen {
@@ -70,8 +71,16 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 名簿はまだ届いていない（ふつうは起動して受け取る）。管理者の名簿を置いて Info が読めることを見る
-	ev, _ := os.ReadFile(filepath.Join(admin, "roster-event.json"))
-	os.WriteFile(filepath.Join(dev, "roster-event.json"), ev, 0600)
+	adminNet, _ := SingleNetworkDir(admin)
+	devNet, err := SingleNetworkDir(dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listPending(dev)) != 0 {
+		t.Fatal("使った鍵が pending/ に残っている")
+	}
+	ev, _ := os.ReadFile(filepath.Join(adminNet, "roster-event.json"))
+	os.WriteFile(filepath.Join(devNet, "roster-event.json"), ev, 0600)
 	info, err := Info(dev)
 	if err != nil || !info.Joined || info.IsAdmin || info.Roster == nil || info.Me == nil || info.Me.Name != "phone" || info.Admins[0] != adminNpub {
 		t.Fatal(info, err)
@@ -95,12 +104,13 @@ func TestAdminFunctionsAndAppHelpers(t *testing.T) {
 	if err := Leave(dev); err != nil {
 		t.Fatal(err)
 	}
+	// 抜けると networks/<ID>/ を丸ごと消し（鍵も）、次の参加のための新しい鍵を pending/ に作る（§21.6）
 	info, _ = Info(dev)
-	if info.Joined || info.Roster != nil || info.DeviceNpub != devNpub {
+	if info.Joined || info.Roster != nil || info.DeviceNpub == devNpub || !strings.HasPrefix(info.DeviceNpub, "npub1") {
 		t.Fatal("抜けたあとの状態", info)
 	}
-	if _, err := os.Stat(filepath.Join(dev, "netkeys.json")); !os.IsNotExist(err) {
-		t.Fatal("ネットワーク鍵が残っている")
+	if _, err := os.Stat(devNet); !os.IsNotExist(err) {
+		t.Fatal("ネットワークのディレクトリが残っている")
 	}
 }
 
