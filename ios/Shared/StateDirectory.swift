@@ -49,7 +49,7 @@ enum StateDirectory {
 }
 
 /// core の設定（config.json を上書きする JSON）。拡張にも、Debug のアプリ内の実行にも使う。
-/// SOCKS と 127.0.0.1 の DNS は使わない。DNS はトンネルの中（dns_ip:53）で core が答える。
+/// SOCKS と 127.0.0.1 の DNS は使わない。DNS はトンネルの中（dns_ip:53、198.18.0.53）で core が答える。
 enum TunnelConfig {
     static var providerBundleIdentifier: String { StateDirectory.tunnelBundleIdentifier }
     /// NETunnelProviderProtocol.providerConfiguration で拡張へ渡すときのキー。
