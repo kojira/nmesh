@@ -138,3 +138,7 @@ The iOS version is also a NIP-46 signer. Import your Nostr key (`nsec` or `ncryp
 Web apps in a browser (Safari, Chrome, etc.) use `wss://127.0.0.1:4870`, and first install, once, a certificate nmesh made on this iPhone (valid only for 127.0.0.1 and localhost; follow the guide on the Connections screen). The VPN extension keeps running in the background, so it answers without nmesh being in the foreground. For each app (each website by its Origin), you tap "Allow" once at first and choose "Sign automatically" or "Ask every time". Face ID is not used (protecting the device is the OS's job). No mesh membership is needed. The signer is on 127.0.0.1 only and can't be used from other devices in the mesh.
 
 For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CLI on Mac and Linux, the Mac service, and the iOS app are in real use; things may still change).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

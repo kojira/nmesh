@@ -11,7 +11,7 @@ CLI／常駐の `nmesh` を GitHub Releases に出す。ワークフローは `.
 | Windows amd64（試験的） | `nmesh_<版>_windows_amd64.zip`（userspace/SOCKS のみ。tun は Windows で未検証） |
 
 - `<版>` はタグから先頭の `v` を除いたもの（`v0.1.0` → `0.1.0`）。
-- 中身はバイナリ、`README.md`、`LICENSE`（リポジトリにあるときだけ）。ほかに `SHA256SUMS`。
+- 中身はバイナリ、`README.md`、`LICENSE`（MIT）。ほかに `SHA256SUMS`。
 - すべて `CGO_ENABLED=0`、`-trimpath -ldflags "-s -w -X main.version=<タグ>"`。`nmesh version` はタグそのもの（`v0.1.0`）を出す。常駐の更新（DESIGN §18.5）は手元の鍵で署名するので、リリースのバイナリもそのまま `nmesh service update` に使える。
 
 ## リリースを切る
