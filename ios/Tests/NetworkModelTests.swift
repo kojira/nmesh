@@ -54,6 +54,40 @@ final class NetworkModelTests: XCTestCase {
         XCTAssertTrue(plan.routes.isEmpty)
     }
 
+    func testTunnelPlanAddsClientRoutes() throws {
+        // 経路（§22.2）：使う側の範囲を includedRoutes に、名前の末尾を matchDomains に。入れなかった範囲（skipped）と via の経路は入れない
+        let json = """
+        {"dns_ip":"198.18.0.53","networks":[{"network":"aaaa","me":{"pubkey":"p","name":"iphone","ip":"10.77.0.3"},
+         "cidr":"10.77.0.0/16","domain":"mesh","enabled":true,"running":true,
+         "routes":[{"via":"mac","cidrs":["100.64.0.0/10","192.168.50.0/24"],"dns":["ts.net"],"role":"client"},
+                   {"via":"pi","cidrs":[],"dns":["lan.test"],"role":"client","skipped":["10.0.0.0/8: LAN と重なります"]},
+                   {"via":"iphone","cidrs":["172.16.0.0/12"],"role":"via"}]}]}
+        """
+        let plan = TunnelPlan(NodeStatusSnapshot.decode(json))
+        XCTAssertEqual(plan.routes, [.init(address: "10.77.0.0", mask: "255.255.0.0"),
+                                     .init(address: "100.64.0.0", mask: "255.192.0.0"),
+                                     .init(address: "192.168.50.0", mask: "255.255.255.0"),
+                                     .init(address: "198.18.0.53", mask: "255.255.255.255")])
+        XCTAssertEqual(plan.matchDomains, ["mesh", "ts.net"])
+        // 前の版の core（routes なし）でも同じに読める
+        XCTAssertEqual(TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)).matchDomains, ["mesh", "work.mesh"])
+    }
+
+    func testRouteFormValidation() {
+        XCTAssertEqual(RouteForm.split(" 100.64.0.0/10, 192.168.1.0/24 ,"), ["100.64.0.0/10", "192.168.1.0/24"])
+        var f = RouteForm(via: "", cidrs: "100.64.0.0/10", dns: "", users: [])
+        XCTAssertFalse(f.isValid)
+        f.via = "mac"
+        XCTAssertTrue(f.isValid)
+        f.cidrs = " , "
+        XCTAssertFalse(f.isValid)
+        let r = RouteForm(route: RosterRoute(via: "mac", cidrs: ["100.64.0.0/10"], dns: ["ts.net"], users: ["iphone"]))
+        XCTAssertEqual(r.cidrs, "100.64.0.0/10")
+        XCTAssertEqual(r.dns, "ts.net")
+        XCTAssertEqual(r.users, ["iphone"])
+        XCTAssertEqual(r.coreUsers, "iphone")
+    }
+
     func testTunnelPlanEquality() {
         // 同じ状態なら、設定をやり直さない（拡張は Equatable で比べる）
         XCTAssertEqual(TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)), TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)))

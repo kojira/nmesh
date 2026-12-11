@@ -396,6 +396,19 @@ final class AppModel: ObservableObject {
         await notifyRosterChanged()
     }
 
+    /// 経路を足す・置き換える（§22）。
+    func saveRoute(_ f: RouteForm) async throws {
+        _ = try Core.adminRouteAdd(via: f.via, cidrs: f.coreCIDRs, dns: f.coreDNS, users: f.coreUsers, net: selected)
+        log.append("saved a route")
+        await notifyRosterChanged()
+    }
+
+    func removeRoute(via: String) async throws {
+        _ = try Core.adminRouteRemove(via: via, net: selected)
+        log.append("removed a route")
+        await notifyRosterChanged()
+    }
+
     func removeDevice(_ name: String) async throws {
         _ = try Core.adminRemove(name: name, net: selected)
         log.append("removed a device from the roster")

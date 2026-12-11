@@ -22,8 +22,11 @@ struct Roster: Codable, Hashable {
     let members: [Member]?
     /// メッシュの認証局の証明書（PEM、§18.2）。管理者が nmesh ca init をしていなければ nil。
     let ca: String?
+    /// 経路（§22）。
+    let routes: [RosterRoute]?
 
     var memberList: [Member] { members ?? [] }
+    var routeList: [RosterRoute] { routes ?? [] }
     func fqdn(_ name: String) -> String { domain.isEmpty ? name : "\(name).\(domain)" }
 }
 
@@ -250,6 +253,15 @@ enum Core {
 
     static func adminReach(name: String, reach: String, net: String? = nil) throws -> AdminResult {
         try decode(AdminResult.self, call { NmeshAdminReach(dir(net), name, reach, $0) })
+    }
+
+    /// 経路を足す・置き換える（§22）。cidrs・dns・users はカンマ区切り。users が空なら reach が全員の端末。
+    static func adminRouteAdd(via: String, cidrs: String, dns: String, users: String, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminRouteAdd(dir(net), via, cidrs, dns, users, $0) })
+    }
+
+    static func adminRouteRemove(via: String, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminRouteRemove(dir(net), via, $0) })
     }
 
     static func adminRemove(name: String, net: String? = nil) throws -> AdminResult {

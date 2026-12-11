@@ -3201,6 +3201,186 @@
           }
         }
       }
+    },
+    "Names: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前: %@"
+          }
+        }
+      }
+    },
+    "Used by: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使える端末: %@"
+          }
+        }
+      }
+    },
+    "Add a route": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "経路を足す"
+          }
+        }
+      }
+    },
+    "Routes": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "経路"
+          }
+        }
+      }
+    },
+    "Members reach other networks (a tailnet, a home LAN) through a device. Targets see that device's address.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末を通して、ほかのネットワーク（tailnet や家の LAN）へ届きます。相手からは、その端末のアドレスに見えます。"
+          }
+        }
+      }
+    },
+    "Choose…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選ぶ…"
+          }
+        }
+      }
+    },
+    "Through": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通す端末"
+          }
+        }
+      }
+    },
+    "The device must run nmesh on a Mac or Linux (not an iPhone) and be able to reach the network itself.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac か Linux で動く nmesh の端末（iPhone は不可）で、その端末から相手のネットワークへ届く必要があります。"
+          }
+        }
+      }
+    },
+    "Address ranges": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレスの範囲"
+          }
+        }
+      }
+    },
+    "100.64.0.0/10 is a Tailscale tailnet.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "100.64.0.0/10 は Tailscale の tailnet です。"
+          }
+        }
+      }
+    },
+    "Names (optional)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前（省略可）"
+          }
+        }
+      }
+    },
+    "Names ending with these are looked up by the device (for a tailnet: ts.net).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これで終わる名前は、その端末が引きます（tailnet なら ts.net）。"
+          }
+        }
+      }
+    },
+    "Only chosen devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選んだ端末だけ"
+          }
+        }
+      }
+    },
+    "Who can use it": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使える端末"
+          }
+        }
+      }
+    },
+    "Otherwise, every device that can reach all devices. A device must also be allowed to reach the router device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフなら、すべての端末に届く端末が使えます。どの端末も、通す端末に届いてよいことが必要です。"
+          }
+        }
+      }
+    },
+    "Remove the route": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "経路を外す"
+          }
+        }
+      }
+    },
+    "Remove the route?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "経路を外しますか？"
+          }
+        }
+      }
+    },
+    "Couldn't save the route": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "経路を保存できませんでした"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

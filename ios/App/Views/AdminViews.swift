@@ -30,6 +30,26 @@ struct AdminView: View {
                     Section {
                         NavigationLink(destination: AddDeviceView()) { Label("Add a device", systemImage: "plus") }
                     }
+                    Section {
+                        ForEach(r.routeList) { rt in
+                            NavigationLink(destination: RouteEditView(route: rt)) {
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: "\(rt.via) → \(rt.cidrs.joined(separator: ", "))")
+                                    if let d = rt.dns, !d.isEmpty {
+                                        Text("Names: \(d.map { "*." + $0 }.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
+                                    }
+                                    if let u = rt.users, !u.isEmpty {
+                                        Text("Used by: \(u.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        NavigationLink(destination: RouteEditView(route: nil)) { Label("Add a route", systemImage: "arrow.triangle.branch") }
+                    } header: {
+                        Text("Routes")
+                    } footer: {
+                        Text("Members reach other networks (a tailnet, a home LAN) through a device. Targets see that device's address.")
+                    }
                     if r.ca != nil, let ca = try? Core.caInfo(net: model.selected) {
                         Section {
                             LabeledRow(title: "Name", value: ca.name)
@@ -245,6 +265,116 @@ struct MemberReachView: View {
     private func save() async {
         do {
             try await model.setReach(member.name, reach: selection.coreValue(candidates: candidates))
+            error = nil
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// 経路を足す・直す（§22）：通す端末、範囲、名前の末尾、使ってよい端末。
+struct RouteEditView: View {
+    @EnvironmentObject var model: AppModel
+    let route: RosterRoute?
+    @State private var form: RouteForm
+    @State private var limitUsers: Bool
+    @State private var error: String?
+    @State private var confirmRemove = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(route: RosterRoute?) {
+        self.route = route
+        let f = route.map { RouteForm(route: $0) } ?? RouteForm(via: "", cidrs: "", dns: "", users: [])
+        _form = State(initialValue: f)
+        _limitUsers = State(initialValue: !f.users.isEmpty)
+    }
+
+    private var members: [String] { (model.roster?.memberList ?? []).map(\.name) }
+
+    var body: some View {
+        Form {
+            Section {
+                if route == nil {
+                    Picker("Device", selection: $form.via) {
+                        Text("Choose…").tag("")
+                        ForEach(members, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                } else {
+                    LabeledRow(title: "Device", value: form.via)
+                }
+            } header: {
+                Text("Through")
+            } footer: {
+                Text("The device must run nmesh on a Mac or Linux (not an iPhone) and be able to reach the network itself.")
+            }
+            Section {
+                TextField("100.64.0.0/10, 192.168.1.0/24", text: $form.cidrs).keyField()
+            } header: {
+                Text("Address ranges")
+            } footer: {
+                Text("100.64.0.0/10 is a Tailscale tailnet.")
+            }
+            Section {
+                TextField("ts.net", text: $form.dns).keyField()
+            } header: {
+                Text("Names (optional)")
+            } footer: {
+                Text("Names ending with these are looked up by the device (for a tailnet: ts.net).")
+            }
+            Section {
+                Toggle("Only chosen devices", isOn: $limitUsers)
+                if limitUsers {
+                    ForEach(members.filter { $0.lowercased() != form.via.lowercased() }, id: \.self) { name in
+                        Button {
+                            if let i = form.users.firstIndex(of: name) { form.users.remove(at: i) } else { form.users.append(name) }
+                        } label: {
+                            HStack {
+                                Text(verbatim: name).foregroundColor(.primary)
+                                Spacer()
+                                if form.users.contains(name) { Image(systemName: "checkmark").foregroundColor(.accentColor) }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Who can use it")
+            } footer: {
+                Text("Otherwise, every device that can reach all devices. A device must also be allowed to reach the router device.")
+            }
+            Section {
+                Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
+                    .disabled(!form.isValid || (limitUsers && form.users.isEmpty))
+            }
+            if route != nil {
+                Section {
+                    Button("Remove the route", role: .destructive) { confirmRemove = true }
+                }
+            }
+            if let error { Section { ErrorText(title: "Couldn't save the route", detail: error) } }
+        }
+        .navigationTitle(route == nil ? Text("Add a route") : Text(verbatim: form.via))
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(Text("Remove the route?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { Task { await remove() } }
+        }
+    }
+
+    private func save() async {
+        var f = form
+        if !limitUsers { f.users = [] }
+        do {
+            try await model.saveRoute(f)
+            error = nil
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func remove() async {
+        do {
+            try await model.removeRoute(via: form.via)
             error = nil
             dismiss()
         } catch {
