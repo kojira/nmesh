@@ -11,7 +11,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - `nmesh up` の既定は root 不要のユーザー空間モード（SOCKS5、ポート公開、手元のポートからの転送）。`--mode tun` で OS のインターフェースを作る（root が必要）。
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
-- iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・Safari 向けの Nostr の署名役（Amber のように、§19）。
+- iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・Safari 向けの Nostr の署名役（§19）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
@@ -107,9 +107,9 @@ iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
 
-### iPhone の Nostr の署名役（Amber のように、DESIGN §19）
+### iPhone の Nostr の署名役（DESIGN §19）
 
-iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
+iOS 版は、NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
 Safari のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。Face ID は使わない（端末の守りは OS の仕事）。メッシュへの参加はいらない。署名役は 127.0.0.1 だけで、メッシュのほかの端末からは使えない。
 
 詳しくは [DESIGN.md](DESIGN.md)。状態：試作（Mac・Linux の CLI と Mac の常駐、iOS アプリは実機で使っている。形はまだ変わることがある）。

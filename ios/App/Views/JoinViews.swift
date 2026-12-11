@@ -47,12 +47,12 @@ struct WelcomeView: View {
                     Text("To create a network, you need the owner key (a Nostr key).")
                         .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
                     Divider()
-                    // メッシュなしで、この iPhone の中の Nostr の署名役（Amber のように）だけを使う
+                    // メッシュなしで、この iPhone の中の Nostr の署名役だけを使う
                     NavigationLink(destination: KeysView(embedded: true)) {
                         Label("Use as a Nostr signer only", systemImage: "signature").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).controlSize(.large)
-                    Text("Apps and websites on this iPhone can sign with your Nostr key, like Amber. No network needed.")
+                    Text("Apps and websites on this iPhone can sign with your Nostr key. No network needed.")
                         .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
                 }
                 .padding()

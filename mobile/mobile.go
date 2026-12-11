@@ -487,7 +487,7 @@ func DefaultDomain(netName, ownerNpub string) (string, error) {
 	return core.DefaultDomain(netName, ownerNpub)
 }
 
-// ---- この iPhone の中の NIP-46 の署名役（Amber のように、同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
+// ---- この iPhone の中の NIP-46 の署名役（同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
 // 拡張が StartLocalSigner で始める。決まりが ask の頼む側の依頼は Approver.RequestApproval で知らせ、アプリが
 // SignerApprove で、その 1 つの依頼にだけ使う OwnerKey を渡す。拒否は SignerDeny。
 

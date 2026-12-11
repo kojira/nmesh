@@ -20,7 +20,7 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip44"
 )
 
-// ---- NIP-46 の署名役（この iPhone の中、Amber のように。DESIGN.md §19）----
+// ---- NIP-46 の署名役（この iPhone の中。DESIGN.md §19）----
 //
 // 署名役は、この iPhone の中の小さなリレー（signer_relay.go、signer_local.go）から依頼を受ける。やりとりは署名役の鍵
 // （本人の鍵ではない）で NIP-44 に包む。本人の鍵が要る method（sign_event、nip04_*、nip44_*）は、決まりが auto の
@@ -105,7 +105,7 @@ type signerClientRec struct {
 	Count    int64  `json:"count,omitempty"` // 本人の鍵を使った依頼の数
 }
 
-// 頼む側ごとの決まり（Amber と同じ）。auto は、許した perms の中なら承認なしで本人の鍵を使う（Signer.key があるとき）。
+// 頼む側ごとの決まり。auto は、許した perms の中なら承認なしで本人の鍵を使う（Signer.key があるとき）。
 const (
 	SignerPolicyAuto = "auto"
 	SignerPolicyAsk  = "ask"
