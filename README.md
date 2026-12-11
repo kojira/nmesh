@@ -55,6 +55,45 @@ sudo nmesh service uninstall
 
 後ろのアプリへ渡すヘッダー（`Nmesh-Peer-Pubkey` など）の約束は DESIGN.md §18.3。
 
+### いくつものネットワークに同時に入る（会社とプライベートなど、DESIGN §21）
+
+1台の端末が、別々のネットワーク（管理者・名簿・鍵・CA・範囲・ドメインがそれぞれ別）に同時に入れる。切り替えはいらず、名前（`*.home`、`*.work`）と範囲で行き先が決まる。ネットワークどうしはつながない（両方に入った端末も中継しない）。端末の鍵はネットワークごとに別なので、片方の管理者に、もう片方での ID は分からない。
+
+```sh
+nmesh networks                         # 一覧（名前、ドメイン、範囲、オン・オフ、つながっている数）
+# 2つ目に参加する：その参加のための新しい鍵を作り、npub を相手の管理者へ
+nmesh id --new
+nmesh join nmesh-invite:...            # 範囲やドメインがぶつかる招待は断る
+# 2つ目を自分で作る（範囲は省くと、ぶつからない /16 を乱数で選ぶ）
+nmesh admin create mymac --name work --domain work
+# ネットワークが2つ以上なら、ネットワークを選ぶコマンドに --net（名前・ドメイン・ID の先頭）か NMESH_NET
+nmesh --net work admin add <npub> server1
+nmesh --net home serve add :443 http://127.0.0.1:8780
+nmesh networks off work                # 止めずにオフ（ほかのネットワークは動き続ける）
+nmesh --net work leave                 # 抜ける（そのネットワークの鍵も消す）
+```
+
+両方のネットワークに入った端末で、すべてのアドレスで待つサービス（ssh など）を動かすと、両方のメンバーから届く。片方だけに出したいものは `serve`（ネットワークごとのメッシュ IP で待つ）で出す。iOS では、ネットワークが2つ以上になるとホームがネットワークの一覧になり、それぞれオン・オフできる（1つの VPN の中で全部を動かす）。
+
+### メンバーを通して、tailnet や家の LAN へ（DESIGN §22）
+
+メンバーの1台（例：Tailscale も入った Mac）を「出入口」にして、ほかのメンバーが nmesh だけで外の範囲へ届く。出入口は、受けた通信を自分の中（ユーザー空間）で受けて、OS でつなぎ直す（カーネルの転送・NAT・sudo は使わない）。外の機械からは、出入口から来た通信に見える。
+
+```sh
+# tailnet 全部と MagicDNS の名前を、mac を通して（iPhone は Tailscale を切ったまま *.ts.net に届く）
+nmesh admin route add mac 100.64.0.0/10 --dns ts.net
+# 家の LAN
+nmesh admin route add mac 192.168.1.0/24
+# 使える端末を決める（省くと、reach が全員の端末だけ。reach を絞った人は、書いたときだけ使える）
+nmesh admin route add mac 192.168.1.0/24 --users phone,tablet
+nmesh admin route rm mac
+nmesh admin show                       # 経路と使える端末
+# この端末だけ経路を使わない（Tailscale も入った Mac など。もっと細かい OS の経路がある範囲は自動で入れない）
+nmesh networks routes off home
+```
+
+経路はネットワークごと。使えない端末のパケットは出入口が捨て、名前の答えも返さない。
+
 常駐の nmesh は、sudo なしで新しい版に入れ替えられる（DESIGN §18.5）。まず管理者ユーザーで `nmesh service update-key init` を実行して署名の鍵（`~/.config/nmesh/update-key`）を作り、出た公開鍵を root で一度だけ信じさせる（`sudo nmesh service trust-update-key <公開鍵>`、または `sudo nmesh service install --update-key <公開鍵>`）。あとは `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` のあと `nmesh service update ./nmesh-new` で、署名した版を常駐が写し、確かめて入れ替え、起こし直す。90 秒のうちに全部のネットワークが動かない、または新しい版が起動の途中で落ちると、前の版（`/usr/local/bin/nmesh.prev`）に自動で戻す。結果は `nmesh service update-status`。
 
 iOS 版の下準備（Go の core を NetworkExtension の中で動かす、署名なしでビルドできるところまで）は `ios/` にある。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16 を参照。
