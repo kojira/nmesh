@@ -183,12 +183,12 @@
         }
       }
     },
-    "Adding, replacing and revoking admin devices with the owner key (§17) comes in a later version.": {
+    "The admin devices sign the member list.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "本人の鍵で管理者の端末を足す・替える・取り消す機能（§17）は、次の版で入ります。"
+            "value": "管理者の端末が名簿に署名します。"
           }
         }
       }
@@ -259,16 +259,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "持ち主の npub が、知っている相手か確かめてください。"
-          }
-        }
-      }
-    },
-    "Coming later": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "次の版で"
           }
         }
       }
@@ -926,12 +916,12 @@
         }
       }
     },
-    "Relays come from the invite. Changing them comes in a later version.": {
+    "Relays come from the invite.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "リレーは招待に入っていたものです。変える機能は次の版で入ります。"
+            "value": "リレーは招待に入っていたものです。"
           }
         }
       }
@@ -1112,16 +1102,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "シミュレータでは VPN を動かせません。実機と、有料の開発者アカウントでの署名が必要です。"
-          }
-        }
-      }
-    },
-    "The VPN stops and the network's keys and member list are deleted from this device. This device's key stays. To come back, you need a new invite.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VPN を止め、ネットワークの鍵と名簿をこの端末から消します。この端末の鍵は残ります。戻るには新しい招待が必要です。"
           }
         }
       }
@@ -1500,26 +1480,6 @@
         }
       }
     },
-    "Client type": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "頼む側の種類"
-          }
-        }
-      }
-    },
-    "Connected clients": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "つないだ頼む側"
-          }
-        }
-      }
-    },
     "Connection request": {
       "localizations": {
         "ja": {
@@ -1606,16 +1566,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "端末"
-          }
-        }
-      }
-    },
-    "Epoch": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "epoch"
           }
         }
       }
@@ -1760,26 +1710,6 @@
         }
       }
     },
-    "Other app (login)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかのアプリ（ログイン）"
-          }
-        }
-      }
-    },
-    "Other devices in the mesh can ask this iPhone to sign with the owner key. Only from inside the mesh.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メッシュのほかの端末が、この iPhone に本人の鍵での署名を頼めます。メッシュの中からだけです。"
-          }
-        }
-      }
-    },
     "Passphrase": {
       "localizations": {
         "ja": {
@@ -1800,32 +1730,12 @@
         }
       }
     },
-    "Renewal": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "期限の更新"
-          }
-        }
-      }
-    },
     "Revoke": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "外す"
-          }
-        }
-      }
-    },
-    "Revoke this connection?": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このつなぎ先を外しますか？"
           }
         }
       }
@@ -1840,16 +1750,6 @@
         }
       }
     },
-    "Steps": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "手順"
-          }
-        }
-      }
-    },
     "The decrypted message goes to the client.": {
       "localizations": {
         "ja": {
@@ -1860,52 +1760,12 @@
         }
       }
     },
-    "There is no current list on this iPhone, so every device is shown as added.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone に今の一覧がないので、すべての端末を「足す」として出しています。"
-          }
-        }
-      }
-    },
-    "This client can change the network's admin devices. Allow it only for the nmesh command.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このつなぎ先は、ネットワークの管理者の端末を変えられます。nmesh のコマンドのとき以外は許さないでください。"
-          }
-        }
-      }
-    },
-    "This client can change the network's admin devices. Use it only for the nmesh command.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このつなぎ先は、ネットワークの管理者の端末を変えられます。nmesh のコマンドのときだけ使ってください。"
-          }
-        }
-      }
-    },
     "This key": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "この鍵"
-          }
-        }
-      }
-    },
-    "This signature decides the network's admin devices.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ネットワークの管理者の端末を決める署名です。"
           }
         }
       }
@@ -1930,16 +1790,6 @@
         }
       }
     },
-    "Use from Safari on this iPhone": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone の Safari から使う"
-          }
-        }
-      }
-    },
     "What": {
       "localizations": {
         "ja": {
@@ -1960,32 +1810,12 @@
         }
       }
     },
-    "Works only from inside the mesh (VPN on). Don't send it through Nostr; show the QR or use copy and paste.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メッシュの中（VPN がオン）からだけ使えます。Nostr で送らず、QR を見せるか、コピーと貼り付けで渡してください。"
-          }
-        }
-      }
-    },
     "Your Nostr key. nmesh doesn't create or export it: keep your own backup outside nmesh.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "あなたの Nostr の鍵です。nmesh は作らず、書き出しもしません。控えは nmesh の外で持っていてください。"
-          }
-        }
-      }
-    },
-    "nmesh (manage this network)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "nmesh（このネットワークの管理）"
           }
         }
       }
@@ -2080,16 +1910,6 @@
         }
       }
     },
-    "Other app": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかのアプリ"
-          }
-        }
-      }
-    },
     "Other": {
       "localizations": {
         "ja": {
@@ -2140,32 +1960,12 @@
         }
       }
     },
-    "Sign with the owner key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵で署名します"
-          }
-        }
-      }
-    },
     "The request expired.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "依頼の期限が切れました。"
-          }
-        }
-      }
-    },
-    "nmesh admin devices": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "nmesh の管理者の端末"
           }
         }
       }

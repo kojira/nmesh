@@ -264,7 +264,7 @@ struct RelaysView: View {
             Section {
                 ForEach(relays, id: \.self) { Text($0).font(.system(.body, design: .monospaced)) }
             } footer: {
-                Text("Relays come from the invite. Changing them comes in a later version.")
+                Text("Relays come from the invite.")
             }
         }
         .navigationTitle(Text("Relays"))
