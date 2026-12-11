@@ -228,6 +228,7 @@ func (m *Mesh) reconnect(why string) {
 	m.mu.Unlock()
 
 	m.resetRelays()
+	m.guard.reset() // 前のネットワークでの時間切れで、新しい接続を止めない
 
 	if dev != nil {
 		before := m.bind.localPort()
