@@ -11,7 +11,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - `nmesh up` defaults to a userspace mode that needs no root (SOCKS5, exposing ports, forwarding from local ports). `--mode tun` creates an OS interface (root required).
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
-- An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and Safari on the same iPhone (§19).
+- An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and browsers on the same iPhone (§19).
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
@@ -51,7 +51,7 @@ sudo nmesh ca init
 nmesh serve add :443 http://127.0.0.1:8780
 # The CA's name and fingerprint (compare with the fingerprint on the iPhone's guide screen)
 nmesh ca show
-# On an iPhone, install the CA from "Make devices open in Safari (once)" on the app's Devices screen.
+# On an iPhone, install the CA from "Open devices in a browser" on the app's Devices screen.
 # Without the app, export a configuration profile and hand it over (after installing it, turn it on in Certificate Trust Settings)
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
 # Server certificates for other members (copy them by hand into that device's state directory)
@@ -109,7 +109,7 @@ To build with your own IDs (including forks): `cp ios/Local.xcconfig.example ios
 
 ### NIP-46 signer on the iPhone (DESIGN §19)
 
-The iOS version is also a NIP-46 signer. Import your Nostr key (`nsec` or `ncryptsec`) into nmesh (nmesh does not create or export keys), and apps and Safari web apps on the same iPhone can ask it to sign just by pasting the bunker string on their login screen. Apps use `ws://127.0.0.1:4869` (no certificate needed).
-Safari web apps use `wss://127.0.0.1:4870`, and first install, once, a certificate nmesh made on this iPhone (valid only for 127.0.0.1 and localhost; follow the guide on the Connections screen). The VPN extension keeps running in the background, so it answers without nmesh being in the foreground. For each app (each website by its Origin), you tap "Allow" once at first and choose "Sign automatically" or "Ask every time". Face ID is not used (protecting the device is the OS's job). No mesh membership is needed. The signer is on 127.0.0.1 only and can't be used from other devices in the mesh.
+The iOS version is also a NIP-46 signer. Import your Nostr key (`nsec` or `ncryptsec`) into nmesh (nmesh does not create or export keys), and apps and web apps in a browser on the same iPhone can ask it to sign just by pasting the bunker string on their login screen. Apps use `ws://127.0.0.1:4869` (no certificate needed).
+Web apps in a browser (Safari, Chrome, etc.) use `wss://127.0.0.1:4870`, and first install, once, a certificate nmesh made on this iPhone (valid only for 127.0.0.1 and localhost; follow the guide on the Connections screen). The VPN extension keeps running in the background, so it answers without nmesh being in the foreground. For each app (each website by its Origin), you tap "Allow" once at first and choose "Sign automatically" or "Ask every time". Face ID is not used (protecting the device is the OS's job). No mesh membership is needed. The signer is on 127.0.0.1 only and can't be used from other devices in the mesh.
 
 For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CLI on Mac and Linux, the Mac service, and the iOS app are in real use; things may still change).

@@ -13,7 +13,7 @@ struct CAGuideCard: View {
                 Image(systemName: "lock.shield").font(.title2).foregroundColor(.accentColor).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if let networkName { Text(verbatim: networkName).font(.footnote.weight(.semibold)).foregroundColor(.secondary) }
-                    Text("Open devices in Safari").font(.body.weight(.semibold))
+                    Text("Open devices in a browser").font(.body.weight(.semibold))
                     Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
@@ -29,7 +29,7 @@ struct LocalCAGuideCard: View {
             HStack(spacing: 12) {
                 Image(systemName: "lock.shield").font(.title2).foregroundColor(.accentColor).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Use from Safari web apps").font(.body.weight(.semibold))
+                    Text("Use from web apps in a browser").font(.body.weight(.semibold))
                     Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
@@ -93,7 +93,7 @@ struct CAGuideView: View {
             .onChange(of: scenePhase) { if $0 == .active { pollDownload(); autoCheck() } }
             .onReceive(poll) { _ in pollDownload() }
         }
-        .navigationTitle(kind == .network ? Text("Open in Safari") : Text("Safari web apps"))
+        .navigationTitle(kind == .network ? Text("Open in a browser") : Text("Web apps in a browser"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $share) { ShareSheet(items: $0.items) }
     }
@@ -215,7 +215,7 @@ struct CAGuideView: View {
         case .invalid:
             Label { Text("The certificate can't be read.") } icon: { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
         case .ready(let host) where kind == .localSigner:
-            Label { status("Trusted", "Web apps in Safari can use \(host).") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+            Label { status("Trusted", "Web apps in a browser can use \(host).") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
         case .ready(let host):
             Label { status("Trusted", "Safari can open https://\(host)/.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
         case .trustedNoHost:

@@ -656,16 +656,6 @@
         }
       }
     },
-    "Open in Safari": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で開く"
-          }
-        }
-      }
-    },
     "Owner": {
       "localizations": {
         "ja": {
@@ -1823,16 +1813,6 @@
         }
       }
     },
-    "Safari web apps": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリ"
-          }
-        }
-      }
-    },
     "1. Download the profile": {
       "localizations": {
         "ja": {
@@ -1903,16 +1883,6 @@
         }
       }
     },
-    "Safari can open https://%@/.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で https://%@/ を開けます。"
-          }
-        }
-      }
-    },
     "The certificate can't be read.": {
       "localizations": {
         "ja": {
@@ -1929,16 +1899,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "信頼されています ✓"
-          }
-        }
-      }
-    },
-    "Web apps in Safari can use %@.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリから %@ を使えます。"
           }
         }
       }
@@ -2145,16 +2105,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Debug ビルドでは「デバッグ」タブを使います。"
-          }
-        }
-      }
-    },
-    "Certificate for Safari": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari 用の証明書"
           }
         }
       }
@@ -2389,42 +2339,12 @@
         }
       }
     },
-    "Use from a web app in Safari": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリで使う"
-          }
-        }
-      }
-    },
     "To use it again, connect it again.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "もう一度使うには、再接続してください。"
-          }
-        }
-      }
-    },
-    "Open devices in Safari": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で端末を開く"
-          }
-        }
-      }
-    },
-    "Use from Safari web apps": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリから使う"
           }
         }
       }
@@ -2575,6 +2495,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "NIP-46 署名が応答しません。VPN をオンにしてください。"
+          }
+        }
+      }
+    },
+    "Open in a browser": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザで開く"
+          }
+        }
+      }
+    },
+    "Web apps in a browser": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザのウェブアプリ"
+          }
+        }
+      }
+    },
+    "Browsers can open https://%@/.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザで https://%@/ を開けます。"
+          }
+        }
+      }
+    },
+    "Web apps in a browser can use %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザのウェブアプリから %@ を使えます。"
+          }
+        }
+      }
+    },
+    "Certificate for browsers": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザ用の証明書"
+          }
+        }
+      }
+    },
+    "Use from a web app in a browser": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザのウェブアプリで使う"
+          }
+        }
+      }
+    },
+    "Open devices in a browser": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザで端末を開く"
+          }
+        }
+      }
+    },
+    "Use from web apps in a browser": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザのウェブアプリから使う"
           }
         }
       }

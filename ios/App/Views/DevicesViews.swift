@@ -281,7 +281,7 @@ struct NetworkDetailView: View {
                         NavigationLink(destination: AdminView(embedded: true)) { Label("Manage this network", systemImage: "person.badge.key") }
                     }
                     if model.roster?.ca != nil {
-                        NavigationLink(destination: CAGuideView(net: net)) { Text("Certificate for Safari") }
+                        NavigationLink(destination: CAGuideView(net: net)) { Text("Certificate for browsers") }
                     }
                     NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
                         HStack {
@@ -395,10 +395,10 @@ struct DeviceDetailView: View {
                     Text("Port")
                     TextField(scheme == "https" ? "443" : "80", text: $port).keyboardType(.numberPad).multilineTextAlignment(.trailing)
                 }
-                Button { open(scheme: scheme, port: Int(port)) } label: { Label("Open in Safari", systemImage: "safari") }
+                Button { open(scheme: scheme, port: Int(port)) } label: { Label("Open in a browser", systemImage: "safari") }
                 Button { addingShortcut = true } label: { Label("Save as a shortcut", systemImage: "star") }
             } header: {
-                Text("Open in Safari")
+                Text("Open in a browser")
             } footer: {
                 if model.roster?.ca != nil && model.caTrust != .trusted {
                     Text("For https, trust the certificate first.")
