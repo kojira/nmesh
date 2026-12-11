@@ -142,8 +142,13 @@ For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CL
 ## Using relays politely
 
 - The default relays (`wss://r.kojira.io`, `wss://x.kojira.io`, `wss://n.kojira.io`) are run by the author for nmesh and related apps: free, best-effort, no guarantee. For anything heavy or production, run your own relay and set it in `relays` in `config.json` (the iOS app only shows the relays, under Settings → Relays).
-- What nmesh sends: only ephemeral kind 21777 events, encrypted (the relay can't read names, IPs or keys). It queries on start, on network change, when a peer is lost (then every 5 minutes while one stays lost), on a poke and on key change, and answers other members' queries. Otherwise it only subscribes.
+- Background: [a flood of ephemeral events on Nostr relays](https://gist.github.com/kojira/7580ca1d7b48979833a42eadf630e556) (Trystero clients announcing every few seconds to many relays). nmesh must never behave like that.
+- What nmesh sends: only ephemeral kind 21777 events, encrypted (the relay can't read names, IPs or keys). It queries on start, on network change, when a peer is lost, on a poke and on key change, and answers other members' queries. Otherwise it only subscribes.
+- It stops once peers are connected. After a trigger it sends a query, then retries after 5 s, 15 s and 60 s (at most 4 queries in about 80 s), and drops the remaining retries as soon as all peers are connected (checked every 5 s). After that it sends one query every 5 minutes only while a peer stays offline (about 12 per hour). With everyone connected it sends nothing. Each event goes once to each configured relay.
+- Safety net: each network sends at most 30 events per minute (burst 30); above that it skips sending and logs once per minute. If a relay answers `OK false` with `rate-limited:` or `blocked:`, or doesn't answer in time, nmesh skips that relay for 5 minutes.
 - Reconnects back off from 1 s to 30 s with jitter. AUTH (NIP-42) uses a throwaway key, so relays don't learn the device's npub.
+- The default relays are the author's own, used with consent. Don't add other people's relays to the defaults or to a fork without asking their operators. Remove dead relays from your config.
+- Relay operators can cap the total volume of ephemeral events with [strfry-ratelimit](https://github.com/kojira/strfry-ratelimit).
 - Please don't lower the backoff, restart in loops, add many relays you don't operate, or use public relays that don't want this traffic (check each relay's policy / NIP-11).
 - Running a relay for nmesh: accept ephemeral kind 21777 and don't store it. AUTH is optional.
 - Kind 24133 (NIP-46) only goes through the signer's local relay on 127.0.0.1, never public relays.

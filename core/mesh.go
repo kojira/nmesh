@@ -70,6 +70,7 @@ type Mesh struct {
 	dev    *device.Device
 	tunDev tun.Device
 	kr     *keyring
+	guard  *relayGuard // リレーに送りすぎない（relayguard.go）
 
 	mu           sync.Mutex
 	roster       *Roster
@@ -190,7 +191,8 @@ func (m *Mesh) wgLogger() *device.Logger {
 func newMesh(st *State) *Mesh {
 	m := &Mesh{st: st, peers: map[string]*peer{}, rosterCh: make(chan struct{}, 1), reqCh: make(chan string, 4), resub: make(chan struct{}, 1),
 		netCh: make(chan struct{}, 1), ready: make(chan struct{}), noRouteCh: make(chan netip.AddrPort, 8),
-		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir}}
+		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir},
+		guard: newRelayGuard(nil)}
 	m.bind = &udpBind{}
 	m.stun = newStunClient(m.bind)
 	m.bind.onControl = func(b []byte, from netip.AddrPort) bool {
@@ -356,6 +358,16 @@ func (m *Mesh) publish(ctx context.Context, env envelope, gen int) {
 		m.logf(T("送信用の鍵がありません（世代 %d）"), gen)
 		return
 	}
+	relays, epoch := m.guard.usable(m.st.Cfg.Relays)
+	if len(relays) == 0 {
+		return // どのリレーも控えている（止めたときにログを出した）
+	}
+	if ok, logIt := m.guard.take(); !ok {
+		if logIt {
+			m.logf("%s", T("リレーへの送信を控えました（上限）"))
+		}
+		return
+	}
 	ev, err := wrapOuter(env, s)
 	if err != nil {
 		return
@@ -371,10 +383,10 @@ func (m *Mesh) publish(ctx context.Context, env envelope, gen int) {
 	ok2 := 0
 	var errs []string
 	waiting := map[string]bool{}
-	for _, u := range m.st.Cfg.Relays {
+	for _, u := range relays {
 		waiting[u] = true
 	}
-	results := m.pool.PublishMany(cctx, m.st.Cfg.Relays, ev)
+	results := m.pool.PublishMany(cctx, relays, ev)
 collect:
 	for len(waiting) > 0 {
 		select {
@@ -387,6 +399,7 @@ collect:
 				ok2++
 			} else {
 				errs = append(errs, r.RelayURL+": "+r.Error.Error())
+				m.pauseRelay(r.RelayURL, r.Error, epoch)
 				if relayConnBroken(r.Error) {
 					// 応答のない接続は捨てる。次の送信と購読でつなぎ直す
 					m.dropRelay(r.RelayURL)
@@ -398,6 +411,7 @@ collect:
 			}
 			for u := range waiting {
 				errs = append(errs, u+": "+cctx.Err().Error())
+				m.pauseRelay(u, cctx.Err(), epoch)
 				m.dropRelay(u)
 			}
 			break collect
@@ -405,6 +419,13 @@ collect:
 	}
 	if ok2 == 0 && ctx.Err() == nil {
 		m.logf(T("送信に失敗（%s）: %s"), env.Type, strings.Join(errs, "; "))
+	}
+}
+
+// pauseRelay は、リレーが控えてと言った・時間切れのとき、そのリレーへ relayPausePeriod 送らない（ログは1回）。
+func (m *Mesh) pauseRelay(url string, err error, epoch int) {
+	if m.guard.failed(url, err, epoch) {
+		m.logf(T("リレー %s への送信を5分控えます: %v"), url, err)
 	}
 }
 
