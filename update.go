@@ -267,6 +267,11 @@ func stageCopy(src, stageDir string) (string, error) {
 		return "", err
 	}
 	os.Chmod(stageDir, 0700)
+	if fi, err := os.Stat(src); err != nil {
+		return "", fmt.Errorf("読めません: %w", err)
+	} else if !fi.Mode().IsRegular() {
+		return "", errors.New("普通のファイルではありません") // デバイスなどは開かない
+	}
 	// O_NONBLOCK：FIFO などで止まらないように（普通のファイルでなければ、すぐ断る）
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
