@@ -784,6 +784,35 @@ config.json の形：
 - アプリが端末を見分けるのは `Nmesh-Peer-Pubkey`（変わらない）。名前は管理者が変えられるので、表示だけに使う。
 - **アプリの側の約束**：アプリは `127.0.0.1` だけで待ち受ける。そうでないと、ほかの経路から来たリクエストが `Nmesh-*` を偽れる。同じ Mac の上のほかのプロセスは、127.0.0.1 へ直接つないで偽れる（Mac の中は信頼する前提）。
 
+### 18.5 sudo なしの入れ替え（自分で更新し、だめなら戻す）
+
+起動の途中で止まる版を入れてしまい、戻すのに sudo が要ったことから。管理者ユーザーが sudo なしで常駐を入れ替えられ、だめなら自動で前の版に戻す。
+
+```sh
+nmesh service update-key init                 # 管理者ユーザーで（sudo なし）。鍵を作り、公開鍵を出す
+sudo nmesh service trust-update-key <公開鍵>  # root で一度だけ（install --update-key <公開鍵> でもよい）
+nmesh service update <新しい実行ファイル>      # sudo なし
+nmesh service update-status                   # 最後の結果
+nmesh version                                 # この nmesh の版（-ldflags "-X main.version=…"。なければ Go のビルド情報）
+```
+
+- **信頼**：ed25519 の鍵。秘密鍵は `~/.config/nmesh/update-key`（0600、seed の hex）。常駐は `/Library/Application Support/nmesh/update-keys`（root のもの。1行に1つ、公開鍵の hex）に載った鍵だけを信じる。ここへ書けるのは root だけなので、最初の1回だけ sudo が要る。
+- **署名**：`"nmesh-update-v1\0" ‖ sha256(実行ファイル) ‖ 版の文字列` に ed25519。版も署名に入れるので、版の文字列だけを書き換えられない。
+- **CLI**：実行ファイルが、この CPU の Mach-O か、`<それ> version` が動くかを確かめ、ハッシュを取って署名し、ctl.sock（root:admin 0660、§18.1）の `POST /service/update`（`{"path","sig","version"}`）へ送る。そのあと結果が出るまで待つ（`--no-wait` で待たない）。
+- **常駐（root）**：
+  1. 入れ替えの確認の途中（印がある）なら断る。
+  2. ユーザーのパスを、root だけの置き場（状態ディレクトリ/update、0700）へ写す。普通のファイルだけ、512MB まで。
+  3. 確かめるのは写しのほう（ハッシュと署名、この CPU の Mach-O、`<写し> version` を10秒の時間切れつきで動かし、署名の版と同じか）。写したあとにユーザーがファイルを差し替えても関係ない（TOCTOU を避ける）。
+  4. 今の版を `/usr/local/bin/nmesh.prev` に残し、印 `update-pending.json`（新旧の版、期限＝今＋90秒、起動の回数、今動いているネットワーク）を書き、写しを `/usr/local/bin/nmesh` へ rename で一度に入れ替える。
+  5. 応答を返してから、止まる（core を片付けて exit）。launchd（KeepAlive）が新しい版で起こし直す。
+- **起動したときの見張り**（root の `up` の最初、状態ディレクトリの移り方と core.Start より前）：印があれば、起動の回数を1つ増やして書き戻し、
+  - 2回目以上の起動（新しい版が健康になる前に落ちた）か、期限を過ぎていれば、すぐ戻す。
+  - そうでなければ、別のゴルーチンのタイマー（60秒か期限までの残りの短いほう）で見張る。メインや core が止まって（デッドロックして）いても、このタイマーは動く。
+  - 健康：ctl.sock の `/networks` が答え、入れ替えの前に動いていたネットワーク（今もオンのもの）が全部 running（WireGuard が起動し、serve を始めたところまで）。前に何も動いていなければ、ctl.sock が答えれば健康。健康なら `update-result.json` に ok を書き、印を消す（.prev は手で戻すときのために残す）。
+  - 戻す：今の版を `nmesh.failed` に残し、`nmesh.prev` を `nmesh` へ rename、結果（rolled_back と理由）を書いて印を消し、ログに理由を出して exit。launchd が前の版で起こし直す。.prev がなければ戻せない（failed と書き、印を消す）。
+- **限界**：前の版の中身は確かめない（入っていたもの）。印を読むのは新しい版の `up` の最初（状態ディレクトリの移り方と core.Start より前）なので、それより前（Go のランタイムの初期化など）で落ち続ける版は戻せない。そのときは今までどおり sudo で `nmesh.prev` を戻す。
+- **テスト**：署名（正しい、壊れた、別の鍵）、写しを確かめること（写したあとの差し替え）、印と回数、戻すかどうか（偽の時計と一時ディレクトリ）。launchctl は呼ばない。
+
 ### 18.4 限界とまだのこと
 
 - 証明書の自動の配布（Nostr で、その端末にだけ）はまだ。管理者以外は `admin cert` を手で写す。90日で切れる。

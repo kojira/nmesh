@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -139,8 +140,11 @@ func main() {
 }
 
 func run(dir, netSel string, args []string) error {
+	if args[0] == "up" && os.Geteuid() == 0 {
+		upWatch = startUpdateWatch(dir, upExit)
+	}
 	// 前の形の状態ディレクトリは、どのコマンドでも最初に1回だけ移す（DESIGN §21.6）。常駐の状態は root でないと書けない
-	if args[0] != "service" && (os.Geteuid() == 0 || dir != systemStateDir) {
+	if args[0] != "service" && args[0] != "version" && (os.Geteuid() == 0 || dir != systemStateDir) {
 		if _, err := core.Migrate(dir); err != nil && !os.IsPermission(err) {
 			return err
 		}
@@ -230,6 +234,9 @@ func run(dir, netSel string, args []string) error {
 		return serveCmd(dir, netSel, args[1:])
 	case "service":
 		return serviceCmd(args[1:])
+	case "version":
+		fmt.Println(versionString())
+		return nil
 	case "up":
 		fs := flag.NewFlagSet("up", flag.ExitOnError)
 		mode := fs.String("mode", "", "userspace | tun")
@@ -291,12 +298,34 @@ func notifyDaemon(dir, netSel, sub string) {
 	}
 }
 
+// upNode と upWatch は、入れ替えのあとの見張り（§18.5）のため。見張りは run の最初（core.Migrate と core.Start より前）に
+// 始めるので、起動の途中で止まっても（デッドロックしても）、期限で前の版に戻す。
+var (
+	upNode  atomic.Pointer[core.Node]
+	upWatch *updateWatch
+)
+
+// upExit は core を（10秒まで待って）片付けてから終える。見張りが戻したときと、入れ替えたとき。
+func upExit(code int) {
+	if n := upNode.Load(); n != nil {
+		done := make(chan struct{})
+		go func() { n.Stop(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+		}
+	}
+	os.Exit(code)
+}
+
 // up は core を起動し、シグナルで止める。ctl.sock（ping・reload）は CLI の側で持つ。
 func up(dir string, over []byte) error {
 	n, err := core.Start(dir, over, nil)
 	if err != nil {
 		return err
 	}
+	upNode.Store(n)
+	watch := upWatch
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	sock := filepath.Join(dir, "ctl.sock")
@@ -313,7 +342,19 @@ func up(dir string, over []byte) error {
 	handleCore(mux, n)
 	handleServe(mux, n)
 	handleAdmin(mux, n)
+	handleUpdate(mux, dir, func() []string {
+		var ids []string
+		for _, e := range n.Networks() {
+			if e.Enabled && e.Running {
+				ids = append(ids, e.ID)
+			}
+		}
+		return ids
+	}, func() { upExit(0) })
 	go http.Serve(l, mux)
+	if watch != nil {
+		go watch.probe(dir)
+	}
 	select {
 	case <-ctx.Done():
 		// SIGTERM（launchd の停止）でも、core が経路（utun を閉じる）と /etc/resolver を片付けてから戻る
