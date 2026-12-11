@@ -958,6 +958,11 @@ func (n *Node) routeConflict(id string, p netip.Prefix) string {
 		}
 	}
 	for _, l := range lanCheck(n.ownIPs()) {
+		// 1つだけのアドレス（携帯の回線の CGNAT の 100.64/10、ほかの VPN の自分の IP）は LAN ではない。
+		// ほかの VPN の経路は、tun では OS の経路表で見る（osRouteClash）
+		if l.Prefix.Bits() == 32 {
+			continue
+		}
 		if p.Overlaps(l.Prefix.Masked()) {
 			return fmt.Sprintf("この端末の LAN（%s、%s）と重なります", l.Name, l.Prefix.Masked())
 		}
