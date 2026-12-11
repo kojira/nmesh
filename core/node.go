@@ -577,7 +577,7 @@ func (n *Node) Ping(ctx context.Context, net, to string) (netip.Addr, time.Durat
 	select {
 	case <-m.ready:
 	default:
-		return ip, 0, errors.New(T("まだ起動していません（名簿を待っています）"))
+		return ip, 0, errors.New(T("まだつながっていません"))
 	}
 	if m.pingFn == nil {
 		return ip, 0, errors.New(T("TUN モードでは OS の ping を使ってください"))

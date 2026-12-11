@@ -400,7 +400,7 @@ func RosterCA(dir string) ([]byte, *Roster, error) {
 		return nil, nil, err
 	}
 	if r.CA == "" {
-		return nil, r, errors.New(T("名簿に CA がありません（管理者が nmesh ca init を実行していない）"))
+		return nil, r, errors.New(T("このネットワークには証明書がありません"))
 	}
 	return []byte(r.CA), r, nil
 }

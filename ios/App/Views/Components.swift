@@ -111,7 +111,7 @@ struct QRScannerSheet: View {
 
     private func check() {
         if AVCaptureDevice.default(for: .video) == nil {
-            problem = "This device has no camera (for example, the Simulator)."
+            problem = "This device has no camera."
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -157,7 +157,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
     private func setup() {
         guard let dev = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: dev),
               session.canAddInput(input) else {
-            onProblem?("This device has no camera (for example, the Simulator).")
+            onProblem?("This device has no camera.")
             return
         }
         session.addInput(input)

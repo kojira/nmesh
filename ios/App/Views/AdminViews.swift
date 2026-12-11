@@ -25,7 +25,6 @@ struct AdminView: View {
                         if let owner = model.ownerNpub {
                             LabeledRow(title: "Owner", value: shortKey(owner))
                         }
-                        LabeledRow(title: "Member list version", value: "v\(r.version) · \(gen)")
                     }
                     Section {
                         NavigationLink(destination: AddDeviceView()) { Label("Add a device", systemImage: "plus") }
@@ -48,7 +47,7 @@ struct AdminView: View {
                     } header: {
                         Text("Routes")
                     } footer: {
-                        Text("Members reach other networks (a tailnet, a home LAN) through a device. Targets see that device's address.")
+                        Text("Reach other networks through a device.")
                     }
                     if r.ca != nil, let ca = try? Core.caInfo(net: model.selected) {
                         Section {
@@ -59,8 +58,6 @@ struct AdminView: View {
                             }
                         } header: {
                             Text("Network certificate")
-                        } footer: {
-                            Text("Members check this on their iPhone before trusting the certificate.")
                         }
                     }
                     Section {
@@ -78,8 +75,6 @@ struct AdminView: View {
                         }
                     } header: {
                         Text("Admin devices")
-                    } footer: {
-                        Text("The admin devices sign the member list.")
                     }
                     Section {
                         ForEach(r.memberList.filter { !r.admins.contains($0.pubkey) }) { m in
@@ -111,13 +106,10 @@ struct AdminView: View {
                     if let m = removing { Task { await remove(m) } }
                 }
             } message: {
-                Text("The device is cut off right away and does not get the new network key.")
+                Text("It loses access right away.")
             }
     }
 
-    private var gen: String {
-        String(format: NSLocalizedString("key generation %lld", comment: ""), Int64(model.adminRoster?.gen ?? -1))
-    }
 
     private func remove(_ m: Member) async {
         do {
@@ -155,7 +147,7 @@ struct AddDeviceView: View {
                 } header: {
                     Text("3. Have the other device read this invite")
                 } footer: {
-                    Text("Pass the invite by QR, AirDrop or Messages. It is not sent through Nostr. Anyone with it can read the network until the next key change.")
+                    Text("Anyone with this invite can join. Pass it privately.")
                 }
                 Section {
                     Button("Add another device") { self.result = nil; deviceID = ""; name = ""; reach = ReachSelection(reach: nil) }
@@ -222,8 +214,6 @@ struct ReachSection: View {
             }
         } header: {
             Text("Devices it can reach")
-        } footer: {
-            Text("Two devices connect only if each allows the other. Every device enforces this for itself.")
         }
     }
 }
@@ -306,21 +296,17 @@ struct RouteEditView: View {
             } header: {
                 Text("Through")
             } footer: {
-                Text("The device must run nmesh on a Mac or Linux (not an iPhone) and be able to reach the network itself.")
+                Text("A Mac or Linux device that can reach those addresses.")
             }
             Section {
                 TextField("100.64.0.0/10, 192.168.1.0/24", text: $form.cidrs).keyField()
             } header: {
                 Text("Address ranges")
-            } footer: {
-                Text("100.64.0.0/10 is a Tailscale tailnet.")
             }
             Section {
                 TextField("ts.net", text: $form.dns).keyField()
             } header: {
                 Text("Names (optional)")
-            } footer: {
-                Text("Names ending with these are looked up by the device (for a tailnet: ts.net).")
             }
             Section {
                 Toggle("Only chosen devices", isOn: $limitUsers)
@@ -339,8 +325,6 @@ struct RouteEditView: View {
                 }
             } header: {
                 Text("Who can use it")
-            } footer: {
-                Text("Otherwise, every device that can reach all devices. A device must also be allowed to reach the device it goes through.")
             }
             Section {
                 Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
@@ -396,8 +380,7 @@ struct CreateNetworkView: View {
         Form {
             if model.ownerNpub == nil {
                 Section {
-                    Text("To create a network, you need the owner key (a Nostr key).")
-                    NavigationLink(destination: KeysView(embedded: true)) { Label("Set up the owner key", systemImage: "key") }
+                    NavigationLink(destination: KeysView(embedded: true)) { Label("Import your Nostr key", systemImage: "key") }
                 }
             }
             Section {
@@ -413,18 +396,11 @@ struct CreateNetworkView: View {
                               detail: String(format: NSLocalizedString("The network “%@” uses %@. Choose another name.", comment: ""), c.displayName, c.domain ?? ""))
                 }
             } header: {
-                Text("Domain")
-            } footer: {
-                Text("Leave empty to use the default: <network>.<first 8 characters of the owner npub>.nostr")
+                Text("Domain (optional)")
             }
             Section {
                 Button { Task { await create() } } label: { Text("Create").bold().frame(maxWidth: .infinity) }
                     .disabled(domain == nil || deviceName.isEmpty || networkName.isEmpty || clash != nil || creating)
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("This device becomes the admin device of the network.")
-                    Text("The address range is picked at random (a 10.x.0.0/16 that doesn't overlap your other networks or this iPhone's Wi-Fi).")
-                }
             }
             if let error { Section { ErrorText(title: "Couldn't create the network", detail: error) } }
         }

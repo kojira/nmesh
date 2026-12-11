@@ -19,20 +19,7 @@ struct WelcomeView: View {
                     Text("Your own private network, with no central server.")
                         .foregroundColor(.secondary).multilineTextAlignment(.center)
                     if let err = model.bootError {
-                        ErrorText(title: "Couldn't create this device's key", detail: err)
-                    } else {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "key.fill").foregroundColor(.green).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("This device's key was created").font(.headline)
-                                Text("A key only for this device. It goes on the member list.")
-                                    .font(.subheadline).foregroundColor(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding()
-                        .background(Color(.secondarySystemBackground))
-                        .cornerRadius(14)
+                        ErrorText(title: "Couldn't create this device's ID", detail: err)
                     }
                     NavigationLink(destination: JoinView(), isActive: $showJoin) { EmptyView() }
                     NavigationLink(destination: CreateNetworkView(), isActive: $showCreate) { EmptyView() }
@@ -44,16 +31,12 @@ struct WelcomeView: View {
                         Text("Create a new network").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).controlSize(.large)
-                    Text("To create a network, you need the owner key (a Nostr key).")
-                        .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
                     Divider()
                     // メッシュなしで、この iPhone の中の Nostr の署名役だけを使う
                     NavigationLink(destination: KeysView(embedded: true)) {
                         Label("Use as a Nostr signer only", systemImage: "signature").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).controlSize(.large)
-                    Text("Apps and websites on this iPhone can sign with your Nostr key. No network needed.")
-                        .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
                 }
                 .padding()
             }
@@ -77,17 +60,12 @@ struct JoinView: View {
             Section {
                 VStack(spacing: 12) {
                     QRCodeView(text: model.deviceNpub).frame(maxWidth: 220)
-                    if !model.networks.isEmpty {
-                        Text("A new ID for this network. Each network gets its own key for this device.")
-                            .font(.footnote).foregroundColor(.secondary).multilineTextAlignment(.center)
-                    }
-                    Text(shortKey(model.deviceNpub)).font(.system(.footnote, design: .monospaced))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                CopyRow(title: "Device ID", value: model.deviceNpub, display: shortKey(model.deviceNpub))
+                CopyRow(title: "This device's ID", value: model.deviceNpub, display: shortKey(model.deviceNpub))
             } header: {
-                Text("1. Show this QR to the admin so they can add you")
+                Text("1. Show this to the admin")
             }
             Section {
                 Button { scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
@@ -98,8 +76,6 @@ struct JoinView: View {
                 if let error { ErrorText(title: "This is not a valid invite", detail: error) }
             } header: {
                 Text("2. Enter the invite from the admin")
-            } footer: {
-                Text("Invites can also be opened as a link (nmesh://invite/…). They are passed by hand, not through Nostr.")
             }
         }
         .navigationTitle(Text("Join with an invite"))
@@ -164,8 +140,6 @@ struct JoinConfirmView: View {
                     if let c = s.cidr, !c.isEmpty { LabeledRow(title: "Address range", value: c) }
                     CopyRow(title: "Owner", value: s.admin_npub, display: shortKey(s.admin_npub))
                     LabeledRow(title: "This device's name", value: s.device.isEmpty ? "—" : s.device)
-                } footer: {
-                    Text("Check that you know the owner's npub.")
                 }
                 if !s.for_this_device {
                     Section { ErrorText(title: "This invite is for a different device", detail: nil) }
@@ -176,12 +150,6 @@ struct JoinConfirmView: View {
                 Section {
                     Button { Task { await join() } } label: { Text("Join").bold().frame(maxWidth: .infinity) }
                         .disabled(!s.for_this_device || !(s.conflict ?? "").isEmpty || joining)
-                } footer: {
-                    if model.networks.isEmpty {
-                        Text("iOS asks once to add a VPN configuration.")
-                    } else {
-                        Text("Your other networks keep running.")
-                    }
                 }
             }
             if let error { Section { ErrorText(title: "Couldn't join", detail: error) } }
@@ -216,6 +184,6 @@ struct LabeledRow: View {
 
 /// 参加した・作ったが、オンのネットワークが多すぎてオフで足したとき（§21.7 の 4 つまで）。
 var tooManyMessage: String {
-    String(format: NSLocalizedString("Added, but turned off: up to %lld networks can be on at the same time. Turn another one off first.", comment: ""),
+    String(format: NSLocalizedString("Added but off: only %lld networks can be on at once.", comment: ""),
            Int64(NetworkLimits.maxEnabled))
 }
