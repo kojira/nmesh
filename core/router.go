@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/binary"
-	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -115,7 +114,7 @@ func (r *Router) Dropped() uint64 { return r.dropped.Load() }
 func (r *Router) WrongSource() uint64 { return r.wrongSrc.Load() }
 
 // errNoRoute は、宛先がどのネットワークの範囲にも入らない。
-var errNoRoute = errors.New("どのネットワークの範囲でもありません")
+var errNoRoute error = Msg("どのネットワークの範囲でもありません")
 
 // Inject は OS から来たパケットを振り分ける。
 func (r *Router) Inject(pkt []byte) error {
@@ -184,7 +183,7 @@ func (r *Router) noteWrongSource(src, dst, self netip.Addr, logf func(string, ..
 	if logf == nil || (n > 1 && now-last < 60) || !r.wrongLast.CompareAndSwap(last, now) {
 		return
 	}
-	logf("packetflow: 送り元の違うパケット（§21.10 の確かめ）：%s → %s。このネットワークでの自分の IP は %s。捨てます（これまで %d 個）。続くなら、iOS が送り元のアドレスを宛先で選んでいません", src, dst, self, n)
+	logf(T("packetflow: 送り元の違うパケット（§21.10 の確かめ）：%s → %s。このネットワークでの自分の IP は %s。捨てます（これまで %d 個）。続くなら、iOS が送り元のアドレスを宛先で選んでいません"), src, dst, self, n)
 }
 
 // isTunnelDNS は、pkt が dnsIP の UDP 53 宛てか。

@@ -48,7 +48,7 @@ func handleAdmin(mux *http.ServeMux, n adminNode) {
 		var req adminCtlRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || len(req.Args) == 0 || !adminViaCtl(req.Args[0]) {
 			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(adminCtlResponse{Error: "本文が不正（args は add|reach|remove|show|route から）"})
+			json.NewEncoder(w).Encode(adminCtlResponse{Error: core.T("本文が不正（args は add|reach|remove|show|route から）")})
 			return
 		}
 		res, err := n.Admin(r.Context(), req.Net, req.Args)
@@ -74,13 +74,13 @@ func adminViaDaemon(dir, netSel string, args []string) (*core.AdminResult, error
 	}
 	var out adminCtlResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("デーモンの応答が不正（%s）: %w", resp.Status, err)
+		return nil, fmt.Errorf(core.T("デーモンの応答が不正（%s）: %w"), resp.Status, err)
 	}
 	if out.Error != "" {
 		return nil, errors.New(out.Error)
 	}
 	if out.Result == nil {
-		return nil, fmt.Errorf("デーモンの応答が不正（%s）", resp.Status)
+		return nil, fmt.Errorf(core.T("デーモンの応答が不正（%s）"), resp.Status)
 	}
 	return out.Result, nil
 }
@@ -93,7 +93,7 @@ func adminCmd(dir, netSel string, args []string) error {
 		if err == nil {
 			core.PrintAdminResult(args[0], res)
 			if args[0] != "show" {
-				fmt.Println("起動中のデーモンに反映し、メンバーへ更新の合図を送りました。")
+				fmt.Println(core.T("起動中のデーモンに反映し、メンバーへ更新の合図を送りました。"))
 			}
 			return nil
 		}

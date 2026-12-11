@@ -38,7 +38,7 @@ func IsAdmin(dir string) bool {
 func loadAdminRoster(dir string) (*Roster, error) {
 	var r Roster
 	if err := loadJSON(adminRosterPath(dir), &r); err != nil {
-		return nil, fmt.Errorf("この端末は管理者ではありません（admin create 未実行）")
+		return nil, errors.New(T("この端末は管理者ではありません（admin create 未実行）"))
 	}
 	return &r, nil
 }
@@ -62,10 +62,10 @@ func adminCreateWithID(dir, id, deviceName, netName, cidr, domain string) (*Admi
 		return nil, err
 	}
 	if IsAdmin(dir) {
-		return nil, fmt.Errorf("既に作成済み: %s", adminRosterPath(dir))
+		return nil, fmt.Errorf(T("既に作成済み: %s"), adminRosterPath(dir))
 	}
 	if deviceName == "" {
-		return nil, errors.New("この端末の名前が必要です")
+		return nil, errors.New(T("この端末の名前が必要です"))
 	}
 	r := Roster{Network: id, Name: netName, CIDR: cidr, Domain: domain, Admins: []string{st.Pub}}
 	ip, err := r.nextIP()
@@ -95,7 +95,7 @@ func checkReach(r *Roster, reach []string) ([]string, error) {
 		}
 		mem := r.byName(n)
 		if mem == nil {
-			return nil, fmt.Errorf("reach の端末が名簿にありません: %s", n)
+			return nil, fmt.Errorf(T("reach の端末が名簿にありません: %s"), n)
 		}
 		if !slices.Contains(out, mem.Name) {
 			out = append(out, mem.Name)
@@ -124,10 +124,10 @@ func AdminAdd(dir, pubkey, name string, reach []string) (*AdminResult, error) {
 		return nil, err
 	}
 	if name == "" {
-		return nil, errors.New("端末の名前が必要です")
+		return nil, errors.New(T("端末の名前が必要です"))
 	}
 	if r.member(pub) != nil || r.byName(name) != nil {
-		return nil, fmt.Errorf("既に名簿にあります")
+		return nil, errors.New(T("既に名簿にあります"))
 	}
 	reach, err = checkReach(r, reach)
 	if err != nil {
@@ -169,7 +169,7 @@ func AdminReach(dir, name string, reach []string) (*AdminResult, error) {
 	}
 	mem := r.byName(name)
 	if mem == nil {
-		return nil, fmt.Errorf("見つかりません: %s", name)
+		return nil, fmt.Errorf(T("見つかりません: %s"), name)
 	}
 	if mem.Reach, err = checkReach(r, reach); err != nil {
 		return nil, err
@@ -193,10 +193,10 @@ func AdminRemove(dir, name string) (*AdminResult, error) {
 	}
 	mem := r.byName(name)
 	if mem == nil {
-		return nil, fmt.Errorf("見つかりません: %s", name)
+		return nil, fmt.Errorf(T("見つかりません: %s"), name)
 	}
 	if mem.Pubkey == st.Pub {
-		return nil, fmt.Errorf("自分は外せません")
+		return nil, errors.New(T("自分は外せません"))
 	}
 	var keep []Member
 	for _, x := range r.Members {
@@ -334,26 +334,26 @@ func AdminRun(dir string, args []string) (*AdminResult, error) {
 		return nil, err
 	}
 	if !IsAdmin(dir) {
-		return nil, fmt.Errorf("この端末は管理者ではありません（admin create 未実行）")
+		return nil, errors.New(T("この端末は管理者ではありません（admin create 未実行）"))
 	}
 	switch args[0] {
 	case "add":
 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
-		reach := fs.String("reach", "", "この端末が話してよい端末の名前（カンマ区切り。省くと全員）")
+		reach := fs.String("reach", "", T("この端末が話してよい端末の名前（カンマ区切り。省くと全員）"))
 		pos, err := parseFlagsAnywhere(fs, args[1:])
 		if err != nil || len(pos) != 2 {
-			return nil, errors.New("nmesh admin add <npub|hex> <端末名> [--reach 端末名,…]")
+			return nil, errors.New(T("nmesh admin add <npub|hex> <端末名> [--reach 端末名,…]"))
 		}
 		return AdminAdd(dir, pos[0], pos[1], splitReach(*reach))
 	case "reach":
 		if len(args) != 3 {
-			return nil, errors.New("nmesh admin reach <端末名> <端末名,…|all>")
+			return nil, errors.New(T("nmesh admin reach <端末名> <端末名,…|all>"))
 		}
 		return AdminReach(dir, args[1], splitReach(args[2]))
 	case "remove":
 		if len(args) != 2 {
-			return nil, errors.New("nmesh admin remove <端末名>")
+			return nil, errors.New(T("nmesh admin remove <端末名>"))
 		}
 		return AdminRemove(dir, args[1])
 	case "show":
@@ -361,7 +361,7 @@ func AdminRun(dir string, args []string) (*AdminResult, error) {
 	case "route":
 		return adminRouteRun(dir, args[1:])
 	}
-	return nil, fmt.Errorf("不明: admin %s", args[0])
+	return nil, fmt.Errorf(T("不明: admin %s"), args[0])
 }
 
 // PrintAdminResult は AdminRun の結果を CLI に出す。
@@ -372,16 +372,16 @@ func PrintAdminResult(sub string, res *AdminResult) {
 		if len(r.Admins) > 0 {
 			admin = Npub(r.Admins[0])
 		}
-		fmt.Printf("ネットワークID: %s  名前: %s  範囲: %s  ドメイン: %s  版: %d  鍵の世代: %d\n管理者: %s\n", r.Network, r.Name, r.CIDR, r.Domain, r.Version, res.Gen, admin)
+		fmt.Printf(T("ネットワークID: %s  名前: %s  範囲: %s  ドメイン: %s  版: %d  鍵の世代: %d\n管理者: %s\n"), r.Network, r.Name, r.CIDR, r.Domain, r.Version, res.Gen, admin)
 		for _, x := range r.Members {
-			reach := "全員"
+			reach := T("全員")
 			if len(x.Reach) > 0 {
 				reach = strings.Join(x.Reach, ",")
 			}
-			fmt.Printf("  %-16s %-14s %s  届く先: %s\n", x.Name, x.IP, Npub(x.Pubkey), reach)
+			fmt.Printf(T("  %-16s %-14s %s  届く先: %s\n"), x.Name, x.IP, Npub(x.Pubkey), reach)
 		}
 		for _, rt := range r.Routes {
-			users := "reach が全員の端末"
+			users := T("reach が全員の端末")
 			if len(rt.Users) > 0 {
 				users = strings.Join(rt.Users, ",")
 			}
@@ -389,18 +389,18 @@ func PrintAdminResult(sub string, res *AdminResult) {
 			if len(rt.DNS) > 0 {
 				dns = strings.Join(rt.DNS, ",")
 			}
-			fmt.Printf("経路: %s を通して %s  名前: %s  使える端末: %s\n", rt.Via, strings.Join(rt.CIDRs, ","), dns, users)
+			fmt.Printf(T("経路: %s を通して %s  名前: %s  使える端末: %s\n"), rt.Via, strings.Join(rt.CIDRs, ","), dns, users)
 		}
 		if r.CA != "" {
 			if info, err := DescribeCA([]byte(r.CA), &r); err == nil {
-				fmt.Printf("CA: %s  指紋 %s（nmesh ca show で全部）\n", info.Name, info.FingerprintShort)
+				fmt.Printf(T("CA: %s  指紋 %s（nmesh ca show で全部）\n"), info.Name, info.FingerprintShort)
 			}
 		}
 		return
 	}
-	fmt.Printf("名簿 v%d を保存しました（メンバー %d、ネットワーク鍵 世代 %d）\n", r.Version, len(r.Members), res.Gen)
+	fmt.Printf(T("名簿 v%d を保存しました（メンバー %d、ネットワーク鍵 世代 %d）\n"), r.Version, len(r.Members), res.Gen)
 	if res.Invite != "" {
-		fmt.Printf("\n追加する端末で、次を実行してください（Nostr を通さず、安全な方法で渡してください）:\n  nmesh join %s\n\n", res.Invite)
+		fmt.Printf(T("\n追加する端末で、次を実行してください（Nostr を通さず、安全な方法で渡してください）:\n  nmesh join %s\n\n"), res.Invite)
 	}
 }
 
@@ -416,12 +416,12 @@ func Admin(dir string, args []string) error {
 	if args[0] == "create" && topOf(dir) == "" {
 		// 一番上の状態ディレクトリ：新しい鍵で新しいネットワークを作る（§21.6）
 		fs := flag.NewFlagSet("create", flag.ExitOnError)
-		cidr := fs.String("cidr", "", "メッシュのアドレス範囲（省くと 10.64〜10.191 の /16 から乱数）")
-		domain := fs.String("domain", "mesh", "名前のドメイン")
-		name := fs.String("name", "", "ネットワーク名")
+		cidr := fs.String("cidr", "", T("メッシュのアドレス範囲（省くと 10.64〜10.191 の /16 から乱数）"))
+		domain := fs.String("domain", "mesh", T("名前のドメイン"))
+		name := fs.String("name", "", T("ネットワーク名"))
 		pos, _ := parseFlagsAnywhere(fs, args[1:])
 		if len(pos) != 1 {
-			return errors.New("nmesh admin create <この端末の名前> [--name ネットワーク名] [--cidr 範囲] [--domain ドメイン]")
+			return errors.New(T("nmesh admin create <この端末の名前> [--name ネットワーク名] [--cidr 範囲] [--domain ドメイン]"))
 		}
 		res, err := CreateNetwork(dir, pos[0], *name, *cidr, *domain)
 		if err != nil {
@@ -438,29 +438,29 @@ func Admin(dir string, args []string) error {
 		return err
 	}
 	if args[0] != "create" && !IsAdmin(dir) {
-		return fmt.Errorf("この端末は管理者ではありません（admin create 未実行）")
+		return errors.New(T("この端末は管理者ではありません（admin create 未実行）"))
 	}
 	var res *AdminResult
 	switch args[0] {
 	case "create":
 		if IsAdmin(dir) {
-			return fmt.Errorf("既に作成済み: %s", adminRosterPath(dir))
+			return fmt.Errorf(T("既に作成済み: %s"), adminRosterPath(dir))
 		}
 		fs := flag.NewFlagSet("create", flag.ExitOnError)
-		cidr := fs.String("cidr", "10.77.0.0/16", "メッシュのアドレス範囲")
-		domain := fs.String("domain", "mesh", "名前のドメイン")
-		name := fs.String("name", "", "ネットワーク名")
+		cidr := fs.String("cidr", "10.77.0.0/16", T("メッシュのアドレス範囲"))
+		domain := fs.String("domain", "mesh", T("名前のドメイン"))
+		name := fs.String("name", "", T("ネットワーク名"))
 		pos, _ := parseFlagsAnywhere(fs, args[1:])
 		if len(pos) != 1 {
-			return errors.New("nmesh admin create <この端末の名前> [--name ネットワーク名]")
+			return errors.New(T("nmesh admin create <この端末の名前> [--name ネットワーク名]"))
 		}
 		res, err = AdminCreate(dir, pos[0], *name, *cidr, *domain)
 	case "cert":
 		fs := flag.NewFlagSet("cert", flag.ExitOnError)
-		out := fs.String("out", "", "書き出すディレクトリ（既定 ./<端末名>-cert）")
+		out := fs.String("out", "", T("書き出すディレクトリ（既定 ./<端末名>-cert）"))
 		pos, _ := parseFlagsAnywhere(fs, args[1:])
 		if len(pos) != 1 {
-			return errors.New("nmesh admin cert <端末名> [--out ディレクトリ]")
+			return errors.New(T("nmesh admin cert <端末名> [--out ディレクトリ]"))
 		}
 		if *out == "" {
 			*out = pos[0] + "-cert"
@@ -469,7 +469,7 @@ func Admin(dir string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s のサーバー証明書（90日）を書きました: %s/%s, %s/%s\nその端末の状態ディレクトリへ、安全な方法で写してください（鍵は 0600 のまま）。\n", fqdn, *out, tlsCertFile, *out, tlsKeyFile)
+		fmt.Printf(T("%s のサーバー証明書（90日）を書きました: %s/%s, %s/%s\nその端末の状態ディレクトリへ、安全な方法で写してください（鍵は 0600 のまま）。\n"), fqdn, *out, tlsCertFile, *out, tlsKeyFile)
 		return nil
 	default:
 		res, err = AdminRun(dir, args)

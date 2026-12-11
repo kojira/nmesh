@@ -30,7 +30,7 @@ func Migrate(dir string) (bool, error) {
 		return migrateLocked(dir)
 	})
 	if err == nil && moved {
-		log.Printf("状態ディレクトリを新しい形（networks/<ID>/）へ移しました: %s", dir)
+		log.Printf(T("状態ディレクトリを新しい形（networks/<ID>/）へ移しました: %s"), dir)
 	}
 	return moved, err
 }
@@ -49,7 +49,7 @@ func migrateLocked(dir string) error {
 	cp := filepath.Join(dir, "config.json")
 	var raw map[string]json.RawMessage
 	if err := loadJSON(cp, &raw); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("config.json を読めません: %w", err)
+		return fmt.Errorf(T("config.json を読めません: %w"), err)
 	}
 	if raw == nil {
 		raw = map[string]json.RawMessage{}
@@ -77,7 +77,7 @@ func migrateLocked(dir string) error {
 		return finishTopConfig(dir, raw)
 	}
 	if !validNetworkID(network) {
-		return fmt.Errorf("config.json の network が不正: %q", network)
+		return fmt.Errorf(T("config.json の network が不正: %q"), network)
 	}
 	nd := filepath.Join(dir, networksDir, network)
 	if err := os.MkdirAll(nd, 0700); err != nil {

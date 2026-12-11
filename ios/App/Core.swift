@@ -169,7 +169,7 @@ struct SignerEvent: Codable, Hashable {
     func tag(_ name: String) -> String? { tags.first { $0.first == name && $0.count > 1 }?[1] }
 }
 
-/// core の呼び出しで返ったエラー。Go の文言（日本語）は detail に入れ、画面では補足として出す。
+/// core の呼び出しで返ったエラー。Go の文言（アプリの言語、CoreLanguage）は detail に入れ、画面では補足として出す。
 struct CoreError: LocalizedError {
     let detail: String
     var errorDescription: String? { detail }

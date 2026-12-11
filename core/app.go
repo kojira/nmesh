@@ -80,7 +80,7 @@ func Info(dir string) (*NetworkInfo, error) {
 		if l, err := ListNetworks(dir); err == nil && len(l) == 0 {
 			p := listPending(dir)
 			if len(p) == 0 {
-				return nil, errors.New("鍵がありません（nmesh init を先に）")
+				return nil, errors.New(T("鍵がありません（nmesh init を先に）"))
 			}
 			return &NetworkInfo{DeviceNpub: Npub(p[0].pub), Relays: defaultRelays}, nil
 		}
@@ -169,16 +169,16 @@ func OwnerNpub(nsec string) (string, error) {
 	if strings.HasPrefix(nsec, "nsec1") {
 		_, v, err := nip19.Decode(nsec)
 		if err != nil {
-			return "", errors.New("nsec の形式が不正です")
+			return "", errors.New(T("nsec の形式が不正です"))
 		}
 		sk = v.(string)
 	}
 	if len(sk) != 64 {
-		return "", errors.New("nsec の形式が不正です")
+		return "", errors.New(T("nsec の形式が不正です"))
 	}
 	pub, err := nostr.GetPublicKey(sk)
 	if err != nil {
-		return "", errors.New("nsec の形式が不正です")
+		return "", errors.New(T("nsec の形式が不正です"))
 	}
 	return Npub(pub), nil
 }
@@ -186,11 +186,11 @@ func OwnerNpub(nsec string) (string, error) {
 // DefaultDomain は §17.1 の既定のドメイン：<ネットワーク名>.<持ち主の npub の先頭8文字>.nostr。
 func DefaultDomain(netName, ownerNpub string) (string, error) {
 	if !strings.HasPrefix(ownerNpub, "npub1") || len(ownerNpub) < 13 {
-		return "", errors.New("npub の形式が不正です")
+		return "", errors.New(T("npub の形式が不正です"))
 	}
 	n := strings.ToLower(strings.TrimSpace(netName))
 	if n == "" || strings.ContainsAny(n, ". /") {
-		return "", errors.New("ネットワーク名は空でなく、. や空白を含まない名前にしてください")
+		return "", errors.New(T("ネットワーク名は空でなく、. や空白を含まない名前にしてください"))
 	}
 	return n + "." + ownerNpub[5:13] + ".nostr", nil
 }

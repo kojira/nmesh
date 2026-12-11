@@ -1,111 +1,115 @@
 # nmesh
 
-Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試作）。
+English | [日本語](README.ja.md)
 
-- 中央サーバーなし。名簿（管理者署名）と接続情報は、エフェメラルの Nostr イベントで、二重に暗号化して受け渡す。
-  - 外側の鍵は1分ごとに一方向に進め、内側は使い捨ての鍵どうしで暗号化する。鍵が漏れても、過去のやりとりは読めない。
-  - 普段は購読しているだけで、何も送らない。起動したとき、ネットワークが変わったとき、つながらなくなったときだけ問い合わせる。
-- データは WireGuard（wireguard-go）で端末どうし直接。STUN とホールパンチで NAT を越える。中継はしない。
-- `nmesh up` の既定は root 不要のユーザー空間モード（SOCKS5、ポート公開、手元のポートからの転送）。`--mode tun` で OS のインターフェースを作る（root が必要）。
-- Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
-- 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
-- iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・Safari 向けの Nostr の署名役（Amber のように、§19）。
+A mesh VPN whose devices find each other over Nostr and connect directly with WireGuard (prototype).
+
+- No central server. The member list (signed by the admin) and connection info are exchanged as ephemeral Nostr events, encrypted twice.
+  - The outer key moves forward one way every minute, and the inner layer is encrypted between one-time keys. Even if a key leaks, past exchanges can't be read.
+  - Normally it only subscribes and sends nothing. It queries only when it starts, when the network changes, and when a connection is lost.
+- Data goes directly between devices over WireGuard (wireguard-go). STUN and hole punching get through NAT. Nothing is relayed.
+- `nmesh up` defaults to a userspace mode that needs no root (SOCKS5, exposing ports, forwarding from local ports). `--mode tun` creates an OS interface (root required).
+- On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
+- Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
+- An iOS app (NetworkExtension): the mesh VPN, and a Nostr signer for apps and Safari on the same iPhone (like Amber, §19).
+
+The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
 ```sh
-# 管理者の端末
+# On the admin device
 nmesh init
 nmesh admin create mymac
-# 参加する端末
+# On the joining device
 nmesh init
-nmesh id                      # 表示された npub を管理者へ
-# 管理者が追加すると招待文字列が出る（Nostr を通さず、安全な方法で渡す）
+nmesh id                      # send the printed npub to the admin
+# When the admin adds it, an invite is printed (hand it over securely, not through Nostr)
 nmesh admin add <npub> linux1
-# ほかの人の端末を、決めた端末にだけ（DESIGN §20）。あとから変える: nmesh admin reach friend all
+# Someone else's device, only to chosen devices (DESIGN §20). Change it later: nmesh admin reach friend all
 nmesh admin add <npub> friend --reach mymac
-# 参加する端末で
+# On the joining device
 nmesh join nmesh-invite:...
-# 両方で
+# On both
 nmesh up
 nmesh status
 nmesh ping linux1
 curl --socks5-hostname 127.0.0.1:1080 http://linux1.mesh/
-# SOCKS なしで（userspace）：手元のポートからメッシュ内へ転送する（config.json の forward。再起動で反映）
+# Without SOCKS (userspace): forward a local port into the mesh (forward in config.json; applied on restart)
 nmesh forward add 127.0.0.1:18001 linux1:80
 curl http://127.0.0.1:18001/
 ```
 
-### Mac で常駐させ、メッシュの中で HTTPS を出す（DESIGN §18）
+### Run as a service on a Mac and serve HTTPS inside the mesh (DESIGN §18)
 
 ```sh
-# 常駐（root の LaunchDaemon、tun モード、/etc/resolver に DNS を登録）。今の状態ディレクトリを取り込む場合:
-sudo nmesh service install --import ~/.nmesh      # 取り込み元の nmesh は先に止める
-nmesh status                                      # admin グループのユーザーは sudo なしで見られる
-# 管理者の端末で、メッシュの認証局を作る（名簿に CA の証明書が載る。自分のサーバー証明書は自動で出る）
+# Service (root LaunchDaemon, tun mode, DNS registered in /etc/resolver). To import the current state directory:
+sudo nmesh service install --import ~/.nmesh      # stop the nmesh being imported first
+nmesh status                                      # users in the admin group can see it without sudo
+# On the admin device, create the mesh's certificate authority (the CA certificate goes on the member list; this device's server certificate is issued automatically)
 sudo nmesh ca init
-# メッシュ IP の :443 で HTTPS を受け、手元のアプリへ転送する（送り主を Nmesh-* ヘッダーで渡す）
-# 常駐が動いていれば、admin のユーザーは sudo なしで、再起動せずにすぐ反映される
+# Accept HTTPS on the mesh IP's :443 and forward it to a local app (the sender is passed in Nmesh-* headers)
+# If the service is running, admin users can do this without sudo, and it applies at once without a restart
 nmesh serve add :443 http://127.0.0.1:8780
-# CA の名前と指紋（iPhone の案内の画面の指紋と見比べる）
+# The CA's name and fingerprint (compare with the fingerprint on the iPhone's guide screen)
 nmesh ca show
-# iPhone は、アプリの「端末」の画面の「Safari で開けるようにする（最初に1回）」から CA を入れる。
-# アプリを使わないときは、構成プロファイルを書き出して渡す（入れたあと「証明書信頼設定」でオンにする）
+# On an iPhone, install the CA from "Make devices open in Safari (once)" on the app's Devices screen.
+# Without the app, export a configuration profile and hand it over (after installing it, turn it on in Certificate Trust Settings)
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
-# ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
+# Server certificates for other members (copy them by hand into that device's state directory)
 sudo nmesh admin cert linux1
-# やめる（状態は残す。--purge で鍵も消す）
+# Stop (the state is kept; --purge also deletes the keys)
 sudo nmesh service uninstall
 ```
 
-後ろのアプリへ渡すヘッダー（`Nmesh-Peer-Pubkey` など）の約束は DESIGN.md §18.3。
+The headers passed to the app behind it (such as `Nmesh-Peer-Pubkey`) are specified in DESIGN.md §18.3.
 
-### いくつものネットワークに同時に入る（会社とプライベートなど、DESIGN §21）
+### Join several networks at once (work and private, for example; DESIGN §21)
 
-1台の端末が、別々のネットワーク（管理者・名簿・鍵・CA・範囲・ドメインがそれぞれ別）に同時に入れる。切り替えはいらず、名前（`*.home`、`*.work`）と範囲で行き先が決まる。ネットワークどうしはつながない（両方に入った端末も中継しない）。端末の鍵はネットワークごとに別なので、片方の管理者に、もう片方での ID は分からない。
+One device can be in separate networks at the same time (each with its own admin, member list, keys, CA, range, and domain). There is no switching: the name (`*.home`, `*.work`) and the range decide where traffic goes. Networks are not connected to each other (a device in both does not relay). This device's key is different in each network, so the admin of one network can't learn its ID in the other.
 
 ```sh
-nmesh networks                         # 一覧（名前、ドメイン、範囲、オン・オフ、つながっている数）
-# 2つ目に参加する：その参加のための新しい鍵を作り、npub を相手の管理者へ
+nmesh networks                         # list (name, domain, range, on/off, connected count)
+# Join a second one: create a new key for that join, and send the npub to that network's admin
 nmesh id --new
-nmesh join nmesh-invite:...            # 範囲やドメインがぶつかる招待は断る
-# 2つ目を自分で作る（範囲は省くと、ぶつからない /16 を乱数で選ぶ）
+nmesh join nmesh-invite:...            # invites whose range or domain clashes are refused
+# Create a second one yourself (without a range, a random /16 that clashes with nothing is picked)
 nmesh admin create mymac --name work --domain work
-# ネットワークが2つ以上なら、ネットワークを選ぶコマンドに --net（名前・ドメイン・ID の先頭）か NMESH_NET
+# With two or more networks, commands that pick a network take --net (name, domain, or ID prefix) or NMESH_NET
 nmesh --net work admin add <npub> server1
 nmesh --net home serve add :443 http://127.0.0.1:8780
-nmesh networks off work                # 止めずにオフ（ほかのネットワークは動き続ける）
-nmesh --net work leave                 # 抜ける（そのネットワークの鍵も消す）
+nmesh networks off work                # turn off without stopping (the other networks keep running)
+nmesh --net work leave                 # leave (also deletes this device's key for that network)
 ```
 
-両方のネットワークに入った端末で、すべてのアドレスで待つサービス（ssh など）を動かすと、両方のメンバーから届く。片方だけに出したいものは `serve`（ネットワークごとのメッシュ IP で待つ）で出す。iOS では、ネットワークが2つ以上になるとホームがネットワークの一覧になり、それぞれオン・オフできる（1つの VPN の中で全部を動かす）。
+On a device in both networks, a service listening on all addresses (ssh, for example) is reachable from members of both. To offer something to only one, use `serve` (it listens on that network's mesh IP). On iOS, with two or more networks the home screen becomes a list of networks, each of which can be turned on and off (all of them run inside one VPN).
 
-### メンバーを通して、tailnet や家の LAN へ（DESIGN §22）
+### Reach a tailnet or home LAN through a member (DESIGN §22)
 
-メンバーの1台（例：Tailscale も入った Mac）を「出入口」にして、ほかのメンバーが nmesh だけで外の範囲へ届く。出入口は、受けた通信を自分の中（ユーザー空間）で受けて、OS でつなぎ直す（カーネルの転送・NAT・sudo は使わない）。外の機械からは、出入口から来た通信に見える。
+One member (for example, a Mac that also runs Tailscale) becomes the gateway, and other members reach outside ranges with nmesh alone. The gateway receives the traffic inside itself (in userspace) and reconnects through the OS (no kernel forwarding, NAT, or sudo). To outside machines, the traffic appears to come from the gateway.
 
 ```sh
-# tailnet 全部と MagicDNS の名前を、mac を通して（iPhone は Tailscale を切ったまま *.ts.net に届く）
+# The whole tailnet and MagicDNS names, through mac (the iPhone reaches *.ts.net with Tailscale off)
 nmesh admin route add mac 100.64.0.0/10 --dns ts.net
-# 家の LAN
+# The home LAN
 nmesh admin route add mac 192.168.1.0/24
-# 使える端末を決める（省くと、reach が全員の端末だけ。reach を絞った人は、書いたときだけ使える）
+# Choose who can use it (omit for only the devices that can reach everyone; devices with a narrowed reach can use it only when listed)
 nmesh admin route add mac 192.168.1.0/24 --users phone,tablet
 nmesh admin route rm mac
-nmesh admin show                       # 経路と使える端末
-# この端末だけ経路を使わない（Tailscale も入った Mac など。もっと細かい OS の経路がある範囲は自動で入れない）
+nmesh admin show                       # routes and the devices that can use them
+# Don't use routes on this device only (a Mac that also runs Tailscale, for example; ranges that have a more specific OS route are skipped automatically)
 nmesh networks routes off home
 ```
 
-経路はネットワークごと。使えない端末のパケットは出入口が捨て、名前の答えも返さない。
+Routes are per network. The gateway drops packets from devices that may not use the route, and doesn't answer their name lookups.
 
-常駐の nmesh は、sudo なしで新しい版に入れ替えられる（DESIGN §18.5）。まず管理者ユーザーで `nmesh service update-key init` を実行して署名の鍵（`~/.config/nmesh/update-key`）を作り、出た公開鍵を root で一度だけ信じさせる（`sudo nmesh service trust-update-key <公開鍵>`、または `sudo nmesh service install --update-key <公開鍵>`）。あとは `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` のあと `nmesh service update ./nmesh-new` で、署名した版を常駐が写し、確かめて入れ替え、起こし直す。90 秒のうちに全部のネットワークが動かない、または新しい版が起動の途中で落ちると、前の版（`/usr/local/bin/nmesh.prev`）に自動で戻す。結果は `nmesh service update-status`。
+The nmesh service can be swapped to a new version without sudo (DESIGN §18.5). First, as an admin user, run `nmesh service update-key init` to create the signing key (`~/.config/nmesh/update-key`), and have root trust the printed public key once (`sudo nmesh service trust-update-key <public key>`, or `sudo nmesh service install --update-key <public key>`). After that, `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` and then `nmesh service update ./nmesh-new`: the service copies the signed version, checks it, swaps it in, and restarts. If not all networks are running within 90 seconds, or the new version crashes while starting, it rolls back to the previous version (`/usr/local/bin/nmesh.prev`) automatically. The result is in `nmesh service update-status`.
 
-iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`。招待での参加・ネットワークを作る・端末の一覧と ping・管理（追加、reach）・CA の案内・切れたときの通知・いくつものネットワークの一覧・Nostr の署名役。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16、§19、§21.13 を参照。アプリの版は `ios/Config.xcconfig`（`MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`）。配る前に `ios/bump-version.sh` で両方上げる。
+The iOS app (runs the Go core inside a NetworkExtension) is in `ios/`: joining with an invite, creating a network, the device list and ping, management (adding devices, reach), the CA guide, notifications when a connection is lost, the list of several networks, and the Nostr signer. `ios/build-app.sh` builds it for the Simulator. Running it as a VPN requires the paid Apple Developer Program. Even without signing, `ios/sim-test.sh` runs the core inside the app in the Simulator and connects it to nmesh on the Mac for testing. See DESIGN.md §16, §19, §21.13. The app version is in `ios/Config.xcconfig` (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`). Raise both with `ios/bump-version.sh` before distributing.
 
-自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
+To build with your own IDs (including forks): `cp ios/Local.xcconfig.example ios/Local.xcconfig`, and set `NMESH_BUNDLE_ID` (the app's bundle ID; it also prefixes the other IDs) and `DEVELOPMENT_TEAM` (this file is not committed to git). In Apple Developer, register the App Group `group.<NMESH_BUNDLE_ID>` and attach it to both the app (`<id>`) and the extension (`<id>.tunnel`) IDs. Build signed with `ios/build-app.sh device-signed`.
 
-### iPhone の Nostr の署名役（Amber のように、DESIGN §19）
+### Nostr signer on the iPhone (like Amber; DESIGN §19)
 
-iOS 版は、Android の Amber のような NIP-46 の署名役にもなる。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
-Safari のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。Face ID は使わない（端末の守りは OS の仕事）。メッシュへの参加はいらない。署名役は 127.0.0.1 だけで、メッシュのほかの端末からは使えない。
+The iOS version is also a NIP-46 signer, like Amber on Android. Import your Nostr key (`nsec` or `ncryptsec`) into nmesh (nmesh does not create or export keys), and apps and Safari web apps on the same iPhone can ask it to sign just by pasting the bunker string on their login screen. Apps use `ws://127.0.0.1:4869` (no certificate needed).
+Safari web apps use `wss://127.0.0.1:4870`, and first install, once, a certificate nmesh made on this iPhone (valid only for 127.0.0.1 and localhost; follow the guide on the Connections screen). The VPN extension keeps running in the background, so it answers without nmesh being in the foreground. For each app (each website by its Origin), you tap "Allow" once at first and choose "Sign automatically" or "Ask every time". Face ID is not used (protecting the device is the OS's job). No mesh membership is needed. The signer is on 127.0.0.1 only and can't be used from other devices in the mesh.
 
-詳しくは [DESIGN.md](DESIGN.md)。状態：試作（Mac・Linux の CLI と Mac の常駐、iOS アプリは実機で使っている。形はまだ変わることがある）。
+For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CLI on Mac and Linux, the Mac service, and the iOS app are in real use; things may still change).

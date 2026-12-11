@@ -22,7 +22,7 @@ import (
 	"github.com/kojira/nmesh/core"
 )
 
-const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
+const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
 
 使い方: nmesh [--dir 状態ディレクトリ] [--net ネットワーク] <コマンド>
 
@@ -84,6 +84,84 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
 
 --dir を省くと: root は /Library/Application Support/nmesh（Linux は /var/lib/nmesh）、
 それ以外は ~/.nmesh。ただし status・ping・serve・admin・networks は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
+
+言語は、NMESH_LANG、LC_ALL、LC_MESSAGES、LANG が "ja" で始まれば日本語、ほかは英語
+（どれもなければ config.json の "lang"。常駐など）。
+`
+
+// usage は help の説明（今の言語で）。
+func usage() string {
+	if core.Lang() == "ja" {
+		return usageJA
+	}
+	return usageEN
+}
+
+const usageEN = `nmesh — a WireGuard mesh VPN whose devices find each other over Nostr
+
+Usage: nmesh [--dir state-dir] [--net network] <command>
+
+--net is a name, domain, or ID (a prefix is enough). The NMESH_NET environment variable works too.
+With only one network it can be omitted. With two or more, commands that need a network (admin, serve, forward, ca, leave)
+print the list and fail if it is omitted. ping picks the network from the destination (device.domain or IP).
+
+  init                         create this device's keys (prints the public key)
+  id [--new]                   print this device's public key (per network). --new creates a new key for the next join
+  join <invite>                join with an invite printed by admin add
+  up [--mode userspace|tun]    start (userspace needs no root; tun needs root)
+  status                       connection status (all networks; narrow to one with --net)
+  ping <device[.domain]|IP>    ping into the mesh (in userspace mode)
+  forward add <127.0.0.1:port> <device|mesh IP>:<port>
+                               forward a local port into the mesh (userspace; applied on restart)
+  forward rm <127.0.0.1:port> / forward list
+  networks                     list the networks
+  networks on|off <network>    turn on/off (applied without stopping if running)
+  networks routes on|off <network>
+                               whether this device uses that network's routes (§22, admin route)
+  leave                        leave that network (also deletes this device's key for it)
+  admin create <device> [--name network-name] [--cidr range] [--domain mesh]
+                               create a new network with new keys, and make yourself admin and member
+                               (without --cidr, a random /16 within 10.64–10.191 that overlaps nothing else)
+  admin add <npub|hex> <device> [--reach device,…]
+                               add to the member list and print an invite (rotates the key to a new generation).
+                               --reach limits whom that device can talk to (omit for everyone)
+  admin reach <device> <device,…|all>
+                               change whom that device can talk to
+  admin remove <device>        remove from the member list (rotates the key to a new generation)
+  admin show                   show the member list
+  admin route add <device> <cidr,…> [--dns ts.net,…] [--users device,…]
+                               add a route to an outside network (tailnet, LAN) through that device (§22)
+  admin route rm <device>      remove the route through that device
+                               (add, reach, remove, show, and route go through ctl.sock if nmesh is running.
+                                For the service, admin users need no sudo)
+  admin cert <device> [--out directory]
+                               write that device's server certificate and key (copy them by hand)
+  ca init                      create the mesh's certificate authority and put it on the member list (admin)
+  ca show                      show the CA on the member list
+  ca export [--format pem|mobileconfig] [--out file]
+                               write the CA certificate, or an iOS configuration profile
+  serve add <:443> <http://127.0.0.1:8780>
+                               accept HTTPS on the mesh IP and forward it locally
+                               (applied at once through ctl.sock if nmesh is running. For the service, admin users need no sudo)
+  serve rm <:443> / serve list
+  service install [--import state-dir] [--label nmesh] [--bin /usr/local/bin/nmesh] [--print]
+                               run as a service on macOS (root; tun mode, registers DNS with the OS)
+  service uninstall [--purge]  stop running as a service (root; --purge also deletes the keys)
+  service status|restart       service status / restart (restart needs root)
+  service update [--no-wait] <new executable>
+                               swap the service to a new signed version (no sudo; rolls back if it fails, §18.5)
+  service update-key init|show create the update signing key / print its public key (as an admin user, without sudo)
+  service trust-update-key <public key>
+                               trust that public key for signing updates (root, once)
+  service update-status        result of the last update
+  version                      print the version
+  help                         this help
+
+Without --dir: /Library/Application Support/nmesh for root (/var/lib/nmesh on Linux),
+~/.nmesh otherwise. But status, ping, serve, admin, and networks use the service's directory when ~/.nmesh does not exist and the nmesh service does.
+
+The language is Japanese if NMESH_LANG, LC_ALL, LC_MESSAGES, or LANG starts with "ja", otherwise English
+("lang" in config.json when none is set, e.g. for the service).
 `
 
 func defaultDir() string {
@@ -127,9 +205,9 @@ func daemonDir(dir, cmd string) string {
 func main() {
 	log.SetFlags(log.Ltime)
 	gf := flag.NewFlagSet("nmesh", flag.ExitOnError)
-	dir := gf.String("dir", defaultDir(), "状態ディレクトリ")
-	netSel := gf.String("net", os.Getenv("NMESH_NET"), "ネットワーク（名前、ドメイン、ID の先頭）")
-	gf.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	dir := gf.String("dir", defaultDir(), core.T("状態ディレクトリ"))
+	netSel := gf.String("net", os.Getenv("NMESH_NET"), core.T("ネットワーク（名前、ドメイン、ID の先頭）"))
+	gf.Usage = func() { fmt.Fprint(os.Stderr, usage()) }
 	gf.Parse(os.Args[1:])
 	args := gf.Args()
 	if len(args) == 0 {
@@ -141,8 +219,9 @@ func main() {
 	if !explicit {
 		*dir = daemonDir(*dir, args[0])
 	}
+	core.ApplyLang(*dir)
 	if err := run(*dir, *netSel, args); err != nil {
-		fmt.Fprintln(os.Stderr, "エラー:", err)
+		fmt.Fprintln(os.Stderr, core.T("エラー:"), err)
 		os.Exit(1)
 	}
 }
@@ -214,7 +293,7 @@ func run(dir, netSel string, args []string) error {
 		if err := core.LeaveNetwork(d); err != nil {
 			return err
 		}
-		fmt.Printf("抜けました（%s を消しました）\n", d)
+		fmt.Printf(core.T("抜けました（%s を消しました）\n"), d)
 		notifyNetworks(dir)
 		return nil
 	case "admin":
@@ -243,7 +322,7 @@ func run(dir, netSel string, args []string) error {
 	case "service":
 		return serviceCmd(args[1:])
 	case "help", "-h", "--help":
-		fmt.Print(usage)
+		fmt.Print(usage())
 		return nil
 	case "version":
 		fmt.Println(versionString())
@@ -259,7 +338,7 @@ func run(dir, netSel string, args []string) error {
 		return up(dir, over)
 	case "ping":
 		if len(args) != 2 {
-			return errors.New("nmesh ping <端末名|IP>")
+			return errors.New(core.T("nmesh ping <端末名|IP>"))
 		}
 		c := ctlClient(dir, 30*time.Second)
 		q := url.Values{"to": {args[1]}}
@@ -269,7 +348,7 @@ func run(dir, netSel string, args []string) error {
 		for i := 0; i < 4; i++ {
 			r, err := c.Get("http://nmesh/ping?" + q.Encode())
 			if err != nil {
-				return fmt.Errorf("デーモンに接続できません: %w", err)
+				return fmt.Errorf(core.T("デーモンに接続できません: %w"), err)
 			}
 			var out struct{ IP, RTT, Err string }
 			json.NewDecoder(r.Body).Decode(&out)
@@ -289,8 +368,8 @@ func run(dir, netSel string, args []string) error {
 		}
 		return core.ForwardCommand(d, args[1:])
 	}
-	fmt.Fprint(os.Stderr, usage)
-	return fmt.Errorf("不明なコマンド: %s", args[0])
+	fmt.Fprint(os.Stderr, usage())
+	return fmt.Errorf(core.T("不明なコマンド: %s"), args[0])
 }
 
 func ctlClient(dir string, timeout time.Duration) *http.Client {
@@ -303,9 +382,9 @@ func ctlClient(dir string, timeout time.Duration) *http.Client {
 func notifyDaemon(dir, netSel, sub string) {
 	if resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/reload?net="+url.QueryEscape(netSel), "", nil); err == nil {
 		resp.Body.Close()
-		fmt.Println("起動中のデーモンに反映し、メンバーへ更新の合図を送りました。")
+		fmt.Println(core.T("起動中のデーモンに反映し、メンバーへ更新の合図を送りました。"))
 	} else if sub != "create" {
-		fmt.Println("デーモンが起動していません。nmesh up すると、メンバーへ更新が届きます。")
+		fmt.Println(core.T("デーモンが起動していません。nmesh up すると、メンバーへ更新が届きます。"))
 	}
 }
 

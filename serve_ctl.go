@@ -56,7 +56,7 @@ func handleServe(mux *http.ServeMux, n serveNode) {
 			return req, false
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
-			reply(w, "", fmt.Errorf("本文が不正: %w", err))
+			reply(w, "", fmt.Errorf(core.T("本文が不正: %w"), err))
 			return req, false
 		}
 		return req, true
@@ -81,7 +81,7 @@ func handleServe(mux *http.ServeMux, n serveNode) {
 }
 
 // errNoDaemon は ctl.sock につながらない（起動中の nmesh がない）。
-var errNoDaemon = errors.New("デーモンにつながりません")
+var errNoDaemon error = core.Msg("デーモンにつながりません")
 
 // serveViaDaemon は起動中の nmesh の ctl.sock で serve を操作する。つながらなければ errNoDaemon。
 func serveViaDaemon(dir, netSel string, args []string) ([]core.Serve, error) {
@@ -109,7 +109,7 @@ func serveViaDaemon(dir, netSel string, args []string) ([]core.Serve, error) {
 	}
 	var out serveCtlResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("デーモンの応答が不正（%s）: %w", resp.Status, err)
+		return nil, fmt.Errorf(core.T("デーモンの応答が不正（%s）: %w"), resp.Status, err)
 	}
 	if out.Error != "" {
 		return nil, errors.New(out.Error)
@@ -145,13 +145,13 @@ func serveCmd(dir, netSel string, args []string) error {
 		printServes(list)
 		return nil
 	}
-	fmt.Println("反映しました。")
+	fmt.Println(core.T("反映しました。"))
 	return nil
 }
 
 func printServes(l []core.Serve) {
 	if len(l) == 0 {
-		fmt.Println("（serve の設定はありません）")
+		fmt.Println(core.T("（serve の設定はありません）"))
 	}
 	for _, e := range l {
 		fmt.Printf("%-8s → %s\n", e.Listen, e.To)

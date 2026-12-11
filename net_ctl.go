@@ -96,7 +96,7 @@ func handleCore(mux *http.ServeMux, n coreNode) {
 		}
 		var req netEnableRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || req.Net == "" {
-			reply(w, errors.New("本文が不正（{\"net\":…,\"on\":true|false}）"))
+			reply(w, errors.New(core.T("本文が不正（{\"net\":…,\"on\":true|false}）")))
 			return
 		}
 		reply(w, n.SetEnabled(req.Net, req.On))
@@ -114,7 +114,7 @@ func handleCore(mux *http.ServeMux, n coreNode) {
 func notifyNetworks(dir string) {
 	resp, err := ctlClient(dir, 30*time.Second).Post("http://nmesh/networks/reload", "", nil)
 	if err != nil {
-		fmt.Println("nmesh up で起動してください。")
+		fmt.Println(core.T("nmesh up で起動してください。"))
 		return
 	}
 	defer resp.Body.Close()
@@ -122,11 +122,11 @@ func notifyNetworks(dir string) {
 	json.NewDecoder(resp.Body).Decode(&out)
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		fmt.Println("起動中のデーモンは前の版です。再起動すると反映します。")
+		fmt.Println(core.T("起動中のデーモンは前の版です。再起動すると反映します。"))
 	case out.Error != "":
-		fmt.Println("起動中のデーモンに反映できませんでした:", out.Error)
+		fmt.Println(core.T("起動中のデーモンに反映できませんでした:"), out.Error)
 	default:
-		fmt.Println("起動中のデーモンに反映しました。")
+		fmt.Println(core.T("起動中のデーモンに反映しました。"))
 	}
 }
 
@@ -143,9 +143,9 @@ func networksCmd(dir string, args []string) error {
 		}
 		if resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/reload?net="+url.QueryEscape(e.ID), "", nil); err == nil {
 			resp.Body.Close()
-			fmt.Println("保存し、起動中のデーモンに反映しました。")
+			fmt.Println(core.T("保存し、起動中のデーモンに反映しました。"))
 		} else {
-			fmt.Println("保存しました（次の起動から）。")
+			fmt.Println(core.T("保存しました（次の起動から）。"))
 		}
 		return nil
 	}
@@ -161,7 +161,7 @@ func networksCmd(dir string, args []string) error {
 				return errors.New(out.Error)
 			}
 			if resp.StatusCode == http.StatusOK {
-				fmt.Println("起動中のデーモンに反映しました。")
+				fmt.Println(core.T("起動中のデーモンに反映しました。"))
 				printNetworks(out.Networks)
 				return nil
 			}
@@ -173,11 +173,11 @@ func networksCmd(dir string, args []string) error {
 		if err := core.SetEnabled(e.Dir, on); err != nil {
 			return err
 		}
-		fmt.Println("保存しました（次の起動から）。")
+		fmt.Println(core.T("保存しました（次の起動から）。"))
 		return nil
 	}
 	if len(args) != 0 {
-		return errors.New("nmesh networks [on|off <ネットワーク>] | networks routes on|off <ネットワーク>")
+		return errors.New(core.T("nmesh networks [on|off <ネットワーク>] | networks routes on|off <ネットワーク>"))
 	}
 	if resp, err := ctlClient(dir, 10*time.Second).Get("http://nmesh/networks"); err == nil {
 		defer resp.Body.Close()
@@ -197,20 +197,20 @@ func networksCmd(dir string, args []string) error {
 
 func printNetworks(l []core.NetEntry) {
 	if len(l) == 0 {
-		fmt.Println("（ネットワークはありません。nmesh join か nmesh admin create で）")
+		fmt.Println(core.T("（ネットワークはありません。nmesh join か nmesh admin create で）"))
 	}
 	for _, e := range l {
 		me := "-"
 		if e.Me != nil {
 			me = e.Me.Name + " " + e.Me.IP
 		}
-		on := "オン"
+		on := core.T("オン")
 		if !e.Enabled {
-			on = "オフ"
+			on = core.T("オフ")
 		}
-		fmt.Printf("%-14s %-17s %-18s %-16s %-24s %s  UDP %d  つながっている %d\n", e.Name, e.ID, e.Domain, e.CIDR, me, on, e.Port, e.Peers)
+		fmt.Printf(core.T("%-14s %-17s %-18s %-16s %-24s %s  UDP %d  つながっている %d\n"), e.Name, e.ID, e.Domain, e.CIDR, me, on, e.Port, e.Peers)
 		if e.Conflict != "" {
-			fmt.Printf("  ※ 動かしていません: %s\n", e.Conflict)
+			fmt.Printf(core.T("  ※ 動かしていません: %s\n"), e.Conflict)
 		}
 	}
 }
@@ -223,7 +223,7 @@ func statusCmd(dir, netSel string) error {
 	}
 	t, _ := time.Parse(time.RFC3339, s.Updated)
 	if time.Since(t) > 30*time.Second {
-		fmt.Printf("※ 最終更新 %s（デーモンが止まっている可能性）\n", s.Updated)
+		fmt.Printf(core.T("※ 最終更新 %s（デーモンが止まっている可能性）\n"), s.Updated)
 	}
 	nets := s.Networks
 	if netSel != "" {
@@ -251,36 +251,36 @@ func statusCmd(dir, netSel string) error {
 		if x.Me != nil {
 			me = x.Me.Name + " " + x.Me.IP
 		}
-		state := "動いています"
+		state := core.T("動いています")
 		switch {
 		case !x.Enabled:
-			state = "オフ"
+			state = core.T("オフ")
 		case x.Conflict != "":
-			state = "動かしていません: " + x.Conflict
+			state = fmt.Sprintf(core.T("動かしていません: %s"), x.Conflict)
 		case x.Error != "":
-			state = "止まりました: " + x.Error
+			state = fmt.Sprintf(core.T("止まりました: %s"), x.Error)
 		case !x.Running:
-			state = "名簿を待っています"
+			state = core.T("名簿を待っています")
 		}
-		fmt.Printf("== %s（%s、%s %s）%s\n", x.Name, x.Network, x.Domain, x.CIDR, state)
-		fmt.Printf("名簿 v%d  自分: %s  モード: %s  UDP %d\n外から見えた住所: %s\n", x.Roster, me, x.Mode, x.Port, strings.Join(x.External, ", "))
+		fmt.Printf(core.T("== %s（%s、%s %s）%s\n"), x.Name, x.Network, x.Domain, x.CIDR, state)
+		fmt.Printf(core.T("名簿 v%d  自分: %s  モード: %s  UDP %d\n外から見えた住所: %s\n"), x.Roster, me, x.Mode, x.Port, strings.Join(x.External, ", "))
 		if x.Warning != "" {
-			fmt.Println("※", x.Warning)
+			fmt.Println(core.T("※"), x.Warning)
 		}
 		for _, rt := range x.Routes {
 			if rt.Role == "via" {
-				fmt.Printf("経路（通す側）: %s  名前 %s\n", strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
+				fmt.Printf(core.T("経路（通す側）: %s  名前 %s\n"), strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
 				continue
 			}
 			if len(rt.CIDRs) > 0 {
-				fmt.Printf("経路: %s を通して %s  名前 %s\n", rt.Via, strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
+				fmt.Printf(core.T("経路: %s を通して %s  名前 %s\n"), rt.Via, strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
 			}
 			for _, k := range rt.Skipped {
-				fmt.Printf("※ 経路を入れていません（%s を通す）: %s\n", rt.Via, k)
+				fmt.Printf(core.T("※ 経路を入れていません（%s を通す）: %s\n"), rt.Via, k)
 			}
 		}
 		for _, p := range x.Peers {
-			fmt.Printf("%-16s %-12s %-18s %-30s rx %d / tx %d\n", p.Name, p.IP, p.State, p.Endpoint, p.Rx, p.Tx)
+			fmt.Printf("%-16s %-12s %-18s %-30s rx %d / tx %d\n", p.Name, p.IP, core.PeerStateText(p.State), p.Endpoint, p.Rx, p.Tx)
 		}
 	}
 	return nil
@@ -289,7 +289,7 @@ func statusCmd(dir, netSel string) error {
 func loadStatus(dir string, s *core.NodeStatus) error {
 	b, err := os.ReadFile(filepath.Join(dir, "status.json"))
 	if err != nil {
-		return fmt.Errorf("状態がありません（起動していない？）: %w", err)
+		return fmt.Errorf(core.T("状態がありません（起動していない？）: %w"), err)
 	}
 	if err := json.Unmarshal(b, s); err != nil {
 		return err

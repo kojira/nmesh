@@ -45,8 +45,8 @@ const (
 )
 
 var (
-	errPacketTunClosed = errors.New("packet tun は閉じています")
-	errPacketTooBig    = errors.New("パケットが MTU より大きい")
+	errPacketTunClosed error = Msg("packet tun は閉じています")
+	errPacketTooBig    error = Msg("パケットが MTU より大きい")
 )
 
 func NewPacketTun(mtu int) *PacketTun {
@@ -108,7 +108,7 @@ func (t *PacketTun) emit(pkt []byte) {
 // Ping は src から dst へ ICMP エコーを1つ WireGuard へ入れ、応答までの時間を返す。
 func (t *PacketTun) Ping(ctx context.Context, src, dst netip.Addr) (time.Duration, error) {
 	if !src.Is4() || !dst.Is4() {
-		return 0, errors.New("IPv4 だけ")
+		return 0, errors.New(T("IPv4 だけ"))
 	}
 	ch := make(chan struct{}, 1)
 	t.pingMu.Lock()
@@ -128,7 +128,7 @@ func (t *PacketTun) Ping(ctx context.Context, src, dst netip.Addr) (time.Duratio
 	case <-t.closed:
 		return 0, errPacketTunClosed
 	default:
-		return 0, errors.New("送れません（待ちがあふれています）")
+		return 0, errors.New(T("送れません（待ちがあふれています）"))
 	}
 	dl, ok := ctx.Deadline()
 	if !ok {
@@ -140,7 +140,7 @@ func (t *PacketTun) Ping(ctx context.Context, src, dst netip.Addr) (time.Duratio
 	case <-ch:
 		return time.Since(t0), nil
 	case <-timer.C:
-		return 0, errors.New("タイムアウト")
+		return 0, errors.New(T("タイムアウト"))
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	case <-t.closed:
@@ -263,7 +263,7 @@ var _ tun.Device = (*PacketTun)(nil)
 // Exchange は、src から dst の UDP 53 へ名前の問い合わせ body を WireGuard へ入れ、答えの中身を返す。
 func (t *PacketTun) Exchange(ctx context.Context, src, dst netip.Addr, body []byte) ([]byte, error) {
 	if !src.Is4() || !dst.Is4() {
-		return nil, errors.New("IPv4 だけ")
+		return nil, errors.New(T("IPv4 だけ"))
 	}
 	ch := make(chan []byte, 1)
 	t.dnsMu.Lock()
@@ -277,7 +277,7 @@ func (t *PacketTun) Exchange(ctx context.Context, src, dst netip.Addr, body []by
 	}
 	if port == 0 {
 		t.dnsMu.Unlock()
-		return nil, errors.New("問い合わせが多すぎます")
+		return nil, errors.New(T("問い合わせが多すぎます"))
 	}
 	t.dnsWait[port] = ch
 	t.dnsMu.Unlock()
@@ -291,7 +291,7 @@ func (t *PacketTun) Exchange(ctx context.Context, src, dst netip.Addr, body []by
 	case <-t.closed:
 		return nil, errPacketTunClosed
 	default:
-		return nil, errors.New("送れません（待ちがあふれています）")
+		return nil, errors.New(T("送れません（待ちがあふれています）"))
 	}
 	select {
 	case b := <-ch:

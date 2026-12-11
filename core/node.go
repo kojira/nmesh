@@ -75,7 +75,7 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 	}
 	if len(configJSON) > 0 {
 		if err := json.Unmarshal(configJSON, &cfg); err != nil {
-			return nil, fmt.Errorf("設定の JSON が不正: %w", err)
+			return nil, fmt.Errorf(T("設定の JSON が不正: %w"), err)
 		}
 	}
 	if cfg.MTU == 0 {
@@ -84,7 +84,7 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 	switch cfg.Mode {
 	case "userspace", "", "tun", "packetflow":
 	default:
-		return nil, fmt.Errorf("不明なモード: %s", cfg.Mode)
+		return nil, fmt.Errorf(T("不明なモード: %s"), cfg.Mode)
 	}
 	list, err := ListNetworks(dir)
 	if err != nil {
@@ -132,11 +132,11 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 		return nil, errors.New(strings.Join(errs, "\n"))
 	}
 	for _, s := range errs {
-		n.logf("このネットワークは起動しません: %s", s)
+		n.logf(T("このネットワークは起動しません: %s"), s)
 	}
 	if cfg.DNS != "" && cfg.Mode != "packetflow" {
 		if err := n.startDNS(cfg.DNS); err != nil {
-			n.logf("DNS を起動できません: %v", err)
+			n.logf(T("DNS を起動できません: %v"), err)
 		}
 	}
 	if (cfg.Mode == "userspace" || cfg.Mode == "") && cfg.Socks != "" {
@@ -182,7 +182,7 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 	}
 	if len(n.over) > 0 {
 		if err := json.Unmarshal(n.over, &st.Cfg); err != nil {
-			return nil, fmt.Errorf("設定の JSON が不正: %w", err)
+			return nil, fmt.Errorf(T("設定の JSON が不正: %w"), err)
 		}
 	}
 	// 端末の項目は Node のもの
@@ -211,7 +211,7 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 		}
 		if !known {
 			if err := recordRange(e.Dir, r.CIDR, r.Domain); err != nil {
-				m.logf("config.json に範囲を書けません: %v", err)
+				m.logf(T("config.json に範囲を書けません: %v"), err)
 			}
 		}
 		return nil
@@ -330,7 +330,7 @@ func (n *Node) run(m *Mesh) {
 		r.err = err
 		close(r.done)
 		if err != nil && ctx.Err() == nil {
-			m.logf("止まりました: %v", err)
+			m.logf(T("止まりました: %v"), err)
 			n.mu.Lock()
 			alive := false
 			for _, o := range n.nets {
@@ -423,7 +423,7 @@ func lanWarning(cidr string, own []netip.Prefix) string {
 	}
 	for _, l := range lanCheck(own) {
 		if p.Contains(l.Prefix.Addr()) {
-			return fmt.Sprintf("この端末の LAN（%s、%s）が範囲 %s と重なっています。重なったアドレスへは届きません", l.Name, l.Prefix.Masked(), cidr)
+			return fmt.Sprintf(T("この端末の LAN（%s、%s）が範囲 %s と重なっています。重なったアドレスへは届きません"), l.Name, l.Prefix.Masked(), cidr)
 		}
 	}
 	return ""
@@ -459,7 +459,7 @@ func (n *Node) statusLoop() {
 		saveJSON(filepath.Join(n.top, "status.json"), s, 0644)
 		for _, x := range s.Networks {
 			if x.Warning != lastWarn[x.Network] && x.Warning != "" {
-				n.logf("[%s] 警告: %s", x.Name, x.Warning)
+				n.logf(T("[%s] 警告: %s"), x.Name, x.Warning)
 			}
 			lastWarn[x.Network] = x.Warning
 		}
@@ -506,7 +506,7 @@ func (n *Node) pick(sel string) (*netRun, error) {
 	r := n.nets[e.ID]
 	n.mu.Unlock()
 	if r == nil {
-		return nil, fmt.Errorf("ネットワーク %s は動いていません（オフ、または起動できませんでした）", displayName(e))
+		return nil, fmt.Errorf(T("ネットワーク %s は動いていません（オフ、または起動できませんでした）"), displayName(e))
 	}
 	return r, nil
 }
@@ -564,7 +564,7 @@ func (n *Node) Ping(ctx context.Context, net, to string) (netip.Addr, time.Durat
 		m = r.m
 		a, ok := m.resolve(to)
 		if !ok || !m.inMesh(a) {
-			return netip.Addr{}, 0, errors.New("メッシュ内の端末ではありません")
+			return netip.Addr{}, 0, errors.New(T("メッシュ内の端末ではありません"))
 		}
 		ip = a
 	} else {
@@ -577,14 +577,14 @@ func (n *Node) Ping(ctx context.Context, net, to string) (netip.Addr, time.Durat
 	select {
 	case <-m.ready:
 	default:
-		return ip, 0, errors.New("まだ起動していません（名簿を待っています）")
+		return ip, 0, errors.New(T("まだ起動していません（名簿を待っています）"))
 	}
 	if m.pingFn == nil {
-		return ip, 0, errors.New("TUN モードでは OS の ping を使ってください")
+		return ip, 0, errors.New(T("TUN モードでは OS の ping を使ってください"))
 	}
 	d, err := m.pingFn(ctx, ip)
 	if err != nil {
-		return ip, 0, errors.New("応答なし: " + err.Error())
+		return ip, 0, fmt.Errorf(T("応答なし: %v"), err)
 	}
 	return ip, d, nil
 }
@@ -605,14 +605,14 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 				return r.m, a, nil
 			}
 		}
-		return nil, netip.Addr{}, errors.New("メッシュ内の端末ではありません")
+		return nil, netip.Addr{}, errors.New(T("メッシュ内の端末ではありません"))
 	}
 	for _, r := range runs {
 		if _, ok := r.m.routeDNSFor(host); ok { // 経路の名前（§22.2）：via に引いてもらう
 			if a, ok := r.m.resolveRouteName(host); ok {
 				return r.m, a, nil
 			}
-			return nil, netip.Addr{}, errors.New("経路の名前を引けません")
+			return nil, netip.Addr{}, errors.New(T("経路の名前を引けません"))
 		}
 	}
 	// 端末名.ドメイン：ドメインで選ぶ
@@ -627,7 +627,7 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 			if a, ok := r.m.resolve(host); ok && r.m.inMesh(a) {
 				return r.m, a, nil
 			}
-			return nil, netip.Addr{}, errors.New("メッシュ内の端末ではありません")
+			return nil, netip.Addr{}, errors.New(T("メッシュ内の端末ではありません"))
 		}
 	}
 	var hits []*Mesh
@@ -640,11 +640,11 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 	}
 	switch len(hits) {
 	case 0:
-		return nil, netip.Addr{}, errors.New("メッシュ内の端末ではありません")
+		return nil, netip.Addr{}, errors.New(T("メッシュ内の端末ではありません"))
 	case 1:
 		return hits[0], ip, nil
 	}
-	return nil, netip.Addr{}, fmt.Errorf("%s は %d つのネットワークにあります（端末名.ドメイン で指定してください）", host, len(hits))
+	return nil, netip.Addr{}, ambiguousHostError{fmt.Errorf(T("%s は %d つのネットワークにあります（端末名.ドメイン で指定してください）"), host, len(hits))}
 }
 
 // ---- 端末に1つの DNS（§21.3） ----
@@ -700,7 +700,7 @@ func (n *Node) startDNS(addr string) error {
 		pc.Close()
 		l.Close()
 	}()
-	n.logf("DNS: %s（各ネットワークのドメインの名前だけに答えます）", addr)
+	n.logf(T("DNS: %s（各ネットワークのドメインの名前だけに答えます）"), addr)
 	return nil
 }
 
@@ -711,7 +711,7 @@ func (n *Node) startSocks(addr string) error {
 	if err != nil {
 		return fmt.Errorf("socks %s: %w", addr, err)
 	}
-	n.logf("SOCKS5: %s（メッシュ内の IP か名前へ接続）", addr)
+	n.logf(T("SOCKS5: %s（メッシュ内の IP か名前へ接続）"), addr)
 	go func() {
 		<-n.ctx.Done()
 		l.Close()
@@ -731,7 +731,7 @@ func (n *Node) startSocks(addr string) error {
 func (n *Node) socksPick(host string) (netip.Addr, func(context.Context, netip.AddrPort) (net.Conn, error), bool) {
 	m, ip, err := n.route(host)
 	if err != nil {
-		if strings.Contains(err.Error(), "つのネットワークにあります") {
+		if errors.As(err, new(ambiguousHostError)) {
 			n.logf("SOCKS: %v", err)
 		}
 		return netip.Addr{}, nil, false
@@ -793,7 +793,7 @@ func (n *Node) ReloadNetworks() error {
 
 func (n *Node) syncNetworksLocked() error {
 	if n.ctx.Err() != nil {
-		return errors.New("止まっています")
+		return errors.New(T("止まっています"))
 	}
 	list, err := ListNetworks(n.top)
 	if err != nil {
@@ -831,7 +831,7 @@ func (n *Node) syncNetworksLocked() error {
 	for _, r := range stop {
 		r.cancel()
 		<-r.done
-		r.m.logf("止めました")
+		r.m.logf("%s", T("止めました"))
 	}
 	var errs []string
 	for _, e := range start {
@@ -864,11 +864,11 @@ func (n *Node) SetPacketWriter(w func([]byte)) {
 // WritePacket は OS から来たパケットをメッシュへ入れる（packetflow モード）。
 func (n *Node) WritePacket(pkt []byte) error {
 	if n.router == nil {
-		return errors.New("packetflow モードではありません")
+		return errors.New(T("packetflow モードではありません"))
 	}
 	err := n.router.Inject(pkt)
 	if err == errNoRoute {
-		return errors.New("まだ起動していません（packetflow モードで、名簿を待っている間など）")
+		return errors.New(T("まだ起動していません（packetflow モードで、名簿を待っている間など）"))
 	}
 	return err
 }
@@ -912,7 +912,7 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 	}
 	m.mu.Unlock()
 	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, self, dst) }
-	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, TunnelDNSIP, domain)
+	m.logf(T("packetflow: %s（経路 %s、DNS %s で *.%s）"), me.IP, cidr, TunnelDNSIP, domain)
 	return t, nil
 }
 
@@ -931,7 +931,7 @@ func lastHost(p netip.Prefix) netip.Addr {
 // この端末のどれかの nmesh のネットワークの範囲、ほかのネットワークが入れた経路、LAN、198.18/15 と重なる。
 func (n *Node) routeConflict(id string, p netip.Prefix) string {
 	if p.Overlaps(tunnelDNSRange) {
-		return fmt.Sprintf("nmesh が使う予約の範囲（%s）と重なります", tunnelDNSRange)
+		return fmt.Sprintf(T("nmesh が使う予約の範囲（%s）と重なります"), tunnelDNSRange)
 	}
 	list, _ := ListNetworks(n.top)
 	for _, e := range list {
@@ -944,7 +944,7 @@ func (n *Node) routeConflict(id string, p netip.Prefix) string {
 			run.m.mu.Unlock()
 		}
 		if op, err := netip.ParsePrefix(cidr); err == nil && op.Overlaps(p) {
-			return fmt.Sprintf("この端末のネットワーク『%s』の範囲（%s）と重なります", displayName(e), cidr)
+			return fmt.Sprintf(T("この端末のネットワーク『%s』の範囲（%s）と重なります"), displayName(e), cidr)
 		}
 		if e.ID == id {
 			continue
@@ -952,7 +952,7 @@ func (n *Node) routeConflict(id string, p netip.Prefix) string {
 		if run := n.runOf(e.ID); run != nil {
 			for _, o := range run.m.activeRoutePrefixes() {
 				if o.Overlaps(p) {
-					return fmt.Sprintf("ネットワーク『%s』の経路（%s）と重なります", displayName(e), o)
+					return fmt.Sprintf(T("ネットワーク『%s』の経路（%s）と重なります"), displayName(e), o)
 				}
 			}
 		}
@@ -964,7 +964,7 @@ func (n *Node) routeConflict(id string, p netip.Prefix) string {
 			continue
 		}
 		if p.Overlaps(l.Prefix.Masked()) {
-			return fmt.Sprintf("この端末の LAN（%s、%s）と重なります", l.Name, l.Prefix.Masked())
+			return fmt.Sprintf(T("この端末の LAN（%s、%s）と重なります"), l.Name, l.Prefix.Masked())
 		}
 	}
 	return ""
@@ -989,3 +989,8 @@ func (n *Node) runOf(id string) *netRun {
 	defer n.mu.Unlock()
 	return n.nets[id]
 }
+
+// ambiguousHostError は、端末名がいくつものネットワークにあるとき（SOCKS はログに出す）。
+type ambiguousHostError struct{ error }
+
+func (e ambiguousHostError) Unwrap() error { return e.error }

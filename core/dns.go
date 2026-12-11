@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -76,7 +77,7 @@ func (m *Mesh) startDNS(addr string) error {
 	go us.ActivateAndServe()
 	go ts.ActivateAndServe()
 	m.onStop(func() { us.Shutdown(); ts.Shutdown(); pc.Close(); l.Close() })
-	m.logf("DNS: %s（%s の名前だけに答えます）", addr, m.roster.Domain)
+	m.logf(T("DNS: %s（%s の名前だけに答えます）"), addr, m.roster.Domain)
 	return nil
 }
 
@@ -90,11 +91,11 @@ func installResolver(domain, host string, port int, iface string) (func(), error
 	switch runtime.GOOS {
 	case "darwin":
 		if domain == "" || strings.ContainsAny(domain, "/\\") {
-			return nil, fmt.Errorf("ドメインが不正: %q", domain)
+			return nil, fmt.Errorf(T("ドメインが不正: %q"), domain)
 		}
 		p := filepath.Join(resolverDir, domain)
 		if b, err := os.ReadFile(p); err == nil && !strings.Contains(string(b), "# nmesh") {
-			return nil, fmt.Errorf("%s は nmesh 以外が作ったファイルなので触りません", p)
+			return nil, fmt.Errorf(T("%s は nmesh 以外が作ったファイルなので触りません"), p)
 		}
 		os.MkdirAll(resolverDir, 0755)
 		body := fmt.Sprintf("# nmesh\nnameserver %s\nport %d\n", host, port)
@@ -104,7 +105,7 @@ func installResolver(domain, host string, port int, iface string) (func(), error
 		return func() { os.Remove(p) }, nil
 	case "linux":
 		if _, err := exec.LookPath("resolvectl"); err != nil {
-			return nil, fmt.Errorf("resolvectl がないため DNS を OS に登録できません")
+			return nil, errors.New(T("resolvectl がないため DNS を OS に登録できません"))
 		}
 		srv := host
 		if port != 53 {
@@ -117,5 +118,5 @@ func installResolver(domain, host string, port int, iface string) (func(), error
 		}
 		return func() { exec.Command("resolvectl", "revert", iface).Run() }, nil
 	}
-	return nil, fmt.Errorf("%s は未対応", runtime.GOOS)
+	return nil, fmt.Errorf(T("%s は未対応"), runtime.GOOS)
 }

@@ -32,7 +32,7 @@ const (
 	localTLSCertFile = "local-tls-cert.pem" // 署名役のサーバー証明書
 	localTLSKeyFile  = "local-tls-key.pem"  // その秘密鍵
 
-	localCAName          = "nmesh この iPhone の署名役 CA"
+	localCAName          = "nmesh signer CA (this iPhone)" // 前の版は日本語の名前で作った（作り直さない）
 	localCertValidity    = 365 * 24 * time.Hour
 	localCertRenewBefore = 30 * 24 * time.Hour
 )

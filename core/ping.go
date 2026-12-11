@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"math/rand"
 	"net/netip"
 	"time"
@@ -46,4 +45,4 @@ func netstackPing(ctx context.Context, tnet *netstack.Net, src, dst netip.Addr) 
 	}
 }
 
-var errNoPing = fmt.Errorf("この形式では使えません")
+var errNoPing error = Msg("この形式では使えません")

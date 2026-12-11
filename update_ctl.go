@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kojira/nmesh/core"
 )
 
 // 自分で入れ替える（DESIGN §18.5）：ctl.sock の POST /service/update、CLI の nmesh service update|update-key|update-status、
@@ -64,16 +66,16 @@ func handleUpdate(mux *http.ServeMux, dir string, running func() []string, exit 
 			return
 		}
 		if os.Geteuid() != 0 {
-			fail(errors.New("入れ替えは常駐（root）の nmesh だけです"))
+			fail(errors.New(core.T("入れ替えは常駐（root）の nmesh だけです")))
 			return
 		}
 		var req updateRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
-			fail(fmt.Errorf("本文が不正: %w", err))
+			fail(fmt.Errorf(core.T("本文が不正: %w"), err))
 			return
 		}
 		if !mu.TryLock() {
-			fail(errors.New("ほかの入れ替えの途中です"))
+			fail(errors.New(core.T("ほかの入れ替えの途中です")))
 			return
 		}
 		bin, err := selfBin()
@@ -86,11 +88,11 @@ func handleUpdate(mux *http.ServeMux, dir string, running func() []string, exit 
 		m, err := u.apply(req, versionString(), running())
 		if err != nil {
 			mu.Unlock()
-			log.Printf("更新を受け付けませんでした: %v", err)
+			log.Printf(core.T("更新を受け付けませんでした: %v"), err)
 			fail(err)
 			return
 		}
-		log.Printf("更新: %s → %s（%s）。終えて、launchd に新しい版で起こし直してもらいます", m.PrevVersion, m.Version, bin)
+		log.Printf(core.T("更新: %s → %s（%s）。終えて、launchd に新しい版で起こし直してもらいます"), m.PrevVersion, m.Version, bin)
 		json.NewEncoder(w).Encode(updateCtlResponse{Version: m.Version, PrevVersion: m.PrevVersion})
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
@@ -122,7 +124,7 @@ func startUpdateWatch(dir string, exit func(int)) *updateWatch {
 	p := updatePathsFor(dir, bin)
 	m, d, err := beginStartup(p, time.Now())
 	if err != nil {
-		log.Printf("更新: %v", err)
+		log.Printf(core.T("更新: %v"), err)
 	}
 	if m == nil {
 		return nil
@@ -132,10 +134,10 @@ func startUpdateWatch(dir string, exit func(int)) *updateWatch {
 		w.rollback(d.Reason)
 		return nil
 	}
-	log.Printf("更新: 新しい版 %s を確かめています（%d 回目の起動、%s まで）", m.Version, m.Attempts, d.Wait.Round(time.Second))
+	log.Printf(core.T("更新: 新しい版 %s を確かめています（%d 回目の起動、%s まで）"), m.Version, m.Attempts, d.Wait.Round(time.Second))
 	go func() {
 		time.Sleep(d.Wait)
-		w.rollback(fmt.Sprintf("新しい版（%s）が、%s のうちに健康になりませんでした", m.Version, d.Wait.Round(time.Second)))
+		w.rollback(fmt.Sprintf(core.T("新しい版（%s）が、%s のうちに健康になりませんでした"), m.Version, d.Wait.Round(time.Second)))
 	}()
 	return w
 }
@@ -147,11 +149,11 @@ func (w *updateWatch) rollback(reason string) {
 		return
 	}
 	w.settled = true
-	log.Printf("更新を戻します: %s", reason)
+	log.Printf(core.T("更新を戻します: %s"), reason)
 	if err := rollbackUpdate(w.p, w.m, reason, w.now()); err != nil {
-		log.Printf("戻せません: %v", err)
+		log.Printf(core.T("戻せません: %v"), err)
 	} else {
-		log.Printf("前の版（%s）に戻しました。終えて、launchd に起こし直してもらいます", w.m.PrevVersion)
+		log.Printf(core.T("前の版（%s）に戻しました。終えて、launchd に起こし直してもらいます"), w.m.PrevVersion)
 	}
 	w.exit(1) // mu は離さない（確定させない）
 }
@@ -165,10 +167,10 @@ func (w *updateWatch) healthy() {
 	}
 	w.settled = true
 	if err := commitUpdate(w.p, w.m, w.now()); err != nil {
-		log.Printf("更新を確定できません: %v", err)
+		log.Printf(core.T("更新を確定できません: %v"), err)
 		return
 	}
-	log.Printf("更新を確定しました: %s", w.m.Version)
+	log.Printf(core.T("更新を確定しました: %s"), w.m.Version)
 }
 
 // probe は ctl.sock で /networks を聞き、健康になるまで繰り返す（ctl.sock と core の両方が答えることを確かめる）。
@@ -216,7 +218,7 @@ func updateKeyCmd(args []string) error {
 		return errors.New("nmesh service update-key init|show")
 	}
 	if os.Geteuid() == 0 {
-		return errors.New("update-key は sudo なしで（管理者ユーザーとして）実行してください")
+		return errors.New(core.T("update-key は sudo なしで（管理者ユーザーとして）実行してください"))
 	}
 	var pubHex string
 	if args[0] == "show" {
@@ -232,14 +234,14 @@ func updateKeyCmd(args []string) error {
 		}
 		pubHex = hex.EncodeToString(pub)
 		if created {
-			fmt.Fprintf(os.Stderr, "鍵を作りました: %s\n", p)
+			fmt.Fprintf(os.Stderr, core.T("鍵を作りました: %s\n"), p)
 		} else {
-			fmt.Fprintf(os.Stderr, "鍵はもうあります: %s\n", p)
+			fmt.Fprintf(os.Stderr, core.T("鍵はもうあります: %s\n"), p)
 		}
-		fmt.Fprintf(os.Stderr, "常駐に信じてもらう（root で一度だけ）: sudo nmesh service trust-update-key %s\n", pubHex)
+		fmt.Fprintf(os.Stderr, core.T("常駐に信じてもらう（root で一度だけ）: sudo nmesh service trust-update-key %s\n"), pubHex)
 	}
 	pub, _ := parseUpdatePublicKey(pubHex)
-	fmt.Fprintf(os.Stderr, "指紋: %s\n", updateKeyFingerprint(pub))
+	fmt.Fprintf(os.Stderr, core.T("指紋: %s\n"), updateKeyFingerprint(pub))
 	fmt.Println(pubHex)
 	return nil
 }
@@ -257,14 +259,14 @@ func trustUpdateKeyCmd(dir, pubHex string) error {
 		return err
 	}
 	os.Chown(p, 0, 0)
-	fmt.Printf("信じる更新の鍵に入れました: %s（指紋 %s）\n", p, updateKeyFingerprint(pub))
+	fmt.Printf(core.T("信じる更新の鍵に入れました: %s（指紋 %s）\n"), p, updateKeyFingerprint(pub))
 	return nil
 }
 
 // serviceUpdateCmd は nmesh service update <新しい実行ファイル>（sudo なし）。
 func serviceUpdateCmd(path string, wait bool) error {
 	if os.Geteuid() == 0 {
-		return errors.New("update は sudo なしで（管理者ユーザーとして）実行してください（鍵は ~/.config/nmesh/update-key）")
+		return errors.New(core.T("update は sudo なしで（管理者ユーザーとして）実行してください（鍵は ~/.config/nmesh/update-key）"))
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -276,14 +278,14 @@ func serviceUpdateCmd(path string, wait bool) error {
 	}
 	priv, err := loadUpdateKey(kp)
 	if err != nil {
-		return fmt.Errorf("更新の鍵を読めません（nmesh service update-key init）: %w", err)
+		return fmt.Errorf(core.T("更新の鍵を読めません（nmesh service update-key init）: %w"), err)
 	}
 	if err := checkMachO(abs); err != nil {
 		return fmt.Errorf("%s: %w", abs, err)
 	}
 	ver, err := runVersion(abs)
 	if err != nil || ver == "" {
-		return fmt.Errorf("%s version が動きません: %v", abs, err)
+		return fmt.Errorf(core.T("%s version が動きません: %v"), abs, err)
 	}
 	sum, err := hashFile(abs)
 	if err != nil {
@@ -293,11 +295,11 @@ func serviceUpdateCmd(path string, wait bool) error {
 	b, _ := json.Marshal(req)
 	resp, err := ctlClient(systemStateDir, 60*time.Second).Post("http://nmesh/service/update", "application/json", strings.NewReader(string(b)))
 	if err != nil {
-		return fmt.Errorf("常駐の nmesh につながりません: %w", err)
+		return fmt.Errorf(core.T("常駐の nmesh につながりません: %w"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return errors.New("常駐の nmesh が古く、入れ替えの口がありません（一度だけ sudo で入れ替えてください）")
+		return errors.New(core.T("常駐の nmesh が古く、入れ替えの口がありません（一度だけ sudo で入れ替えてください）"))
 	}
 	var out updateCtlResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -306,7 +308,7 @@ func serviceUpdateCmd(path string, wait bool) error {
 	if out.Error != "" {
 		return errors.New(out.Error)
 	}
-	fmt.Printf("入れ替えました: %s → %s。起こし直して確かめています…\n", out.PrevVersion, out.Version)
+	fmt.Printf(core.T("入れ替えました: %s → %s。起こし直して確かめています…\n"), out.PrevVersion, out.Version)
 	if !wait {
 		return nil
 	}
@@ -321,22 +323,22 @@ func serviceUpdateCmd(path string, wait bool) error {
 		if readJSONFile(p.Result, &r) == nil && r.Version == out.Version && !r.Time.Before(time.Now().Add(-5*time.Minute)) {
 			printUpdateResult(r)
 			if r.State != "ok" {
-				return errors.New("更新は戻されました")
+				return errors.New(core.T("更新は戻されました"))
 			}
 			return nil
 		}
 	}
-	return errors.New("確かめが終わりません（nmesh service update-status）")
+	return errors.New(core.T("確かめが終わりません（nmesh service update-status）"))
 }
 
 func printUpdateResult(r updateResult) {
 	switch r.State {
 	case "ok":
-		fmt.Printf("更新できました: %s（前は %s、%s）\n", r.Version, r.PrevVersion, r.Time.Local().Format(time.DateTime))
+		fmt.Printf(core.T("更新できました: %s（前は %s、%s）\n"), r.Version, r.PrevVersion, r.Time.Local().Format(time.DateTime))
 	case "rolled_back":
-		fmt.Printf("戻しました: %s → %s（%s）\n理由: %s\n", r.Version, r.PrevVersion, r.Time.Local().Format(time.DateTime), r.Reason)
+		fmt.Printf(core.T("戻しました: %s → %s（%s）\n理由: %s\n"), r.Version, r.PrevVersion, r.Time.Local().Format(time.DateTime), r.Reason)
 	default:
-		fmt.Printf("失敗: %s（%s）\n理由: %s\n", r.Version, r.Time.Local().Format(time.DateTime), r.Reason)
+		fmt.Printf(core.T("失敗: %s（%s）\n理由: %s\n"), r.Version, r.Time.Local().Format(time.DateTime), r.Reason)
 	}
 }
 
@@ -344,12 +346,12 @@ func updateStatusCmd(dir string) error {
 	p := updatePathsFor(dir, systemBinPath)
 	var m updateMarker
 	if readJSONFile(p.Marker, &m) == nil {
-		fmt.Printf("確かめています: %s（前は %s、%d 回目の起動、期限 %s）\n", m.Version, m.PrevVersion, m.Attempts, m.Deadline.Local().Format(time.DateTime))
+		fmt.Printf(core.T("確かめています: %s（前は %s、%d 回目の起動、期限 %s）\n"), m.Version, m.PrevVersion, m.Attempts, m.Deadline.Local().Format(time.DateTime))
 	}
 	var r updateResult
 	if err := readJSONFile(p.Result, &r); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fmt.Println("まだ更新していません。")
+			fmt.Println(core.T("まだ更新していません。"))
 			return nil
 		}
 		return err

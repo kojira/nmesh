@@ -4,6 +4,8 @@ import SwiftUI
 struct NMeshApp: App {
     @StateObject private var model = AppModel()
 
+    init() { CoreLanguage.apply() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -69,7 +69,10 @@ type pokeBody struct {
 
 const msgMaxAge = 2 * time.Minute
 
-func reHash(pub string) string { h := sha256.Sum256([]byte("nmesh/re" + pub)); return hex.EncodeToString(h[:16]) }
+func reHash(pub string) string {
+	h := sha256.Sum256([]byte("nmesh/re" + pub))
+	return hex.EncodeToString(h[:16])
+}
 
 func signInner(body any, sk string) (*nostr.Event, error) {
 	b, err := json.Marshal(body)
@@ -83,14 +86,14 @@ func signInner(body any, sk string) (*nostr.Event, error) {
 // openInner は内側の署名を確かめ、本文を v に読み、署名者を返す。
 func openInner(ev *nostr.Event, v any, now time.Time) (string, error) {
 	if ev == nil || ev.Kind != innerKind {
-		return "", fmt.Errorf("内側の形式が不正")
+		return "", errors.New(T("内側の形式が不正"))
 	}
 	if ok, err := ev.CheckSignature(); !ok || err != nil {
-		return "", fmt.Errorf("署名が不正")
+		return "", errors.New(T("署名が不正"))
 	}
 	age := now.Sub(ev.CreatedAt.Time())
 	if age > msgMaxAge || age < -msgMaxAge {
-		return "", fmt.Errorf("古すぎるか未来")
+		return "", errors.New(T("古すぎるか未来"))
 	}
 	return ev.PubKey, json.Unmarshal([]byte(ev.Content), v)
 }
@@ -145,14 +148,14 @@ func unwrapOuter(ev *nostr.Event, slots []slot) (envelope, slot, error) {
 	var env envelope
 	t := ev.Tags.GetFirst([]string{"t"})
 	if t == nil || len(*t) < 2 {
-		return env, slot{}, fmt.Errorf("目印なし")
+		return env, slot{}, errors.New(T("目印なし"))
 	}
 	for _, s := range slots {
 		if tagOf(s.k) != (*t)[1] {
 			continue
 		}
 		if ok, err := ev.CheckSignature(); !ok || err != nil {
-			return env, s, fmt.Errorf("外側の署名が不正")
+			return env, s, errors.New(T("外側の署名が不正"))
 		}
 		pt, err := nip44.Decrypt(ev.Content, encOf(s.k))
 		if err != nil {
@@ -160,5 +163,5 @@ func unwrapOuter(ev *nostr.Event, slots []slot) (envelope, slot, error) {
 		}
 		return env, s, json.Unmarshal([]byte(pt), &env)
 	}
-	return env, slot{}, fmt.Errorf("知らない目印")
+	return env, slot{}, errors.New(T("知らない目印"))
 }

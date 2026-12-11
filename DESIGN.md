@@ -857,7 +857,7 @@ kojira の決定：
 - 実機（iOS 26 の Safari、https のページ）では、`ws://127.0.0.1:4869` は mixed content として止められ（nmesh まで届かない）、`wss://127.0.0.1:4869` は TCP は届くが平文なので TLS で落ちた。ネイティブのアプリは ws:// でつながった。
 - そこで署名役は口を 2 つにする：Safari 向けに **TLS** の `wss://127.0.0.1:4870`、ネイティブのアプリ向けに今までどおり平文の `ws://127.0.0.1:4869`（証明書いらない）。
 - 証明書は、nmesh がこの iPhone で初めて使うときに作る**この iPhone だけの CA**から出す（`core/signer_local_tls.go`）：
-  - CA：ECDSA P-256、10 年、CN「nmesh この iPhone の署名役 CA」。Name Constraints（critical）で IP `127.0.0.1/32` と DNS `localhost` だけ。中間 CA は作れない。
+  - CA：ECDSA P-256、10 年、CN「nmesh signer CA (this iPhone)」（前の版で作ったものは「nmesh この iPhone の署名役 CA」のまま）。Name Constraints（critical）で IP `127.0.0.1/32` と DNS `localhost` だけ。中間 CA は作れない。
   - CA の鍵は App Group の状態ディレクトリの `local-ca-key.pem`（0600）。書き出さない。CA の証明書は `local-ca.pem`。
   - サーバー証明書：IP `127.0.0.1` と DNS `localhost`、1 年（`local-tls-cert.pem`・`local-tls-key.pem`）。残りが 30 日を切ったら、待ち受けたまま出し直す。
 - 案内（つなぎ先の画面）：この CA をまだ信頼していなければ、カード「Safari のウェブアプリから使う（最初に1回）／Safari のウェブアプリから使うには、最初に1回この証明書を入れます」。中身は §18.2 の iPhone の案内と同じ流れ（127.0.0.1 で 2 分だけ出すプロファイル、設定、証明書信頼設定、確かめる）。「この証明書は nmesh がこの iPhone の上で作ったもの、127.0.0.1 と localhost にだけ使える」と指紋を出す。「確かめる」は `SecTrustEvaluateWithError` と、アプリから `wss://127.0.0.1:4870/` へシステムの信頼の設定で WebSocket（ping）。手順 1 は Safari がプロファイルを受け取ったら ✓（`ServeProfileOnce` が知らせる）。2（インストール）と 3（信頼）は iOS の公開 API では見分けられないので、まとめて「信頼されています ✓」か「まだです（インストールと信頼設定の両方が必要）」を、開いたとき・アプリに戻ったときに自動で出す。設定アプリへは手で行く道を文で書く（`openSettingsURLString` は nmesh 自身の設定を開くだけ、非公開の URL は使わない）。

@@ -24,14 +24,14 @@ type Forward struct {
 func (f Forward) validate() error {
 	host, port, err := net.SplitHostPort(f.Listen)
 	if err != nil || !validPort(port) {
-		return fmt.Errorf("forward: listen %q は <アドレス>:<ポート> で書いてください", f.Listen)
+		return fmt.Errorf(T("forward: listen %q は <アドレス>:<ポート> で書いてください"), f.Listen)
 	}
 	if !f.AllowNonLoopback && !isLoopbackHost(host) {
-		return fmt.Errorf("forward: listen %q はループバックではありません（許すなら allow_non_loopback: true）", f.Listen)
+		return fmt.Errorf(T("forward: listen %q はループバックではありません（許すなら allow_non_loopback: true）"), f.Listen)
 	}
 	th, tp, err := net.SplitHostPort(f.To)
 	if err != nil || th == "" || !validPort(tp) {
-		return fmt.Errorf("forward: to %q は <端末名|メッシュIP>:<ポート> で書いてください", f.To)
+		return fmt.Errorf(T("forward: to %q は <端末名|メッシュIP>:<ポート> で書いてください"), f.To)
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func validateForwards(fs []Forward) error {
 			return err
 		}
 		if seen[f.Listen] {
-			return fmt.Errorf("forward: listen %q が重複しています", f.Listen)
+			return fmt.Errorf(T("forward: listen %q が重複しています"), f.Listen)
 		}
 		seen[f.Listen] = true
 	}
@@ -67,7 +67,7 @@ func (m *Mesh) startForwards(dial func(context.Context, netip.AddrPort) (net.Con
 		if err != nil {
 			return fmt.Errorf("forward %s: %w", f.Listen, err)
 		}
-		m.logf("転送: %s → %s（メッシュ内）", l.Addr(), f.To)
+		m.logf(T("転送: %s → %s（メッシュ内）"), l.Addr(), f.To)
 		m.onStop(func() { l.Close() })
 		go func(l net.Listener, to string) {
 			for {
@@ -87,7 +87,7 @@ func (m *Mesh) forwardConn(c net.Conn, to string, dial func(context.Context, net
 	defer c.Close()
 	d, err := m.dialMesh(to, dial)
 	if err != nil {
-		m.logf("転送 %s: %v", to, err)
+		m.logf(T("転送 %s: %v"), to, err)
 		return
 	}
 	defer d.Close()
@@ -102,16 +102,16 @@ func (m *Mesh) dialMesh(to string, dial func(context.Context, netip.AddrPort) (n
 	port, _ := strconv.Atoi(ps)
 	ip, ok := m.resolve(host)
 	if !ok {
-		return nil, errors.New("名簿にない名前です")
+		return nil, errors.New(T("名簿にない名前です"))
 	}
 	if !m.inMesh(ip) {
-		return nil, errors.New("メッシュ内のアドレスではありません")
+		return nil, errors.New(T("メッシュ内のアドレスではありません"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	d, err := dial(ctx, netip.AddrPortFrom(ip, uint16(port)))
 	if err != nil {
-		return nil, fmt.Errorf("接続できません（%s）: %w", ip, err)
+		return nil, fmt.Errorf(T("接続できません（%s）: %w"), ip, err)
 	}
 	return d, nil
 }
@@ -127,12 +127,12 @@ func editForwards(dir string, edit func([]Forward) ([]Forward, error)) ([]Forwar
 	path := filepath.Join(dir, "config.json")
 	var raw map[string]json.RawMessage
 	if err := loadJSON(path, &raw); err != nil {
-		return nil, fmt.Errorf("config.json を読めません（nmesh init を先に）: %w", err)
+		return nil, fmt.Errorf(T("config.json を読めません（nmesh init を先に）: %w"), err)
 	}
 	var fs []Forward
 	if b, ok := raw["forward"]; ok {
 		if err := json.Unmarshal(b, &fs); err != nil {
-			return nil, fmt.Errorf("config.json の forward が不正: %w", err)
+			return nil, fmt.Errorf(T("config.json の forward が不正: %w"), err)
 		}
 	}
 	if edit == nil {
@@ -160,7 +160,7 @@ func ForwardAdd(dir, listen, to string) error {
 	_, err := editForwards(dir, func(fs []Forward) ([]Forward, error) {
 		for _, e := range fs {
 			if e.Listen == listen {
-				return nil, fmt.Errorf("forward: listen %q は既にあります（先に forward rm）", listen)
+				return nil, fmt.Errorf(T("forward: listen %q は既にあります（先に forward rm）"), listen)
 			}
 		}
 		return append(fs, f), nil
@@ -176,7 +176,7 @@ func ForwardRemove(dir, listen string) error {
 				return append(fs[:i], fs[i+1:]...), nil
 			}
 		}
-		return nil, fmt.Errorf("forward: listen %q はありません", listen)
+		return nil, fmt.Errorf(T("forward: listen %q はありません"), listen)
 	})
 	return err
 }
@@ -193,12 +193,12 @@ func ForwardCommand(dir string, args []string) error {
 	switch args[0] {
 	case "add":
 		if len(args) != 3 {
-			return errors.New("nmesh forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>")
+			return errors.New(T("nmesh forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>"))
 		}
 		if err := ForwardAdd(dir, args[1], args[2]); err != nil {
 			return err
 		}
-		fmt.Printf("転送を追加しました: %s → %s\n起動中のデーモンには、再起動（nmesh up し直し）で反映されます。\n", args[1], args[2])
+		fmt.Printf(T("転送を追加しました: %s → %s\n起動中のデーモンには、再起動（nmesh up し直し）で反映されます。\n"), args[1], args[2])
 		return nil
 	case "rm":
 		if len(args) != 2 {
@@ -207,7 +207,7 @@ func ForwardCommand(dir string, args []string) error {
 		if err := ForwardRemove(dir, args[1]); err != nil {
 			return err
 		}
-		fmt.Printf("転送を消しました: %s\n起動中のデーモンには、再起動（nmesh up し直し）で反映されます。\n", args[1])
+		fmt.Printf(T("転送を消しました: %s\n起動中のデーモンには、再起動（nmesh up し直し）で反映されます。\n"), args[1])
 		return nil
 	case "list":
 		fs, err := ForwardList(dir)
@@ -215,7 +215,7 @@ func ForwardCommand(dir string, args []string) error {
 			return err
 		}
 		if len(fs) == 0 {
-			fmt.Println("転送はありません")
+			fmt.Println(T("転送はありません"))
 		}
 		for _, f := range fs {
 			extra := ""

@@ -98,11 +98,11 @@ func importState(src, dst string) ([]string, error) {
 	_, errOld := os.Stat(filepath.Join(src, "keys.json"))
 	_, errNew := os.Stat(filepath.Join(src, "networks"))
 	if errOld != nil && errNew != nil {
-		return nil, fmt.Errorf("%s に keys.json も networks/ もありません", src)
+		return nil, fmt.Errorf(core.T("%s に keys.json も networks/ もありません"), src)
 	}
 	for _, f := range []string{"keys.json", "networks"} {
 		if _, err := os.Stat(filepath.Join(dst, f)); err == nil {
-			return nil, fmt.Errorf("%s には既に鍵があります（先に nmesh service uninstall --purge するか、--import を付けずに）", dst)
+			return nil, fmt.Errorf(core.T("%s には既に鍵があります（先に nmesh service uninstall --purge するか、--import を付けずに）"), dst)
 		}
 	}
 	var rels []string
@@ -156,7 +156,7 @@ func importState(src, dst string) ([]string, error) {
 func daemonConfig(b []byte) ([]byte, error) {
 	cfg := map[string]any{}
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		return nil, fmt.Errorf("config.json が不正: %w", err)
+		return nil, fmt.Errorf(core.T("config.json が不正: %w"), err)
 	}
 	cfg["mode"] = "tun"
 	cfg["dns_install"] = true
@@ -218,7 +218,7 @@ func launchctl(args ...string) error {
 
 func needRoot(what string) error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("%s には root が必要です（sudo nmesh service %s）", what, what)
+		return fmt.Errorf(core.T("%s には root が必要です（sudo nmesh service %s）"), what, what)
 	}
 	return nil
 }
@@ -228,38 +228,38 @@ func serviceCmd(args []string) error {
 		return errors.New("nmesh service install|uninstall|status|restart|update|update-key|trust-update-key|update-status")
 	}
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("nmesh service は macOS だけです（Linux は systemd のユニットを手で書いてください。DESIGN §18）")
+		return errors.New(core.T("nmesh service は macOS だけです（Linux は systemd のユニットを手で書いてください。DESIGN §18）"))
 	}
 	switch args[0] {
 	case "update-key":
 		return updateKeyCmd(args[1:])
 	case "trust-update-key":
 		if len(args) != 2 {
-			return errors.New("sudo nmesh service trust-update-key <公開鍵（hex）>")
+			return errors.New(core.T("sudo nmesh service trust-update-key <公開鍵（hex）>"))
 		}
 		return trustUpdateKeyCmd(systemStateDir, args[1])
 	case "update-status":
 		return updateStatusCmd(systemStateDir)
 	}
 	fs := flag.NewFlagSet("service "+args[0], flag.ExitOnError)
-	label := fs.String("label", defaultLabel, "launchd のラベル（plist の名前にもなる）")
+	label := fs.String("label", defaultLabel, core.T("launchd のラベル（plist の名前にもなる）"))
 	var imp, bin *string
 	var purge, printOnly, noWait *bool
 	var updateKey *string
 	switch args[0] {
 	case "update":
-		noWait = fs.Bool("no-wait", false, "入れ替えを頼むだけ（確かめを待たない）")
+		noWait = fs.Bool("no-wait", false, core.T("入れ替えを頼むだけ（確かめを待たない）"))
 	case "install":
-		updateKey = fs.String("update-key", "", "この公開鍵（nmesh service update-key init が出したもの）を、入れ替えの署名に信じる")
-		imp = fs.String("import", "", "この状態ディレクトリ（鍵・ネットワーク鍵・設定・名簿・CA）を写して使う")
-		bin = fs.String("bin", systemBinPath, "実行ファイルを置く場所（今の実行ファイルを写す。同じなら写さない）")
-		printOnly = fs.Bool("print", false, "plist を表示するだけ（何も変えない）")
+		updateKey = fs.String("update-key", "", core.T("この公開鍵（nmesh service update-key init が出したもの）を、入れ替えの署名に信じる"))
+		imp = fs.String("import", "", core.T("この状態ディレクトリ（鍵・ネットワーク鍵・設定・名簿・CA）を写して使う"))
+		bin = fs.String("bin", systemBinPath, core.T("実行ファイルを置く場所（今の実行ファイルを写す。同じなら写さない）"))
+		printOnly = fs.Bool("print", false, core.T("plist を表示するだけ（何も変えない）"))
 	case "uninstall":
-		purge = fs.Bool("purge", false, "状態ディレクトリ（鍵を含む）と、"+systemBinPath+" も消す")
+		purge = fs.Bool("purge", false, fmt.Sprintf(core.T("状態ディレクトリ（鍵を含む）と、%s も消す"), systemBinPath))
 	}
 	fs.Parse(args[1:])
 	if !labelRE.MatchString(*label) {
-		return fmt.Errorf("ラベルが不正: %q", *label)
+		return fmt.Errorf(core.T("ラベルが不正: %q"), *label)
 	}
 	switch args[0] {
 	case "install":
@@ -282,7 +282,7 @@ func serviceCmd(args []string) error {
 		return nil
 	case "update":
 		if fs.NArg() != 1 {
-			return errors.New("nmesh service update [--no-wait] <新しい実行ファイル>")
+			return errors.New(core.T("nmesh service update [--no-wait] <新しい実行ファイル>"))
 		}
 		return serviceUpdateCmd(fs.Arg(0), !*noWait)
 	case "uninstall":
@@ -294,12 +294,12 @@ func serviceCmd(args []string) error {
 		if err := launchctl("kickstart", "-k", "system/"+*label); err != nil {
 			return err
 		}
-		fmt.Println("再起動しました。")
+		fmt.Println(core.T("再起動しました。"))
 		return nil
 	case "status":
 		return serviceStatus(*label)
 	}
-	return fmt.Errorf("不明: service %s", args[0])
+	return fmt.Errorf(core.T("不明: service %s"), args[0])
 }
 
 func serviceInstall(spec daemonSpec, imp string) error {
@@ -312,7 +312,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 			imp = abs
 		}
 		if ctlSocketAlive(imp) {
-			return fmt.Errorf("%s の nmesh が動いています。同じ鍵で2つ動かすとぶつかるので、先に止めてください", imp)
+			return fmt.Errorf(core.T("%s の nmesh が動いています。同じ鍵で2つ動かすとぶつかるので、先に止めてください"), imp)
 		}
 	}
 	// 1. 実行ファイル
@@ -328,10 +328,10 @@ func serviceInstall(spec daemonSpec, imp string) error {
 			return err
 		}
 		if err := copyFile(self, spec.Bin, 0755); err != nil {
-			return fmt.Errorf("実行ファイルを %s に置けません: %w", spec.Bin, err)
+			return fmt.Errorf(core.T("実行ファイルを %s に置けません: %w"), spec.Bin, err)
 		}
 		os.Chown(spec.Bin, 0, 0)
-		fmt.Printf("実行ファイル: %s\n", spec.Bin)
+		fmt.Printf(core.T("実行ファイル: %s\n"), spec.Bin)
 	}
 	// 2. 状態ディレクトリ：root のもの。管理者グループは中へ入れるだけ（0710）。鍵は 0600 で root だけ
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -354,7 +354,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 			}
 			return nil
 		})
-		fmt.Printf("写しました（%s → %s）: %s\n", imp, dir, strings.Join(files, ", "))
+		fmt.Printf(core.T("写しました（%s → %s）: %s\n"), imp, dir, strings.Join(files, ", "))
 	}
 	// 前の形なら、新しい形へ移す（§21.6。鍵、IP、ポートは同じ）
 	if _, err := core.Migrate(dir); err != nil {
@@ -366,7 +366,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("鍵を作りました: %s\n", npub)
+			fmt.Printf(core.T("鍵を作りました: %s\n"), npub)
 		}
 	}
 	// 3. 設定：tun、DNS を OS に登録、SOCKS なし
@@ -386,7 +386,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 		return err
 	}
 	if l, err := core.ListNetworks(dir); err != nil || len(l) == 0 {
-		return fmt.Errorf("まだネットワークに参加していません。sudo nmesh join <招待文字列>（または sudo nmesh admin create <名前>）のあと、もう一度 sudo nmesh service install を実行してください")
+		return errors.New(core.T("まだネットワークに参加していません。sudo nmesh join <招待文字列>（または sudo nmesh admin create <名前>）のあと、もう一度 sudo nmesh service install を実行してください"))
 	}
 	// 4. plist と launchd
 	pp := plistPath(spec.Label)
@@ -400,7 +400,7 @@ func serviceInstall(spec daemonSpec, imp string) error {
 	if err := launchctl("bootstrap", "system", pp); err != nil {
 		return err
 	}
-	fmt.Printf("常駐させました: %s（ログ %s）\n状態: nmesh status（管理者ユーザーなら sudo なしで読めます）\n", pp, spec.Log)
+	fmt.Printf(core.T("常駐させました: %s（ログ %s）\n状態: nmesh status（管理者ユーザーなら sudo なしで読めます）\n"), pp, spec.Log)
 	return nil
 }
 
@@ -411,11 +411,11 @@ func serviceUninstall(label string, purge bool) error {
 	dir := systemStateDir
 	// 止めると nmesh が /etc/resolver のファイルと経路を片付ける。落ちていた場合に備えて、resolver も見る
 	if err := launchctl("bootout", "system/"+label); err != nil {
-		fmt.Println("（動いていませんでした）")
+		fmt.Println(core.T("（動いていませんでした）"))
 	}
 	pp := plistPath(label)
 	if err := os.Remove(pp); err == nil {
-		fmt.Printf("消しました: %s\n", pp)
+		fmt.Printf(core.T("消しました: %s\n"), pp)
 	}
 	if l, err := core.ListNetworks(dir); err == nil {
 		for _, e := range l {
@@ -426,13 +426,13 @@ func serviceUninstall(label string, purge bool) error {
 		if err := os.RemoveAll(dir); err != nil {
 			return err
 		}
-		fmt.Printf("消しました: %s\n", dir)
+		fmt.Printf(core.T("消しました: %s\n"), dir)
 		if b, err := os.Stat(systemBinPath); err == nil && b.Mode().IsRegular() {
 			os.Remove(systemBinPath)
-			fmt.Printf("消しました: %s\n", systemBinPath)
+			fmt.Printf(core.T("消しました: %s\n"), systemBinPath)
 		}
 	} else {
-		fmt.Printf("状態（鍵など）は残しました: %s（消すなら --purge）\n", dir)
+		fmt.Printf(core.T("状態（鍵など）は残しました: %s（消すなら --purge）\n"), dir)
 	}
 	return nil
 }
@@ -445,7 +445,7 @@ func removeResolver(domain string) {
 	p := filepath.Join("/etc/resolver", domain)
 	if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "# nmesh") {
 		if os.Remove(p) == nil {
-			fmt.Printf("消しました: %s\n", p)
+			fmt.Printf(core.T("消しました: %s\n"), p)
 		}
 	}
 }
@@ -453,13 +453,13 @@ func removeResolver(domain string) {
 func serviceStatus(label string) error {
 	pp := plistPath(label)
 	if _, err := os.Stat(pp); err != nil {
-		fmt.Printf("常駐していません（%s がありません）\n", pp)
+		fmt.Printf(core.T("常駐していません（%s がありません）\n"), pp)
 		return nil
 	}
 	fmt.Printf("plist: %s\n", pp)
 	out, err := exec.Command("launchctl", "print", "system/"+label).CombinedOutput()
 	if err != nil {
-		fmt.Println("launchd: 読み込まれていません")
+		fmt.Println(core.T("launchd: 読み込まれていません"))
 	} else {
 		for _, l := range strings.Split(string(out), "\n") {
 			t := strings.TrimSpace(l)

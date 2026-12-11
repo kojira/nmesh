@@ -155,7 +155,7 @@ func (m *Mesh) computeRoutes() {
 		st := RouteStatus{Via: c.via, Role: "client", CIDRs: []string{}}
 		if optOut {
 			for _, p := range c.prefixes {
-				st.Skipped = append(st.Skipped, p.String()+": この端末では経路を使わない設定です（nmesh networks routes on で戻す）")
+				st.Skipped = append(st.Skipped, fmt.Sprintf(T("%s: この端末では経路を使わない設定です（nmesh networks routes on で戻す）"), p))
 			}
 			stats = append(stats, st)
 			continue
@@ -168,11 +168,11 @@ func (m *Mesh) computeRoutes() {
 				reason = filter(p)
 			}
 			if reason == "" && slices.ContainsFunc(src, func(o netip.Prefix) bool { return o.Overlaps(p) }) {
-				reason = "ほかの経路と重なります"
+				reason = T("ほかの経路と重なります")
 			}
 			if reason == "" && tunMode {
 				if o, clash := osRouteClash(p, osr, func(ifn string) bool { return ifn == tunName && tunName != "" }); clash {
-					reason = fmt.Sprintf("この端末の OS に、もう %s の経路（%s）があります（Tailscale など）", o.Prefix, o.Iface)
+					reason = fmt.Sprintf(T("この端末の OS に、もう %s の経路（%s）があります（Tailscale など）"), o.Prefix, o.Iface)
 				}
 			}
 			if reason != "" {
@@ -209,10 +209,10 @@ func (m *Mesh) computeRoutes() {
 		for _, s := range stats {
 			if s.Role == "client" {
 				if len(s.CIDRs) > 0 {
-					m.logf("経路: %s を通して %s（名前 %s）", s.Via, strings.Join(s.CIDRs, ","), strings.Join(s.DNS, ","))
+					m.logf(T("経路: %s を通して %s（名前 %s）"), s.Via, strings.Join(s.CIDRs, ","), strings.Join(s.DNS, ","))
 				}
 				for _, k := range s.Skipped {
-					m.logf("経路を入れません（%s を通す）: %s", s.Via, k)
+					m.logf(T("経路を入れません（%s を通す）: %s"), s.Via, k)
 				}
 			}
 		}

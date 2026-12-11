@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	mrand "math/rand"
@@ -49,8 +50,8 @@ type peer struct {
 
 // 自分が出した問い合わせ（使い捨て鍵）と、答えたときの折り返し待ち
 type pendingReq struct {
-	sk      string
-	expires time.Time
+	sk       string
+	expires  time.Time
 	answered map[string]bool // 答えをくれた相手
 }
 
@@ -70,39 +71,39 @@ type Mesh struct {
 	tunDev tun.Device
 	kr     *keyring
 
-	mu        sync.Mutex
-	roster    *Roster
-	rosterEv  *nostr.Event
-	me        *Member
-	peers     map[string]*peer // nostr pubkey -> peer
-	external  []netip.AddrPort
-	port      uint16
-	rosterCh  chan struct{}
-	reqCh     chan string // 問い合わせを送る理由
-	pingFn    func(context.Context, netip.Addr) (time.Duration, error)
-	reqs      map[string]*pendingReq // reHash(E_r) -> 
-	fins      map[string]*pendingFin // reHash(E_s2) ->
-	seen      map[string]time.Time   // 外側イベント ID
-	resub     chan struct{}
-	netCh     chan struct{}  // ネットワークが変わったという外からの知らせ（iOS の NWPathMonitor など）
-	ready     chan struct{}  // WireGuard が起動したら閉じる
-	logFn     func(string)   // nil なら log パッケージへ
-	closers   []func()       // Run の終わりに閉じるもの（待ち受けなど）
-	dnsIP     string         // packetflow: トンネルの中で DNS に答えるアドレス
-	listenMesh func(port int) (net.Listener, error) // モードが用意する、メッシュ IP での TCP 待ち受け（serve が使う）
-	serve     *serveServer
+	mu           sync.Mutex
+	roster       *Roster
+	rosterEv     *nostr.Event
+	me           *Member
+	peers        map[string]*peer // nostr pubkey -> peer
+	external     []netip.AddrPort
+	port         uint16
+	rosterCh     chan struct{}
+	reqCh        chan string // 問い合わせを送る理由
+	pingFn       func(context.Context, netip.Addr) (time.Duration, error)
+	reqs         map[string]*pendingReq // reHash(E_r) ->
+	fins         map[string]*pendingFin // reHash(E_s2) ->
+	seen         map[string]time.Time   // 外側イベント ID
+	resub        chan struct{}
+	netCh        chan struct{}                        // ネットワークが変わったという外からの知らせ（iOS の NWPathMonitor など）
+	ready        chan struct{}                        // WireGuard が起動したら閉じる
+	logFn        func(string)                         // nil なら log パッケージへ
+	closers      []func()                             // Run の終わりに閉じるもの（待ち受けなど）
+	dnsIP        string                               // packetflow: トンネルの中で DNS に答えるアドレス
+	listenMesh   func(port int) (net.Listener, error) // モードが用意する、メッシュ IP での TCP 待ち受け（serve が使う）
+	serve        *serveServer
 	serveList    []Serve // serveApply で変えた serve の一覧（serveListSet のときだけ使う）
 	serveListSet bool
-	stats     struct{ outer, req, resp, fin, poke, sent int }
-	allowedIPs atomic.Pointer[map[netip.Addr]bool] // つながってよい相手のメッシュ IP（reachTun が受信を絞る、§20）
-	selfIP     atomic.Pointer[netip.Addr]          // このネットワークでの自分の IP（reachTun が出入りを絞る、§21.2）
+	stats        struct{ outer, req, resp, fin, poke, sent int }
+	allowedIPs   atomic.Pointer[map[netip.Addr]bool] // つながってよい相手のメッシュ IP（reachTun が受信を絞る、§20）
+	selfIP       atomic.Pointer[netip.Addr]          // このネットワークでの自分の IP（reachTun が出入りを絞る、§21.2）
 
 	// 1つのプロセスで複数のネットワークを動かすとき（Node、§21.6）
-	inNode   bool                      // DNS と SOCKS は Node が端末に1つ持つ。status.json も Node が書く
-	preUp    func(r *Roster) error     // WireGuard を作る前のぶつかりの検査（§21.2）
-	conflict string                    // preUp が断った理由（状態に出す）
-	cachedRoster bool                  // 起動のとき、手元の名簿を読めた（前に受け取ったことがある）
-	dialFn   func(context.Context, netip.AddrPort) (net.Conn, error) // userspace: このネットワークの netstack でつなぐ
+	inNode       bool                                                    // DNS と SOCKS は Node が端末に1つ持つ。status.json も Node が書く
+	preUp        func(r *Roster) error                                   // WireGuard を作る前のぶつかりの検査（§21.2）
+	conflict     string                                                  // preUp が断った理由（状態に出す）
+	cachedRoster bool                                                    // 起動のとき、手元の名簿を読めた（前に受け取ったことがある）
+	dialFn       func(context.Context, netip.AddrPort) (net.Conn, error) // userspace: このネットワークの netstack でつなぐ
 
 	// ネットワークの変化（netchange.go）
 	noRouteCh    chan netip.AddrPort // WireGuard の送信が「経路なし」で失敗した宛先
@@ -110,18 +111,18 @@ type Mesh struct {
 	routes       localRoutes
 
 	// 経路（§22、routes_mesh.go）
-	routeMu        sync.Mutex                      // computeRoutes を1つずつ
-	viaRoutes      atomic.Pointer[viaTable]        // 自分が通す経路
-	routeSrc       atomic.Pointer[[]netip.Prefix]  // 使う側として入れた範囲（reachTun が送り元に許す）
-	clientRoutes   []clientRoute                   // 使う側として入れた経路
+	routeMu        sync.Mutex                     // computeRoutes を1つずつ
+	viaRoutes      atomic.Pointer[viaTable]       // 自分が通す経路
+	routeSrc       atomic.Pointer[[]netip.Prefix] // 使う側として入れた範囲（reachTun が送り元に許す）
+	clientRoutes   []clientRoute                  // 使う側として入れた経路
 	routeStatus    []RouteStatus
-	routeFilter    func(netip.Prefix) string        // 入れない理由（Node：ほかのネットワーク、LAN、予約）
-	tunName        string                           // tun: 自分の utun の名前（OS の経路のぶつかりの検査で除く）
-	onClientRoutes func([]clientRoute)              // 入れた経路が変わった（モードが OS の経路・名前を直す）
+	routeFilter    func(netip.Prefix) string                                                 // 入れない理由（Node：ほかのネットワーク、LAN、予約）
+	tunName        string                                                                    // tun: 自分の utun の名前（OS の経路のぶつかりの検査で除く）
+	onClientRoutes func([]clientRoute)                                                       // 入れた経路が変わった（モードが OS の経路・名前を直す）
 	dnsExchange    func(ctx context.Context, via netip.Addr, req *dns.Msg) (*dns.Msg, error) // via へ名前を問い合わせる
 	routeResolve   func(ctx context.Context, name string) ([]netip.Addr, error)              // via: 名前を引く（テストで差し替え）
 	routeDial      func(ctx context.Context, network, addr string) (net.Conn, error)         // via: OS でつなぐ（テストで差し替え）
-	viaDeny        func(netip.Addr) bool                                                       // via: つながない宛先（Node：ほかのネットワーク）
+	viaDeny        func(netip.Addr) bool                                                     // via: つながない宛先（Node：ほかのネットワーク）
 }
 
 const punchMagic = "NMSHPNCH"
@@ -177,7 +178,7 @@ func (m *Mesh) wgLogger() *device.Logger {
 			last[format], skipped[format] = time.Now(), 0
 			mu.Unlock()
 			if n > 0 {
-				out(fmt.Sprintf(format, a...) + fmt.Sprintf("（ほか %d 回）", n))
+				out(fmt.Sprintf(format, a...) + fmt.Sprintf(T("（ほか %d 回）"), n))
 				return
 			}
 		}
@@ -239,8 +240,8 @@ func (m *Mesh) offerRoster(ev *nostr.Event) bool {
 	m.mu.Unlock()
 	r, err := acceptRoster(ev, m.st.Cfg.Network, m.st.Cfg.Admins, cur, time.Now())
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "古い版") {
-			m.logf("名簿を拒否: %v", err)
+		if !errors.Is(err, errOldRoster) {
+			m.logf(T("名簿を拒否: %v"), err)
 		}
 		return false
 	}
@@ -282,7 +283,7 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	}
 	for pub, p := range m.peers {
 		if !keep[pub] {
-			m.logf("名簿から外れた（または reach が許さない）ので切断: %s", p.name)
+			m.logf(T("名簿から外れた（または reach が許さない）ので切断: %s"), p.name)
 			if p.wgPub != "" && m.dev != nil {
 				m.dev.IpcSet("public_key=" + p.wgPub + "\nremove=true\n")
 			}
@@ -298,9 +299,9 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	me := m.me
 	m.mu.Unlock()
 	if me == nil {
-		m.logf("名簿 v%d を受信。ただしこの端末は名簿にありません", r.Version)
+		m.logf(T("名簿 v%d を受信。ただしこの端末は名簿にありません"), r.Version)
 	} else {
-		m.logf("名簿 v%d を適用: 自分=%s %s、メンバー %d", r.Version, me.Name, me.IP, len(r.Members))
+		m.logf(T("名簿 v%d を適用: 自分=%s %s、メンバー %d"), r.Version, me.Name, me.IP, len(r.Members))
 	}
 	m.pruneServe()
 	m.computeRoutes()
@@ -311,7 +312,7 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 	if added && me != nil {
 		// 新しくつながってよくなった相手がいる：問い合わせを（送り直し付きで）送る
 		select {
-		case m.reqCh <- "名簿の変化":
+		case m.reqCh <- T("名簿の変化"):
 		default:
 		}
 	}
@@ -352,7 +353,7 @@ func (m *Mesh) isAdmin(pub string) bool {
 func (m *Mesh) publish(ctx context.Context, env envelope, gen int) {
 	s, ok := m.kr.sendSlot(gen, time.Now())
 	if !ok {
-		m.logf("送信用の鍵がありません（世代 %d）", gen)
+		m.logf(T("送信用の鍵がありません（世代 %d）"), gen)
 		return
 	}
 	ev, err := wrapOuter(env, s)
@@ -403,7 +404,7 @@ collect:
 		}
 	}
 	if ok2 == 0 && ctx.Err() == nil {
-		m.logf("送信に失敗（%s）: %s", env.Type, strings.Join(errs, "; "))
+		m.logf(T("送信に失敗（%s）: %s"), env.Type, strings.Join(errs, "; "))
 	}
 }
 
@@ -639,7 +640,7 @@ func (m *Mesh) handlePoke(ctx context.Context, env envelope, s slot) {
 	}
 	m.mu.Unlock()
 	if b.RV > rv || b.Gen > m.curGen() {
-		m.logf("名簿の更新の合図を受けました（v%d、世代 %d）", b.RV, b.Gen)
+		m.logf(T("名簿の更新の合図を受けました（v%d、世代 %d）"), b.RV, b.Gen)
 		// 合図を受けた世代で問い合わせる（新しい鍵をまだ持っていない場合もそこで届く）
 		go m.sendReq(ctx, s.gen)
 	}
@@ -681,10 +682,10 @@ func (m *Mesh) acceptNetKey(c chainState, from string) {
 		return nil
 	})
 	if added {
-		m.logf("ネットワーク鍵を世代 %d に更新しました", c.Gen)
+		m.logf(T("ネットワーク鍵を世代 %d に更新しました"), c.Gen)
 		m.kickResub()
 		select {
-		case m.reqCh <- "鍵の更新":
+		case m.reqCh <- T("鍵の更新"):
 		default:
 		}
 	}
@@ -732,7 +733,7 @@ func (m *Mesh) learnPeer(pub, wg string, cs []string, punchKey []byte) {
 			// 今の送り先はまだ候補にある、またはついさっきパンチの返事が来た（NAT の対応が候補と違う場合）：そのまま
 		} else if ep := m.pickEndpointLocked(p); ep.IsValid() && ep != p.endpoint {
 			p.endpoint, setEP = ep, true
-			m.logf("相手の住所が変わりました: %s → %s を試します", p.name, ep)
+			m.logf(T("相手の住所が変わりました: %s → %s を試します"), p.name, ep)
 		}
 	} else if !p.endpoint.IsValid() {
 		if ep := m.pickEndpointLocked(p); ep.IsValid() {
@@ -741,7 +742,7 @@ func (m *Mesh) learnPeer(pub, wg string, cs []string, punchKey []byte) {
 	}
 	m.ipcPeerLocked(p, setEP || first)
 	if first {
-		m.logf("相手を登録: %s（候補 %d 件）", p.name, len(p.cands))
+		m.logf(T("相手を登録: %s（候補 %d 件）"), p.name, len(p.cands))
 	}
 }
 
@@ -774,7 +775,10 @@ func (p *peer) addPunchKey(k []byte) {
 
 const punchLen = 8 + 1 + 8 + 8 + 16
 
-func punchID(k []byte) []byte { h := sha256.Sum256(append([]byte("nmesh/punch-id"), k...)); return h[:8] }
+func punchID(k []byte) []byte {
+	h := sha256.Sum256(append([]byte("nmesh/punch-id"), k...))
+	return h[:8]
+}
 
 func (m *Mesh) punchPacket(typ byte, k []byte, nonce []byte) []byte {
 	b := make([]byte, 0, punchLen)
@@ -825,7 +829,7 @@ func (m *Mesh) handlePunch(b []byte, from netip.AddrPort) {
 		if best.IsValid() && best != p.endpoint {
 			p.endpoint = best
 			m.ipcPeerLocked(p, true)
-			m.logf("直接つながる住所を確認: %s → %s", p.name, p.endpoint)
+			m.logf(T("直接つながる住所を確認: %s → %s"), p.name, p.endpoint)
 		}
 	}
 	var reply []byte
@@ -946,7 +950,7 @@ func (m *Mesh) ipcPeerLocked(p *peer, withEndpoint bool) {
 	}
 	b.WriteString("persistent_keepalive_interval=25\n")
 	if err := m.dev.IpcSet(b.String()); err != nil {
-		m.logf("wg 設定失敗 %s: %v", p.name, err)
+		m.logf(T("wg 設定失敗 %s: %v"), p.name, err)
 	}
 }
 
@@ -1155,32 +1159,32 @@ type PeerStatus struct {
 
 // Status は status.json と、ライブラリの Status() が返す JSON。
 type Status struct {
-	Updated  string       `json:"updated"`
-	Network  string       `json:"network"`
-	Roster   int64        `json:"roster_version"`
-	Me       *Member      `json:"me"`
-	Mode     string       `json:"mode"`
-	Port     uint16       `json:"listen_port"`
-	External []string     `json:"external"`
-	Peers    []PeerStatus `json:"peers"`
-	CIDR     string       `json:"cidr,omitempty"`   // 名簿のアドレス範囲（iOS の経路に使う）
-	Domain   string       `json:"domain,omitempty"` // 名前のドメイン（iOS の matchDomains に使う）
-	DNSIP    string       `json:"dns_ip,omitempty"` // packetflow: トンネル内で DNS に答えるアドレス
-	Mem      *MemStats    `json:"mem,omitempty"`    // Node.Status と、NMESH_DEBUG_MEM=1 のときの status.json
-	Name     string       `json:"name,omitempty"`     // ネットワーク名（名簿の name、§21）
-	Enabled  bool         `json:"enabled"`            // オン・オフ（§21.7）
-	Running  bool         `json:"running"`            // 動いている（WireGuard まで起動した）
-	Conflict string       `json:"conflict,omitempty"` // ぶつかって動かしていない理由（§21.2）
-	Warning  string       `json:"warning,omitempty"`  // 動いている間に LAN と重なった、など
-	Error    string       `json:"error,omitempty"`    // 止まった理由
-	Routes   []RouteStatus `json:"routes,omitempty"`  // 経路（§22）
+	Updated  string        `json:"updated"`
+	Network  string        `json:"network"`
+	Roster   int64         `json:"roster_version"`
+	Me       *Member       `json:"me"`
+	Mode     string        `json:"mode"`
+	Port     uint16        `json:"listen_port"`
+	External []string      `json:"external"`
+	Peers    []PeerStatus  `json:"peers"`
+	CIDR     string        `json:"cidr,omitempty"`     // 名簿のアドレス範囲（iOS の経路に使う）
+	Domain   string        `json:"domain,omitempty"`   // 名前のドメイン（iOS の matchDomains に使う）
+	DNSIP    string        `json:"dns_ip,omitempty"`   // packetflow: トンネル内で DNS に答えるアドレス
+	Mem      *MemStats     `json:"mem,omitempty"`      // Node.Status と、NMESH_DEBUG_MEM=1 のときの status.json
+	Name     string        `json:"name,omitempty"`     // ネットワーク名（名簿の name、§21）
+	Enabled  bool          `json:"enabled"`            // オン・オフ（§21.7）
+	Running  bool          `json:"running"`            // 動いている（WireGuard まで起動した）
+	Conflict string        `json:"conflict,omitempty"` // ぶつかって動かしていない理由（§21.2）
+	Warning  string        `json:"warning,omitempty"`  // 動いている間に LAN と重なった、など
+	Error    string        `json:"error,omitempty"`    // 止まった理由
+	Routes   []RouteStatus `json:"routes,omitempty"`   // 経路（§22）
 }
 
 // MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
 type MemStats struct {
-	HeapAlloc  uint64 `json:"heap_alloc"`  // 使っているヒープ
-	HeapSys    uint64 `json:"heap_sys"`    // ヒープ用に OS から取った分
-	Sys        uint64 `json:"sys"`         // Go が OS から取った合計
+	HeapAlloc  uint64 `json:"heap_alloc"` // 使っているヒープ
+	HeapSys    uint64 `json:"heap_sys"`   // ヒープ用に OS から取った分
+	Sys        uint64 `json:"sys"`        // Go が OS から取った合計
 	Goroutines int    `json:"goroutines"`
 }
 
@@ -1227,16 +1231,16 @@ func (m *Mesh) snapshot() Status {
 		now := time.Now()
 		switch {
 		case p.wgPub == "":
-			ps.State, ps.StateCode = "告知待ち", "waiting"
+			ps.State, ps.StateCode = T("告知待ち"), "waiting"
 		case m.liveLocked(p, now):
-			ps.State, ps.StateCode = "接続中", "direct"
+			ps.State, ps.StateCode = T("接続中"), "direct"
 		case !p.handshake.IsZero() && now.After(p.punchUntil):
 			// 前はつながっていたが、今は届かない（ネットワークが変わったあとなど）
-			ps.State, ps.StateCode = "つながらない", "no_direct"
+			ps.State, ps.StateCode = T("つながらない"), "no_direct"
 		case len(p.confirmed) == 0 && !p.lastAnn.IsZero() && time.Now().After(p.punchUntil):
-			ps.State, ps.StateCode = "直接接続できません", "no_direct"
+			ps.State, ps.StateCode = T("直接接続できません"), "no_direct"
 		default:
-			ps.State, ps.StateCode = "接続を試行中", "trying"
+			ps.State, ps.StateCode = T("接続を試行中"), "trying"
 		}
 		if p.endpoint.IsValid() {
 			ps.Endpoint = p.endpoint.String()
@@ -1250,7 +1254,6 @@ func (m *Mesh) snapshot() Status {
 	sort.Slice(s.Peers, func(i, j int) bool { return s.Peers[i].Name < s.Peers[j].Name })
 	return s
 }
-
 
 // ---- 実行 ----
 
@@ -1296,13 +1299,13 @@ func (m *Mesh) subFilter(now time.Time) nostr.Filter {
 func (m *Mesh) check() error {
 	cfg := m.st.Cfg
 	if cfg.Network == "" || len(cfg.Admins) == 0 {
-		return fmt.Errorf("ネットワーク未設定（nmesh join か nmesh admin create を先に）")
+		return errors.New(T("ネットワーク未設定（nmesh join か nmesh admin create を先に）"))
 	}
 	if err := m.kr.update(time.Now(), nil); err != nil {
 		return err
 	}
 	if _, ok := m.kr.current(); !ok {
-		return fmt.Errorf("ネットワーク鍵がありません（招待文字列で join してください）")
+		return errors.New(T("ネットワーク鍵がありません（招待文字列で join してください）"))
 	}
 	return nil
 }
@@ -1320,7 +1323,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	go m.subscribe(ctx)
 
 	// 名簿に自分が載るまで、問い合わせを送って待つ
-	m.logf("名簿を待っています（自分=%s）", Npub(m.st.Pub))
+	m.logf(T("名簿を待っています（自分=%s）"), Npub(m.st.Pub))
 	backoff := []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 60 * time.Second}
 	for i := 0; ; i++ {
 		m.mu.Lock()
@@ -1352,7 +1355,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			m.mu.Lock()
 			m.conflict = err.Error()
 			m.mu.Unlock()
-			m.logf("このネットワークは動かしません: %v", err)
+			m.logf(T("このネットワークは動かしません: %v"), err)
 			<-ctx.Done()
 			return nil
 		}
@@ -1375,7 +1378,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		dnsOK := true
 		if !m.inNode { // Node のときは、待ち受けは Node が1つ持つ。ここでは OS への登録だけ（/etc/resolver/<ドメイン>、§21.3）
 			if err := m.startDNS(cfg.DNS); err != nil {
-				m.logf("DNS を起動できません: %v", err)
+				m.logf(T("DNS を起動できません: %v"), err)
 				dnsOK = false
 			}
 		}
@@ -1384,9 +1387,9 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			port, _ := strconv.Atoi(ps)
 			ifn, _ := td.Name()
 			if undo, err := installResolver(m.roster.Domain, host, port, ifn); err != nil {
-				m.logf("DNS を OS に登録できません: %v", err)
+				m.logf(T("DNS を OS に登録できません: %v"), err)
 			} else {
-				m.logf("OS に登録: *.%s → %s", m.roster.Domain, cfg.DNS)
+				m.logf(T("OS に登録: *.%s → %s"), m.roster.Domain, cfg.DNS)
 				defer undo()
 			}
 		}
@@ -1396,7 +1399,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	m.dev = dev // Node.Status は別のスレッドから読む
 	m.mu.Unlock()
 	if err := m.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", m.st.Keys.WgSK, cfg.ListenPort)); err != nil {
-		return fmt.Errorf("WireGuard 起動失敗（UDP %d が使用中？）: %w", cfg.ListenPort, err)
+		return fmt.Errorf(T("WireGuard 起動失敗（UDP %d が使用中？）: %w"), cfg.ListenPort, err)
 	}
 	if err := m.dev.Up(); err != nil {
 		return err
@@ -1408,11 +1411,11 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		m.ipcPeerLocked(p, true)
 	}
 	m.mu.Unlock()
-	m.logf("WireGuard 起動: UDP %d、メッシュIP %s", m.bind.localPort(), me.IP)
+	m.logf(T("WireGuard 起動: UDP %d、メッシュIP %s"), m.bind.localPort(), me.IP)
 	m.maintainCert()
 	if err := m.startServe(&me); err != nil {
 		// メッシュは止めない（常駐のとき、設定の誤りで再起動を繰り返さないように）
-		m.logf("serve を起動できません: %v", err)
+		m.logf(T("serve を起動できません: %v"), err)
 	}
 	close(m.ready)
 	go m.punchLoop(ctx)
@@ -1424,7 +1427,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		m.external = ext
 		m.mu.Unlock()
 		if fmt.Sprint(ext) != old {
-			m.logf("外から見えた住所: %v", ext)
+			m.logf(T("外から見えた住所: %v"), ext)
 		}
 	}
 	refreshExternal()
@@ -1438,11 +1441,11 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	var retry []time.Duration
 	var nextReq time.Time
 	trigger := func(why string) {
-		m.logf("問い合わせを送ります（%s）", why)
+		m.logf(T("問い合わせを送ります（%s）"), why)
 		retry = []time.Duration{5 * time.Second, 15 * time.Second, 60 * time.Second}
 		nextReq = time.Now()
 	}
-	trigger("起動")
+	trigger(T("起動"))
 
 	// checkNet は手元の住所と経路を確かめ、変わっていればつなぎ直す（netchange.go）。
 	// hint（NetworkChanged の知らせ）のときは、手元が同じでも外から見えた住所を確かめる。
@@ -1451,9 +1454,9 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		r := probeRoutes()
 		why := ""
 		if c := strings.Join(m.candidates(), ","); c != lastCands {
-			why = "手元の住所の変化"
+			why = T("手元の住所の変化")
 		} else if r != lastRoutes {
-			why = "経路の変化"
+			why = T("経路の変化")
 		} else if hint {
 			m.mu.Lock()
 			old := fmt.Sprint(m.external)
@@ -1466,7 +1469,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			if !changed {
 				return
 			}
-			why = "外側の住所の変化"
+			why = T("外側の住所の変化")
 		} else {
 			return
 		}
@@ -1481,7 +1484,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		}
 		m.mu.Unlock()
 		lastCands = strings.Join(m.candidates(), ",")
-		trigger("ネットワークの変化")
+		trigger(T("ネットワークの変化"))
 	}
 
 	tick := time.NewTicker(time.Second)
@@ -1547,9 +1550,8 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			refreshExternal()
 			if c := strings.Join(m.candidates(), ","); c != lastCands {
 				lastCands = c
-				trigger("外側の住所の変化")
+				trigger(T("外側の住所の変化"))
 			}
 		}
 	}
 }
-

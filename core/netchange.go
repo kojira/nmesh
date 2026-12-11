@@ -165,10 +165,10 @@ func (m *Mesh) markNoRoute(to netip.AddrPort) {
 		if ep := m.pickEndpointLocked(p); ep.IsValid() && ep != to {
 			p.endpoint = ep
 			m.ipcPeerLocked(p, true)
-			m.logf("%s へ送れません（経路なし）。%s を試します", to, ep)
+			m.logf(T("%s へ送れません（経路なし）。%s を試します"), to, ep)
 		} else if first {
 			m.clearEndpointLocked(p)
-			m.logf("%s へ送れません（経路なし）。ほかに送れる候補がないので、相手の新しい住所を待ちます", to)
+			m.logf(T("%s へ送れません（経路なし）。ほかに送れる候補がないので、相手の新しい住所を待ちます"), to)
 		}
 	}
 }
@@ -203,14 +203,14 @@ func (m *Mesh) resetPeersLocked(now time.Time) {
 		if !ep.IsValid() {
 			if p.endpoint.IsValid() && !m.usableLocked(p.endpoint) {
 				m.clearEndpointLocked(p)
-				m.logf("%s: 今のネットワークから送れる住所がありません。新しい住所を待ちます", p.name)
+				m.logf(T("%s: 今のネットワークから送れる住所がありません。新しい住所を待ちます"), p.name)
 			}
 			continue
 		}
 		if ep != p.endpoint {
 			p.endpoint = ep
 			m.ipcPeerLocked(p, true)
-			m.logf("%s: 住所を選び直しました → %s", p.name, ep)
+			m.logf(T("%s: 住所を選び直しました → %s"), p.name, ep)
 		}
 	}
 }
@@ -218,7 +218,7 @@ func (m *Mesh) resetPeersLocked(now time.Time) {
 // reconnect は、ネットワークが変わったあとのつなぎ直し（ファイル冒頭の説明）。
 // 外から見えた住所の問い合わせは呼ぶ側（refreshExternal）が、ソケットを開き直したあとに行う。
 func (m *Mesh) reconnect(why string) {
-	m.logf("ネットワークが変わりました（%s）。つなぎ直します", why)
+	m.logf(T("ネットワークが変わりました（%s）。つなぎ直します"), why)
 	m.refreshStats() // 変わる前に届いていた分を、変わったあとの受信と数えないように
 	now := time.Now()
 	m.mu.Lock()
@@ -233,16 +233,16 @@ func (m *Mesh) reconnect(why string) {
 		before := m.bind.localPort()
 		if err := dev.BindUpdate(); err != nil {
 			// 同じポートで開けなかった：空いているポートで開く
-			m.logf("UDP %d を開き直せません（%v）。別のポートで開きます", before, err)
+			m.logf(T("UDP %d を開き直せません（%v）。別のポートで開きます"), before, err)
 			if err := dev.IpcSet("listen_port=0\n"); err != nil {
-				m.logf("UDP を開き直せません: %v", err)
+				m.logf(T("UDP を開き直せません: %v"), err)
 			}
 		}
 		m.mu.Lock()
 		m.port = m.bind.localPort()
 		m.mu.Unlock()
 		if p := m.bind.localPort(); p != before {
-			m.logf("UDP のポートが変わりました: %d → %d", before, p)
+			m.logf(T("UDP のポートが変わりました: %d → %d"), before, p)
 		}
 	}
 

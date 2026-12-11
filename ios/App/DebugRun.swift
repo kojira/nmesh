@@ -124,7 +124,7 @@ final class DebugRunner: ObservableObject {
         if let err { message = "init: \(err.localizedDescription)"; return }
         npub = id
         try? (id + "\n").write(to: dir.appendingPathComponent("npub.txt"), atomically: true, encoding: .utf8)
-        message = "鍵を作りました"
+        message = "Created the keys"
     }
 
     @discardableResult
@@ -132,7 +132,7 @@ final class DebugRunner: ObservableObject {
         var err: NSError?
         NmeshJoinNetwork(dir.path, invite.trimmingCharacters(in: .whitespacesAndNewlines), &err)
         if let err { message = "join: \(err.localizedDescription)"; return false }
-        message = "参加の設定をしました"
+        message = "Set up the join"
         networksChanged()
         onChange?()
         return true
@@ -164,7 +164,7 @@ final class DebugRunner: ObservableObject {
         }
         running = true
         startedAt = Date()
-        message = "起動しました"
+        message = "Started"
         onChange?()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -194,7 +194,7 @@ final class DebugRunner: ObservableObject {
         guard running else { return }
         DispatchQueue.global().async { NmeshStop() } // 止まるまで待つので、画面のスレッドでは呼ばない
         running = false
-        message = "停止しました"
+        message = "Stopped"
         writeStatus(core: "{}")
     }
 
@@ -253,7 +253,7 @@ final class DebugRunner: ObservableObject {
             try? fm.removeItem(at: off)
             var err: NSError?
             NmeshSetNetworkEnabled(dir.path, s.trimmingCharacters(in: .whitespacesAndNewlines), false, &err)
-            message = err.map { "off: \($0.localizedDescription)" } ?? "オフにしました"
+            message = err.map { "off: \($0.localizedDescription)" } ?? "Turned off"
             onChange?()
         }
     }
@@ -262,7 +262,7 @@ final class DebugRunner: ObservableObject {
     private func joinWhileRunning() {
         var err: NSError?
         NmeshJoinNetwork(dir.path, invite, &err)
-        message = err.map { "join: \($0.localizedDescription)" } ?? "参加しました（止めずに）"
+        message = err.map { "join: \($0.localizedDescription)" } ?? "Joined (without stopping)"
         onChange?()
     }
 
@@ -314,11 +314,11 @@ final class DebugRunner: ObservableObject {
         guard let obj = try? JSONSerialization.jsonObject(with: Data(core.utf8)) as? [String: Any] else { return core }
         var lines: [String] = []
         for net in obj["networks"] as? [[String: Any]] ?? [] {
-            let me = (net["me"] as? [String: Any]).map { "\($0["name"] ?? "") \($0["ip"] ?? "")" } ?? "（名簿を待っています）"
-            lines.append("[\(net["name"] ?? net["network"] ?? "")] 自分: \(me)  名簿 v\(net["roster_version"] ?? 0)  UDP \(net["listen_port"] ?? 0)\((net["enabled"] as? Bool) == false ? "  オフ" : "")")
-            lines.append("  外から見えた住所: \((net["external"] as? [String])?.joined(separator: ", ") ?? "-")")
+            let me = (net["me"] as? [String: Any]).map { "\($0["name"] ?? "") \($0["ip"] ?? "")" } ?? "(waiting for the member list)"
+            lines.append("[\(net["name"] ?? net["network"] ?? "")] me: \(me)  member list v\(net["roster_version"] ?? 0)  UDP \(net["listen_port"] ?? 0)\((net["enabled"] as? Bool) == false ? "  off" : "")")
+            lines.append("  seen from outside: \((net["external"] as? [String])?.joined(separator: ", ") ?? "-")")
             for p in net["peers"] as? [[String: Any]] ?? [] {
-                lines.append("  \(p["name"] ?? "") \(p["ip"] ?? "") \(p["state"] ?? "") 候補 \(p["cands"] ?? 0) rx \(p["rx_bytes"] ?? 0) tx \(p["tx_bytes"] ?? 0)")
+                lines.append("  \(p["name"] ?? "") \(p["ip"] ?? "") \(p["state_code"] ?? "") cands \(p["cands"] ?? 0) rx \(p["rx_bytes"] ?? 0) tx \(p["tx_bytes"] ?? 0)")
             }
         }
         if let mem = obj["mem"] as? [String: Any] {
@@ -434,19 +434,19 @@ final class DebugPinger: NSObject, NmeshPacketWriterProtocol, @unchecked Sendabl
     }
 }
 
-/// Debug ビルドだけ：core をアプリの中で動かす画面（Debug タブ）。開発用なので日本語だけ。
+/// Debug ビルドだけ：core をアプリの中で動かす画面（Debug タブ）。開発用なので英語だけ（訳さない）。
 struct DebugRunView: View {
     @ObservedObject var run: DebugRunner
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "アプリ内で実行（デバッグ）").font(.headline)
+            Text(verbatim: "Run in the app (Debug)").font(.headline)
             if run.npub.isEmpty {
-                Button { run.initKeys() } label: { Text(verbatim: "init（鍵を作る）") }
+                Button { run.initKeys() } label: { Text(verbatim: "init (create keys)") }
             } else {
                 Text(verbatim: run.npub).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
             }
-            TextField(text: $run.invite) { Text(verbatim: "招待文字列") }
+            TextField(text: $run.invite) { Text(verbatim: "Invite") }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.system(.caption, design: .monospaced))
