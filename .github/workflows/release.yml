@@ -1,0 +1,158 @@
+name: release
+
+# Tag push (v*) builds every target and publishes a GitHub Release.
+# workflow_dispatch is a dry run: same builds, artifacts uploaded to the run, nothing published.
+# See docs/release.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-darwin:
+    runs-on: macos-latest
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v=$GITHUB_REF_NAME; else v=$(git describe --tags --always); fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - id: sign
+        name: Import signing certificate (only when the secrets exist)
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12_BASE64" ] || [ -z "$MACOS_CERT_PASSWORD" ] || [ -z "$APPLE_ID" ] \
+             || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "signing secrets missing: macOS binaries will be unsigned"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/nmesh-signing.keychain-db"
+          kcpass=$(openssl rand -hex 24)
+          printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Build darwin
+        env:
+          NMESH_MACOS_SIGN: ${{ steps.sign.outputs.signed == 'true' && '1' || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: scripts/build-release.sh "${{ steps.version.outputs.version }}" dist darwin/arm64 darwin/amd64
+      - name: Check host binary
+        run: |
+          tar xzf dist/nmesh_*_darwin_arm64.tar.gz -C "$RUNNER_TEMP" nmesh
+          "$RUNNER_TEMP/nmesh" version
+          test "$("$RUNNER_TEMP/nmesh" version)" = "${{ steps.version.outputs.version }}"
+      - name: Remove temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/nmesh-signing.keychain-db" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-darwin
+          path: dist/nmesh_*
+
+  build-other:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v=$GITHUB_REF_NAME; else v=$(git describe --tags --always); fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build linux and windows
+        run: scripts/build-release.sh "${{ steps.version.outputs.version }}" dist linux/amd64 linux/arm64 windows/amd64
+      - name: Check host binary
+        run: |
+          tar xzf dist/nmesh_*_linux_amd64.tar.gz -C "$RUNNER_TEMP" nmesh
+          test "$("$RUNNER_TEMP/nmesh" version)" = "${{ steps.version.outputs.version }}"
+          file dist/* || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-other
+          path: dist/nmesh_*
+
+  release:
+    needs: [build-darwin, build-other]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cd dist
+          sha256sum nmesh_* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes header
+        env:
+          SIGNED: ${{ needs.build-darwin.outputs.signed }}
+        run: |
+          {
+            echo "## Install"
+            echo
+            echo 'Download the archive for your OS/arch, check it against `SHA256SUMS`, then:'
+            echo
+            echo '```sh'
+            echo 'tar xzf nmesh_<version>_<os>_<arch>.tar.gz'
+            echo './nmesh version'
+            echo '```'
+            echo
+            if [ "$SIGNED" = true ]; then
+              echo '- macOS: signed with a Developer ID and notarized (a bare binary cannot be stapled, so Gatekeeper checks online the first time).'
+            else
+              echo '- macOS: **unsigned**. Remove the quarantine flag after extracting: `xattr -d com.apple.quarantine nmesh`'
+            fi
+            echo '- Linux: `--mode tun` needs root; `nmesh service` is macOS only (write a systemd unit yourself).'
+            echo '- Windows (amd64): **EXPERIMENTAL**. Userspace/SOCKS mode only; tun is untested on Windows.'
+            echo
+          } > notes-header.md
+          cat notes-header.md
+      - name: Publish
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "nmesh $GITHUB_REF_NAME" \
+            --notes-file notes-header.md \
+            --generate-notes \
+            --verify-tag
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: release-dry-run
+          path: |
+            dist/*
+            notes-header.md
