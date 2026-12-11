@@ -33,6 +33,8 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   id [--new]                   この端末の公開鍵を表示（ネットワークごと）。--new は次の参加のための新しい鍵を作る
   networks                     ネットワークの一覧
   networks on|off <ネットワーク>  オン・オフ（起動中なら止めずに反映）
+  networks routes on|off <ネットワーク>
+                               この端末で、そのネットワークの経路（§22、admin route）を使うか
   leave                        そのネットワークを抜ける（そのネットワークの鍵も消す）
   admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
                                新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
