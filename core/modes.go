@@ -260,7 +260,11 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 		}
 		return exchangeConn(ctx, c, req)
 	}
-	m.onClientRoutes = tunRouteInstaller(m, real)
+	m.mu.Unlock()
+	// tunRouteInstaller は onStop（m.mu を取る）を呼ぶので、m.mu の外で作る
+	installer := tunRouteInstaller(m, real)
+	m.mu.Lock()
+	m.onClientRoutes = installer
 	m.mu.Unlock()
 	// serve は OS のメッシュ IP だけで待ち受ける（ほかのインターフェースには出さない）
 	m.listenMesh = func(port int) (net.Listener, error) {
