@@ -34,7 +34,7 @@ struct WelcomeView: View {
                     Divider()
                     // メッシュなしで、この iPhone の中の Nostr の署名役だけを使う
                     NavigationLink(destination: KeysView(embedded: true)) {
-                        Label("Use as a Nostr signer only", systemImage: "signature").frame(maxWidth: .infinity)
+                        Label("Use only as a NIP-46 signer", systemImage: "signature").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).controlSize(.large)
                 }

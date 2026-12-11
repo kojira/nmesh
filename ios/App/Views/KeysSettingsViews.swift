@@ -38,14 +38,14 @@ struct KeysView: View {
                 if !model.joined {
                     // ネットワークに入っていないとき：VPN は署名役だけ（経路なし）。後ろでも頼めるように VPN で動かす
                     Toggle(isOn: Binding(get: { model.tunnel.isOn }, set: { model.tunnel.setOn($0) })) {
-                        Text("Signer running")
+                        Text("NIP-46 signer on")
                     }
                     .disabled(model.signer.ownerState == .none)
                     if let p = model.tunnel.problem { ErrorText(title: p, detail: model.tunnel.problemDetail) }
                 }
                 NavigationLink(destination: ConnectionsView()) {
                     HStack {
-                        Text("Signer")
+                        Text("NIP-46 signer")
                         Spacer()
                         Text("Connections").foregroundColor(.secondary)
                     }

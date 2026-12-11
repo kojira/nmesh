@@ -104,7 +104,7 @@ type SignerClient struct {
 func SignerClients(dir string) ([]SignerClient, error) {
 	var sf signerFile
 	if err := loadJSON(signerPath(dir), &sf); err != nil {
-		return []SignerClient{}, nil // まだ署名役を使っていない
+		return []SignerClient{}, nil // まだNIP-46 署名を使っていない
 	}
 	out := []SignerClient{}
 	for _, c := range sf.Clients {
@@ -117,7 +117,7 @@ func SignerClients(dir string) ([]SignerClient, error) {
 	return out, nil
 }
 
-// SignerRevoke は頼む側 client を外す。起動中の署名役は依頼のたびに signer.json を読むので、次の依頼から断る。
+// SignerRevoke は頼む側 client を外す。起動中のNIP-46 署名は依頼のたびに signer.json を読むので、次の依頼から断る。
 func SignerRevoke(dir, client string) error {
 	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
 		n := len(sf.Clients)

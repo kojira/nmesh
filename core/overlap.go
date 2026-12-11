@@ -14,7 +14,7 @@ import (
 
 var (
 	tailscaleRange = netip.MustParsePrefix("100.64.0.0/10")
-	tunnelDNSRange = netip.MustParsePrefix("198.18.0.0/15") // iOS のトンネルの DNS（198.18.0.53）と署名役だけのときのアドレス
+	tunnelDNSRange = netip.MustParsePrefix("198.18.0.0/15") // iOS のトンネルの DNS（198.18.0.53）とNIP-46 署名だけのときのアドレス
 )
 
 // lanIface は、この端末のインターフェースのアドレス（LAN の検査に使う）。

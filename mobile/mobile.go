@@ -269,7 +269,7 @@ func CreateNetwork(stateDir, deviceName, netName, domain string) (string, error)
 }
 
 // LeaveNetwork はネットワーク id から抜ける（networks/<ID>/ を鍵ごと消す）。起動中なら、先にそれだけを止める。
-// ほかのネットワークと署名役は動き続ける。
+// ほかのネットワークとNIP-46 署名は動き続ける。
 func LeaveNetwork(stateDir, id string) error {
 	n := liveNode()
 	if n != nil {
@@ -487,7 +487,7 @@ func DefaultDomain(netName, ownerNpub string) (string, error) {
 	return core.DefaultDomain(netName, ownerNpub)
 }
 
-// ---- この iPhone の中の NIP-46 の署名役（同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
+// ---- この iPhone の中の NIP-46 のNIP-46 署名（同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
 // 拡張が StartLocalSigner で始める。決まりが ask の頼む側の依頼は Approver.RequestApproval で知らせ、アプリが
 // SignerApprove で、その 1 つの依頼にだけ使う OwnerKey を渡す。拒否は SignerDeny。
 
@@ -503,12 +503,12 @@ type OwnerKey interface {
 	Decrypt(scheme, peerPubkey, ciphertext string) (string, error)
 }
 
-// runningLocalSigner は動いている署名役（なければ nil）。
+// runningLocalSigner は動いているNIP-46 署名（なければ nil）。
 func runningLocalSigner() (*core.LocalSigner, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if localSigner == nil {
-		return nil, errors.New(core.T("署名役が動いていません"))
+		return nil, errors.New(core.T("NIP-46 署名が動いていません"))
 	}
 	return localSigner, nil
 }
@@ -552,8 +552,8 @@ const (
 
 var localSigner *core.LocalSigner
 
-// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ で署名役を始める（メッシュはいらない）。key は本人の鍵の
-// 操作（決まりが auto の頼む側に、承認なしで使う）。署名役の公開鍵を返す。もう動いていれば何もしない。
+// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ でNIP-46 署名を始める（メッシュはいらない）。key は本人の鍵の
+// 操作（決まりが auto の頼む側に、承認なしで使う）。NIP-46 署名の公開鍵を返す。もう動いていれば何もしない。
 func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -572,7 +572,7 @@ func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (s
 	return ls.Pubkey(), nil
 }
 
-// StopLocalSigner は、この iPhone の中の署名役を止める（本人の鍵を消したとき・VPN を止めたとき）。
+// StopLocalSigner は、この iPhone の中のNIP-46 署名を止める（本人の鍵を消したとき・VPN を止めたとき）。
 func StopLocalSigner() {
 	mu.Lock()
 	ls := localSigner
@@ -583,14 +583,14 @@ func StopLocalSigner() {
 	}
 }
 
-// LocalSignerRunning は、この iPhone の中の署名役が動いているか。
+// LocalSignerRunning は、この iPhone の中のNIP-46 署名が動いているか。
 func LocalSignerRunning() bool {
 	mu.Lock()
 	defer mu.Unlock()
 	return localSigner != nil
 }
 
-// LocalSignerBunker は、この iPhone の中の署名役につなぐ bunker://（10 分、1 回限り）。useTLS なら
+// LocalSignerBunker は、この iPhone の中のNIP-46 署名につなぐ bunker://（10 分、1 回限り）。useTLS なら
 // wss://127.0.0.1:LocalSignerTLSPort（Safari の web アプリ）、でなければ ws://127.0.0.1:LocalSignerPort（アプリ）。
 func LocalSignerBunker(stateDir string, useTLS bool) (string, error) {
 	port := LocalSignerPort
@@ -667,7 +667,7 @@ func ProfileServed(url string) bool {
 	return ok
 }
 
-// ---- この iPhone だけの CA（署名役の wss://127.0.0.1 の証明書、DESIGN.md §19）----
+// ---- この iPhone だけの CA（NIP-46 署名の wss://127.0.0.1 の証明書、DESIGN.md §19）----
 
 // LocalCAInfo は、この iPhone だけの CA の要約（core.CAInfo の JSON）。なければ作る。
 func LocalCAInfo(stateDir string) (string, error) { return toJSON(core.DescribeLocalCA(stateDir)) }
