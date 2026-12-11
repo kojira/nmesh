@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"time"
 
@@ -40,6 +41,11 @@ type networksResponse struct {
 }
 
 func handleCore(mux *http.ServeMux, n coreNode) {
+	// 止まったときの調べもの：ゴルーチンの一覧（ctl.sock は root と admin グループだけなので sudo なしで見られる）
+	mux.HandleFunc("/debug/goroutines", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		pprof.Lookup("goroutine").WriteTo(w, 2)
+	})
 	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]string{}
 		c, cc := context.WithTimeout(r.Context(), 3*time.Second)
