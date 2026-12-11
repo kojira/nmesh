@@ -25,6 +25,9 @@ func i18nSourceFiles(t *testing.T) []string {
 			}
 		}
 	}
+	if _, err := os.Stat("i18n_en.go"); err != nil {
+		t.Skip("ソースがない（シミュレータの中で動かしたテストなど）")
+	}
 	if len(files) < 20 {
 		t.Fatalf("Go のファイルが少なすぎる: %d", len(files))
 	}
