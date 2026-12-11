@@ -221,7 +221,7 @@ struct CAGuideView: View {
         case .trustedNoHost:
             Label { Text("Trusted") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
         case .trustedButUnreachable where kind == .localSigner:
-            Label { status("Trusted", "The signer didn't answer. Turn on the VPN.") } icon: {
+            Label { status("Trusted", "The NIP-46 signer didn't answer. Turn on the VPN.") } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
             }
         case .trustedButUnreachable(let host):

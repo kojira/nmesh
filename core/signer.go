@@ -20,9 +20,9 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip44"
 )
 
-// ---- NIP-46 の署名役（この iPhone の中。DESIGN.md §19）----
+// ---- NIP-46 のNIP-46 署名（この iPhone の中。DESIGN.md §19）----
 //
-// 署名役は、この iPhone の中の小さなリレー（signer_relay.go、signer_local.go）から依頼を受ける。やりとりは署名役の鍵
+// NIP-46 署名は、この iPhone の中の小さなリレー（signer_relay.go、signer_local.go）から依頼を受ける。やりとりはNIP-46 署名の鍵
 // （本人の鍵ではない）で NIP-44 に包む。本人の鍵が要る method（sign_event、nip04_*、nip44_*）は、決まりが auto の
 // 頼む側なら Signer.key で、ask なら Approver に承認を頼み、承認のときに渡された OwnerKey で行う。
 // Approver と OwnerKey は gomobile で Swift から実装できる形（文字列とエラーだけ）にしてある。
@@ -88,8 +88,8 @@ type SignerApprovalRequest struct {
 }
 
 // ---- 手元のファイル（signer.json、0600）----
-// 署名役の鍵、つないだ頼む側と許可、まだ使っていない secret。アプリが secret を足し（LocalSignerBunker）、
-// 拡張の中の署名役は依頼のたびに読み直す。
+// NIP-46 署名の鍵、つないだ頼む側と許可、まだ使っていない secret。アプリが secret を足し（LocalSignerBunker）、
+// 拡張の中のNIP-46 署名は依頼のたびに読み直す。
 
 type signerClientRec struct {
 	Client string   `json:"client"` // 頼む側の公開鍵
@@ -125,7 +125,7 @@ type signerFile struct {
 
 func signerPath(dir string) string { return filepath.Join(dir, "signer.json") }
 
-// updateSignerFile はロックを取って signer.json を読み、f で変え、保存する。なければ署名役の鍵を作る。
+// updateSignerFile はロックを取って signer.json を読み、f で変え、保存する。なければNIP-46 署名の鍵を作る。
 func updateSignerFile(dir string, now time.Time, f func(sf *signerFile) error) (*signerFile, error) {
 	var out signerFile
 	err := withFileLock(dir, func() error {
@@ -212,13 +212,13 @@ func permAllows(perms []string, method string, kind int) bool {
 	return slices.Contains(perms, method)
 }
 
-// ---- 署名役 ----
+// ---- NIP-46 署名 ----
 
-// Signer は NIP-46 の署名役（鍵の要らない部分と、承認の待ち）。
+// Signer は NIP-46 のNIP-46 署名（鍵の要らない部分と、承認の待ち）。
 type Signer struct {
 	dir      string
 	owner    string // 本人の公開鍵（get_public_key に答える。鍵は持たない）
-	sk, pub  string // 署名役の鍵（やりとりの暗号化）
+	sk, pub  string // NIP-46 署名の鍵（やりとりの暗号化）
 	approver Approver
 	key      OwnerKey // 本人の鍵（決まりが auto の頼む側に、承認なしで使う）。nil なら、いつもアプリに頼む
 	// ratePerMin は頼む側ごとの 1 分の依頼の数（0 なら signerRatePerMin）。
@@ -250,13 +250,13 @@ type signerFails struct {
 	until time.Time
 }
 
-// newSigner は dir の signer.json（なければ作る）の鍵で署名役を作る。
+// newSigner は dir の signer.json（なければ作る）の鍵でNIP-46 署名を作る。
 func newSigner(dir, owner string, approver Approver) (*Signer, error) {
 	if !nostr.IsValidPublicKey(owner) {
-		return nil, errors.New(T("署名役: 本人の公開鍵が不正です"))
+		return nil, errors.New(T("NIP-46 署名: 本人の公開鍵が不正です"))
 	}
 	if approver == nil {
-		return nil, errors.New(T("署名役: 承認役がありません"))
+		return nil, errors.New(T("NIP-46 署名: 承認役がありません"))
 	}
 	sf, err := updateSignerFile(dir, time.Now(), nil)
 	if err != nil {
@@ -270,7 +270,7 @@ func newSigner(dir, owner string, approver Approver) (*Signer, error) {
 		pending: map[string]*signerPending{}, seenReq: map[string]time.Time{}, rate: map[string][]time.Time{}, fails: map[string]*signerFails{}}, nil
 }
 
-// Pubkey は署名役の公開鍵（bunker の文字列の、remote-signer-pubkey）。
+// Pubkey はNIP-46 署名の公開鍵（bunker の文字列の、remote-signer-pubkey）。
 func (s *Signer) Pubkey() string { return s.pub }
 
 // Approve は承認の待ち id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil でよい）。
@@ -281,7 +281,7 @@ func (s *Signer) Approve(id string, key OwnerKey) error {
 // ApproveConnect は connect の承認の待ち id を、頼む側の決まり policy（auto か ask）で許す。
 func (s *Signer) ApproveConnect(id, policy string) error {
 	if policy != SignerPolicyAuto && policy != SignerPolicyAsk {
-		return errors.New(T("署名役: 決まりは auto か ask"))
+		return errors.New(T("NIP-46 署名: 決まりは auto か ask"))
 	}
 	return s.decide(id, signerDecision{ok: true, policy: policy})
 }
@@ -295,7 +295,7 @@ func (s *Signer) decide(id string, d signerDecision) error {
 	delete(s.pending, id)
 	s.mu.Unlock()
 	if p == nil {
-		return errors.New(T("署名役: その承認の待ちはありません（時間切れか、もう答えた）"))
+		return errors.New(T("NIP-46 署名: その承認の待ちはありません（時間切れか、もう答えた）"))
 	}
 	p.done <- d
 	return nil
@@ -367,7 +367,7 @@ func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nost
 	return out
 }
 
-// wrap は答えを NIP-44 で包み、署名役の鍵で署名する。
+// wrap は答えを NIP-44 で包み、NIP-46 署名の鍵で署名する。
 func (s *Signer) wrap(client string, ck [32]byte, resp nip46Response) (*nostr.Event, error) {
 	b, _ := json.Marshal(resp)
 	ct, err := nip44.Encrypt(string(b), ck)
@@ -561,7 +561,7 @@ func (s *Signer) connect(ctx context.Context, device, origin, client string, par
 	if err != nil {
 		return "", errors.New("internal error")
 	}
-	s.logf(T("署名役: 頼む側 %s をつなぎました（%s、%s、%s %s）"), shortKey(client), kind, strings.Join(perms, ","), policy, origin)
+	s.logf(T("NIP-46 署名: 頼む側 %s をつなぎました（%s、%s、%s %s）"), shortKey(client), kind, strings.Join(perms, ","), policy, origin)
 	return "ack", nil
 }
 

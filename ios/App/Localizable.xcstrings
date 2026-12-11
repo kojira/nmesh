@@ -1062,7 +1062,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "つなぎ先を足す"
+            "value": "接続先を追加"
           }
         }
       }
@@ -1082,7 +1082,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "つなぐ依頼"
+            "value": "接続のリクエスト"
           }
         }
       }
@@ -1092,7 +1092,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "つなぎ先"
+            "value": "接続先"
           }
         }
       }
@@ -1102,7 +1102,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "つなぎ先を変えられませんでした"
+            "value": "接続先を変更できませんでした"
           }
         }
       }
@@ -1232,7 +1232,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "まだつなぎ先はありません。"
+            "value": "接続先はまだありません。"
           }
         }
       }
@@ -1498,7 +1498,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "つないだあと"
+            "value": "接続後"
           }
         }
       }
@@ -1683,16 +1683,6 @@
         }
       }
     },
-    "Signer running": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名役を動かす"
-          }
-        }
-      }
-    },
     "The owner key isn't imported. Import it again.": {
       "localizations": {
         "ja": {
@@ -1719,16 +1709,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "起動のあと一度 iPhone のロックを解いてから、もう一度試してください。"
-          }
-        }
-      }
-    },
-    "Use as a Nostr signer only": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nostr の署名役としてだけ使う"
           }
         }
       }
@@ -2424,7 +2404,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "また使うには、つなぎ直してください。"
+            "value": "もう一度使うには、再接続してください。"
           }
         }
       }
@@ -2509,16 +2489,6 @@
         }
       }
     },
-    "The signer didn't answer. Turn on the VPN.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名役が答えません。VPN をオンにしてください。"
-          }
-        }
-      }
-    },
     "%@ didn't answer. Turn on the VPN.": {
       "localizations": {
         "ja": {
@@ -2559,22 +2529,52 @@
         }
       }
     },
-    "Signer": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名役"
-          }
-        }
-      }
-    },
     "Log in to a web service": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "web サービスへのログイン"
+          }
+        }
+      }
+    },
+    "NIP-46 signer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-46 署名"
+          }
+        }
+      }
+    },
+    "NIP-46 signer on": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-46 署名をオンにする"
+          }
+        }
+      }
+    },
+    "Use only as a NIP-46 signer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-46 署名だけ使う"
+          }
+        }
+      }
+    },
+    "The NIP-46 signer didn't answer. Turn on the VPN.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NIP-46 署名が応答しません。VPN をオンにしてください。"
           }
         }
       }

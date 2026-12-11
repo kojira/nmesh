@@ -15,9 +15,9 @@ import (
 	"time"
 )
 
-// ---- この iPhone の中の署名役の TLS（wss://127.0.0.1:4870/、DESIGN.md §19）----
+// ---- この iPhone の中のNIP-46 署名の TLS（wss://127.0.0.1:4870/、DESIGN.md §19）----
 //
-// https のページの Safari は ws://127.0.0.1 を mixed content として止めるので、署名役は TLS の口も開く
+// https のページの Safari は ws://127.0.0.1 を mixed content として止めるので、NIP-46 署名は TLS の口も開く
 // （ネイティブのアプリは ws://127.0.0.1:4869 で証明書はいらない）。
 // 証明書は、この iPhone の上で nmesh が作る「この iPhone だけの CA」から出す。
 //   - CA：ECDSA P-256、10 年。Name Constraints（critical）で IP 127.0.0.1/32 と DNS localhost だけ。中間 CA は作れない。
@@ -29,7 +29,7 @@ import (
 const (
 	localCAKeyFile   = "local-ca-key.pem"   // この iPhone だけの CA の秘密鍵（書き出さない）
 	localCACertFile  = "local-ca.pem"       // その証明書（構成プロファイルに入れる）
-	localTLSCertFile = "local-tls-cert.pem" // 署名役のサーバー証明書
+	localTLSCertFile = "local-tls-cert.pem" // NIP-46 署名のサーバー証明書
 	localTLSKeyFile  = "local-tls-key.pem"  // その秘密鍵
 
 	localCAName          = "nmesh signer CA (this iPhone)" // 前の版は日本語の名前で作った（作り直さない）
@@ -150,7 +150,7 @@ func localCertUsable(caPEM, certPEM []byte, now time.Time) bool {
 	return verifyServerCert(caPEM, certPEM, "127.0.0.1", now.Add(localCertRenewBefore)) == nil
 }
 
-// ensureLocalCert は、署名役のサーバー証明書を返す。なければ、CA が違えば、または残りが 30 日を切っていれば出し直す。
+// ensureLocalCert は、NIP-46 署名のサーバー証明書を返す。なければ、CA が違えば、または残りが 30 日を切っていれば出し直す。
 func ensureLocalCert(dir string, now time.Time) (*tls.Certificate, error) {
 	ca, caKey, caPEM, err := ensureLocalCA(dir, now)
 	if err != nil {
