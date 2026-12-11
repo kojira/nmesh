@@ -801,7 +801,7 @@ config.json の形：
 - CA の鍵をなくしたら、`ca init` をやり直せない（名簿に `ca` がある）。作り直す手順はまだない。
 - 名前の制限は、Apple の OS と Go が確かめる。ほかのクライアントが Name Constraints を守るかは、それぞれによる。
 - Linux の `service` のコマンドはない（systemd のユニットを手で書く）。
-- iOS の端末から Mac の serve へ実際につなぐこと（プロファイルの信頼、Safari / WKWebView、WebSocket）は、まだ実機で確かめていない（iPhone の案内と確かめ方は §18.2）。
+- 実機（2026-12-09）で確かめた：iPhone の Safari から、アプリの案内で CA を信頼したあと `https://<mac>.<ドメイン>/` で Mac の serve（後ろはリモートデスクトップの web アプリ、WebSocket の映像と操作）が、今までと同じように使えた。WKWebView はまだ。
 - Mac の常駐は実機の Mac に入れて動かしている（入れ替えは §18.5）。テストは plist の生成と、設定と取り込みの処理だけ。
 
 ### 18.5 sudo なしの入れ替え（自分で更新し、だめなら戻す）
@@ -1240,4 +1240,4 @@ kojira の決定：
 - 使う側の経路は、名簿を受けたとき、起動のとき、30秒ごと（OS の経路が変わったか）に決め直す。`nmesh status` に入れた経路と、入れなかった理由を出す。`nmesh networks routes on|off <ネットワーク>` はネットワークの config.json の `no_routes` を書き、起動中なら読み直させる。
 - via は、つなぐ先が、この端末のどれかの nmesh のネットワークの範囲か、使う側として入れた経路の範囲なら、つながない。
 - 端末を外すと、その端末を通す経路も名簿から消す。`users` に残った名前は消さない（§20 の reach と同じ理由）。
-- 実機で確かめること：Mac（via、tun）で、iPhone から tailnet の端末へ TCP（Safari）と名前（MagicDNS）が通ること。iPhone が複数のネットワークに入っているとき、経路の範囲への送り元にそのネットワークの自分の IP を選ぶか（違えば `tunnel.log` に §21.13 の「送り元の違うパケット」が出る）。
+- 実機（2026-12-11）で確かめた：Mac（via、tun）を通して、Tailscale を切った iPhone の Safari から、tailnet の端末へ MagicDNS の名前で TCP が通った。まだ：iPhone が複数のネットワークに入っているとき、経路の範囲への送り元にそのネットワークの自分の IP を選ぶか（違えば `tunnel.log` に §21.13 の「送り元の違うパケット」が出る）。
