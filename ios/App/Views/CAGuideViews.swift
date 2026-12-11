@@ -13,9 +13,7 @@ struct CAGuideCard: View {
                 Image(systemName: "lock.shield").font(.title2).foregroundColor(.accentColor).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if let networkName { Text(verbatim: networkName).font(.footnote.weight(.semibold)).foregroundColor(.secondary) }
-                    Text("Make devices open in Safari (once)").font(.body.weight(.semibold))
-                    Text("Trust this network's certificate so https://<device>.<domain>/ opens without warnings.")
-                        .font(.footnote).foregroundColor(.secondary)
+                    Text("Open devices in Safari").font(.body.weight(.semibold))
                     Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
@@ -31,9 +29,7 @@ struct LocalCAGuideCard: View {
             HStack(spacing: 12) {
                 Image(systemName: "lock.shield").font(.title2).foregroundColor(.accentColor).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Use from Safari web apps (once)").font(.body.weight(.semibold))
-                    Text("To use this from web apps in Safari, install this certificate once first.")
-                        .font(.footnote).foregroundColor(.secondary)
+                    Text("Use from Safari web apps").font(.body.weight(.semibold))
                     Label("Not yet", systemImage: "xmark.circle").font(.footnote).foregroundColor(.orange)
                 }
             }
@@ -80,7 +76,6 @@ struct CAGuideView: View {
         ScrollViewReader { proxy in
             Form {
                 if let info {
-                    about(info)
                     fingerprint(info)
                     steps(info)
                 } else if let loadError {
@@ -119,50 +114,6 @@ struct CAGuideView: View {
     }
     #endif
 
-    // ---- この証明書は何か ----
-
-    @ViewBuilder private func about(_ info: CAInfo) -> some View {
-        if kind == .localSigner {
-            Section {
-                Text("nmesh made this certificate on this iPhone. It is not built into the app and never leaves this iPhone.").font(.callout)
-                Text("It only works for 127.0.0.1 and localhost (this iPhone itself). It cannot make certificates for any other site.").font(.callout)
-            } header: {
-                Text("What this certificate is")
-            } footer: {
-                Text("Web apps in Safari can then connect to the signer at wss://127.0.0.1:\(Core.localSignerTLSPort). Apps don't need this: they use ws://127.0.0.1:\(Core.localSignerPort).")
-            }
-        } else {
-            networkAbout(info)
-        }
-    }
-
-    private func networkAbout(_ info: CAInfo) -> some View {
-        Section {
-            Text(madeBy(info)).font(.callout)
-            Text(onlyFor(info)).font(.callout)
-        } header: {
-            Text("What this certificate is")
-        } footer: {
-            Text("Safari can then open https://<device>.\(domain(info))/ of this network, for example a Mac running Mac Window Remote.")
-        }
-    }
-
-    private func madeBy(_ info: CAInfo) -> String {
-        let device = info.admin_device ?? NSLocalizedString("the admin's device", comment: "")
-        return String(format: NSLocalizedString("This certificate was made by the network admin's device (%@) for this network only. It is not built into the app.", comment: ""), device)
-    }
-
-    private func onlyFor(_ info: CAInfo) -> String {
-        let names = (info.dns ?? []).joined(separator: ", ")
-        let ips = (info.ip_ranges ?? []).joined(separator: ", ")
-        if ips.isEmpty {
-            return String(format: NSLocalizedString("It only works for names under %@. It cannot make certificates for any other site.", comment: ""), names)
-        }
-        return String(format: NSLocalizedString("It only works for names under %@ (and %@). It cannot make certificates for any other site.", comment: ""), names, ips)
-    }
-
-    private func domain(_ info: CAInfo) -> String { info.dns?.first ?? model.roster?.domain ?? "" }
-
     /// このネットワークの ID（一覧のカードから開いたときはそのネットワーク、ほかは開いているネットワーク）。
     private var network: String? { net ?? model.selected }
 
@@ -190,10 +141,8 @@ struct CAGuideView: View {
         } header: {
             Text("Check the fingerprint")
         } footer: {
-            if kind == .localSigner {
-                Text("Settings shows the same name when you install it. Tap the fingerprint to see all of it.")
-            } else {
-                Text("Check that it is the same as the fingerprint on the admin device's screen (on a Mac: nmesh ca show; on an iPhone: the Admin tab). Tap the fingerprint to see all of it.")
+            if kind == .network {
+                Text("Check that it matches the admin's screen.")
             }
         }
     }
@@ -218,8 +167,7 @@ struct CAGuideView: View {
     private func steps(_ info: CAInfo) -> some View {
         Group {
             Section {
-                Text("Tap the button. Safari opens and asks about a configuration profile: tap “Allow”. iOS says “Profile Downloaded”. Tap “Close”, then come back here.")
-                    .font(.callout)
+                Text("In Safari, tap “Allow”, then come back.").font(.callout)
                 Button { openProfile() } label: { Label("Download the profile", systemImage: "arrow.down.doc") }
                 if downloaded || trusted {
                     Label { Text("Downloaded") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
@@ -228,26 +176,18 @@ struct CAGuideView: View {
             } header: {
                 stepHeader("1. Download the profile", done: downloaded || trusted).id("steps")
             } footer: {
-                Button("If Safari doesn't show it: save the profile to Files instead") { saveToFiles() }
+                Button("Save the profile to Files instead") { saveToFiles() }
                     .font(.footnote)
             }
             Section {
-                Text("Open the Settings app → General → VPN & Device Management → Downloaded profile **\(info.name)** → Install").font(.callout)
+                Text("Settings → General → VPN & Device Management → **\(info.name)** → Install").font(.callout)
             } header: {
                 stepHeader("2. Install it in Settings", done: trusted)
-            } footer: {
-                if kind == .localSigner {
-                    Text("Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers 127.0.0.1 and localhost (see above).")
-                } else {
-                    Text("Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers this network's names (see above).")
-                }
             }
             Section {
-                Text("General → About → Certificate Trust Settings → turn on **\(info.name)**").font(.callout)
+                Text("Settings → General → About → Certificate Trust Settings → turn on **\(info.name)**").font(.callout)
             } header: {
                 stepHeader("3. Turn on trust", done: trusted)
-            } footer: {
-                Text("Certificate Trust Settings is at the very bottom of About.")
             }
             Section {
                 if let result { resultView(result) } else if checking { ProgressView() }
@@ -262,8 +202,6 @@ struct CAGuideView: View {
                 Color.clear.frame(height: 1).id("check")
             } header: {
                 Text("Status")
-            } footer: {
-                Text("Checked automatically when you come back to nmesh.")
             }
         }
     }
@@ -271,7 +209,7 @@ struct CAGuideView: View {
     @ViewBuilder private func resultView(_ r: CheckResult) -> some View {
         switch r {
         case .notTrusted:
-            Label { status("Not yet", "Both steps are needed: install it (2) and turn on trust (3).") } icon: {
+            Label { status("Not yet", "Do steps 2 and 3.") } icon: {
                 Image(systemName: "xmark.circle.fill").foregroundColor(.red)
             }
         case .invalid:
@@ -283,11 +221,11 @@ struct CAGuideView: View {
         case .trustedNoHost:
             Label { Text("Trusted") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
         case .trustedButUnreachable where kind == .localSigner:
-            Label { status("Trusted", "But the signer didn't answer. Turn on nmesh (VPN) and check again.") } icon: {
+            Label { status("Trusted", "The signer didn't answer. Turn on the VPN.") } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
             }
         case .trustedButUnreachable(let host):
-            Label { status("Trusted", "But \(host) didn't answer. Turn on the VPN and check that the device serves https.") } icon: {
+            Label { status("Trusted", "\(host) didn't answer. Turn on the VPN.") } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
             }
         }

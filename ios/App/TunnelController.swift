@@ -64,7 +64,7 @@ final class TunnelController: ObservableObject {
         problem = nil
         problemDetail = nil
         if Self.isSimulator {
-            problem = "The VPN can't run in the Simulator. It needs a real device and an app signed with a paid developer account."
+            problem = "The VPN can't run in the Simulator."
             phase = .off
             return
         }

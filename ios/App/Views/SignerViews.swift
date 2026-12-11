@@ -17,15 +17,11 @@ struct SignerApprovalView: View {
                     if let o = req.origin {
                         LabeledRow(title: "Website", value: o)
                     } else {
-                        LabeledRow(title: "App", value: NSLocalizedString("An app on this iPhone (not a website)", comment: ""))
+                        LabeledRow(title: "App", value: NSLocalizedString("App on this iPhone", comment: ""))
                     }
                     LabeledRow(title: "Client key", value: shortKey(Core.npub(hex: req.client_pubkey)))
                 } header: {
                     Text("Who is asking")
-                } footer: {
-                    if req.origin != nil {
-                        Text("Safari reports the website; the page can't fake it.")
-                    }
                 }
                 Section {
                     LabeledRow(title: "Method", value: req.method)
@@ -44,8 +40,6 @@ struct SignerApprovalView: View {
                         .labelsHidden()
                     } header: {
                         Text("After connecting")
-                    } footer: {
-                        Text("You can change this or disconnect later in Connections.")
                     }
                 }
                 if let e = model.signer.error {
@@ -95,8 +89,6 @@ struct SignerApprovalView: View {
             }
             if policy == "auto" {
                 Text("These are signed without asking.").font(.footnote).foregroundColor(.secondary)
-            } else {
-                Text("Each request asks you here first.").font(.footnote).foregroundColor(.secondary)
             }
         case "sign_event":
             if let ev = req.event { eventSummary(ev) }
@@ -117,7 +109,7 @@ struct SignerApprovalView: View {
             Text("Log in to a relay").font(.headline)
             if let r = ev.tag("relay") { LabeledRow(title: "Relay", value: r) }
         case 27235:
-            Text("Log in to a web service (HTTP auth)").font(.headline)
+            Text("Log in to a web service").font(.headline)
             if let u = ev.tag("u") { LabeledRow(title: "URL", value: u) }
             if let m = ev.tag("method") { LabeledRow(title: "HTTP method", value: m) }
         default:
@@ -196,20 +188,20 @@ struct ConnectionsView: View {
         Form {
             if model.signer.ownerState == .none {
                 Section {
-                    Text("Import the owner key first (Keys).").foregroundColor(.secondary)
+                    Text("Import your Nostr key first.").foregroundColor(.secondary)
                 }
             }
             Section {
-                Button { makeBunker(tls: false) } label: { Label("Use from an app (ws://, no certificate)", systemImage: "app.badge") }
+                Button { makeBunker(tls: false) } label: { Label("Use from an app", systemImage: "app.badge") }
                     .disabled(model.signer.ownerState == .none)
                 if !bunkerTLS { bunkerRows }
             } header: {
                 Text("Add a connection")
             } footer: {
-                Text("For apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.")
+                Text("Paste it into the app's bunker login.")
             }
             Section {
-                Button { makeBunker(tls: true) } label: { Label("Use from a web app in Safari (wss://)", systemImage: "safari") }
+                Button { makeBunker(tls: true) } label: { Label("Use from a web app in Safari", systemImage: "safari") }
                     .disabled(model.signer.ownerState == .none)
                 if bunkerTLS { bunkerRows }
                 if model.localCATrust == .trusted {
@@ -218,8 +210,6 @@ struct ConnectionsView: View {
                 } else if model.localCATrust != nil {
                     LocalCAGuideCard()
                 }
-            } footer: {
-                Text("Safari needs wss://. Install this iPhone's certificate once first.")
             }
             Section {
                 if groups.isEmpty {
@@ -330,10 +320,8 @@ struct ClientDetailView: View {
                 }
                 Text(ClientRow.usage(group)).font(.footnote).foregroundColor(.secondary)
             } footer: {
-                if group.first.origin != nil {
-                    Text("Safari reports the website; the page can't fake it.")
-                } else {
-                    Text("Not a website. The app's name isn't verified, so it is shown by its key.")
+                if group.first.origin == nil {
+                    Text("The app's name isn't verified.")
                 }
             }
             Section {
@@ -372,7 +360,7 @@ struct ClientDetailView: View {
             } header: {
                 Text("Allowed")
             } footer: {
-                Text("Swipe to remove. Remove “any kind” to allow only the kinds you add. nmesh's own kinds are never allowed.")
+                Text("Swipe to remove.")
             }
             if let error { Section { ErrorText(title: "Couldn't change the connections", detail: error) } }
             Section {
@@ -391,7 +379,7 @@ struct ClientDetailView: View {
                 presentation.wrappedValue.dismiss()
             }
         } message: {
-            Text("It can't ask this iPhone any more. To use it again, connect again with a new string.")
+            Text("To use it again, connect it again.")
         }
     }
 

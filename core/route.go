@@ -81,7 +81,7 @@ func (r *Roster) validateRoutes() error {
 	for _, rt := range r.Routes {
 		via := r.byName(rt.Via)
 		if via == nil {
-			return fmt.Errorf(T("経路の端末が名簿にありません: %s"), rt.Via)
+			return fmt.Errorf(T("端末がありません: %s"), rt.Via)
 		}
 		if seenVia[strings.ToLower(via.Name)] {
 			return fmt.Errorf(T("経路の端末が重複: %s"), via.Name)
@@ -199,7 +199,7 @@ func AdminRouteAdd(dir, via string, cidrs, dnsSuffixes, users []string) (*AdminR
 		}
 		um := r.byName(u)
 		if um == nil {
-			return nil, fmt.Errorf(T("users の端末が名簿にありません: %s"), u)
+			return nil, fmt.Errorf(T("端末がありません: %s"), u)
 		}
 		if um.Pubkey == vm.Pubkey {
 			return nil, fmt.Errorf(T("%s は経路を通す端末なので users に入れられません"), um.Name)

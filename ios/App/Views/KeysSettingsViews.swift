@@ -24,17 +24,15 @@ struct KeysView: View {
                 switch model.signer.ownerState {
                 case .ready(let npub):
                     CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Text("Saved only in this iPhone's Keychain (not synced, not backed up).").font(.footnote).foregroundColor(.secondary)
-                    Button("Remove the owner key", role: .destructive) { confirmRemove = true }
+                    Button("Remove the key", role: .destructive) { confirmRemove = true }
                 case .none:
-                    Text("No owner key yet. You need it to create a network and to sign as the owner.").foregroundColor(.secondary)
                     Button { importing = true } label: { Label("Import nsec or ncryptsec", systemImage: "square.and.arrow.down") }
                 }
                 if let error { ErrorText(title: "Couldn't change the owner key", detail: error) }
             } header: {
-                Text("Owner key")
+                Text("Nostr key")
             } footer: {
-                Text("Your Nostr key. nmesh doesn't create or export it: keep your own backup outside nmesh.")
+                Text("Kept only on this iPhone. Keep your own backup.")
             }
             Section {
                 if !model.joined {
@@ -47,29 +45,25 @@ struct KeysView: View {
                 }
                 NavigationLink(destination: ConnectionsView()) {
                     HStack {
-                        Text("Signer (NIP-46)")
+                        Text("Signer")
                         Spacer()
                         Text("Connections").foregroundColor(.secondary)
                     }
                 }
-            } footer: {
-                Text("Apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.")
             }
             // 端末の鍵はネットワークごと（§21.1）。2つ以上なら、各ネットワークの詳細に出す
             if model.networks.count == 1, let e = model.networks.first {
                 Section {
-                    CopyRow(title: "Device key", value: e.device_npub, display: shortKey(e.device_npub))
-                } footer: {
-                    Text("The key on the member list. Separate from the owner key.")
+                    CopyRow(title: "This device's ID", value: e.device_npub, display: shortKey(e.device_npub))
                 }
             }
         }
         .navigationTitle(Text("Keys"))
         .sheet(isPresented: $importing) { OwnerImportView(done: { importing = false }) }
-        .confirmationDialog(Text("Remove the owner key?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+        .confirmationDialog(Text("Remove the key?"), isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { await model.removeOwnerKey() } }
         } message: {
-            Text("Apps can't sign with it any more. Keep your own backup of the key.")
+            Text("Apps can no longer sign with it.")
         }
     }
 }
@@ -97,8 +91,6 @@ struct OwnerImportView: View {
                     if isEncrypted {
                         SecureField("Passphrase", text: $passphrase)
                     }
-                } footer: {
-                    Text("Stored only in this iPhone's Keychain. It is never synced, logged, sent or exported.")
                 }
                 if let preview {
                     Section {
@@ -106,12 +98,12 @@ struct OwnerImportView: View {
                     } header: {
                         Text("This key")
                     } footer: {
-                        Text("Check that this is your npub before saving.")
+                        Text("Check that this is your npub.")
                     }
                 }
                 if let error { Section { ErrorText(title: "Couldn't read the key", detail: error) } }
             }
-            .navigationTitle(Text("Import the owner key"))
+            .navigationTitle(Text("Import your Nostr key"))
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: secret) { _ in check() }
             .onChange(of: passphrase) { _ in preview = nil }
@@ -196,8 +188,6 @@ struct SettingsView: View {
                         }
                 } header: {
                     Text("Notifications")
-                } footer: {
-                    Text("Notifies when a device has been unreachable for more than 3 minutes, and when the VPN stops by itself. Not while this iPhone has no network.")
                 }
                 Section {
                     // リレーと CA はネットワークごと。2つ以上なら、各ネットワークの詳細に出す
@@ -210,7 +200,7 @@ struct SettingsView: View {
                             }
                         }
                         if model.roster?.ca != nil {
-                            NavigationLink(destination: CAGuideView()) { Text("Open in Safari (certificate)") }
+                            NavigationLink(destination: CAGuideView()) { Text("Certificate for Safari") }
                         }
                     }
                     NavigationLink(destination: LogsView()) { Text("Logs") }
@@ -220,7 +210,7 @@ struct SettingsView: View {
                         Button("Leave the network", role: .destructive) { confirmLeave = true }
                     } footer: {
                         if model.isAdmin {
-                            Text("This device is the admin. If it leaves, nobody can manage this network any more.")
+                            Text("Nobody can manage this network after you leave.")
                         }
                     }
                 }
@@ -245,7 +235,7 @@ struct SettingsView: View {
                     }
                 }
             } message: {
-                Text("This network's keys and member list are deleted from this device. To come back, you need a new invite.")
+                Text("Access is removed. You'll need a new invite to come back.")
             }
         }
         .navigationViewStyle(.stack)
@@ -263,8 +253,6 @@ struct RelaysView: View {
         List {
             Section {
                 ForEach(relays, id: \.self) { Text($0).font(.system(.body, design: .monospaced)) }
-            } footer: {
-                Text("Relays come from the invite.")
             }
         }
         .navigationTitle(Text("Relays"))

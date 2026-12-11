@@ -57,16 +57,6 @@
         }
       }
     },
-    "1. Show this QR to the admin so they can add you": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1. 管理者にこの QR を見せて、追加してもらう"
-          }
-        }
-      }
-    },
     "1. The other device's ID": {
       "localizations": {
         "ja": {
@@ -113,26 +103,6 @@
     "80": {
       "shouldTranslate": false
     },
-    "A key only for this device. It goes on the member list.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名簿に載る、この端末だけの鍵です。"
-          }
-        }
-      }
-    },
-    "A new ID for this network. Each network gets its own key for this device.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このネットワーク用の新しい ID です。この端末の鍵は、ネットワークごとに別です。"
-          }
-        }
-      }
-    },
     "Add": {
       "localizations": {
         "ja": {
@@ -169,26 +139,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ほかの端末を追加"
-          }
-        }
-      }
-    },
-    "Added, but turned off: up to %lld networks can be on at the same time. Turn another one off first.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "足しましたが、オフにしてあります。同時にオンにできるのは %lld 個までです。先にほかのネットワークをオフにしてください。"
-          }
-        }
-      }
-    },
-    "The admin devices sign the member list.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理者の端末が名簿に署名します。"
           }
         }
       }
@@ -249,16 +199,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "キャンセル"
-          }
-        }
-      }
-    },
-    "Check that you know the owner's npub.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "持ち主の npub が、知っている相手か確かめてください。"
           }
         }
       }
@@ -329,16 +269,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ネットワークを作れませんでした"
-          }
-        }
-      }
-    },
-    "Couldn't create this device's key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の鍵を作れませんでした"
           }
         }
       }
@@ -433,36 +363,6 @@
         }
       }
     },
-    "Delete": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除"
-          }
-        }
-      }
-    },
-    "Device ID": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端末 ID"
-          }
-        }
-      }
-    },
-    "Device key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の鍵"
-          }
-        }
-      }
-    },
     "Devices": {
       "localizations": {
         "ja": {
@@ -503,38 +403,8 @@
         }
       }
     },
-    "For https, first trust this network's certificate: the card on the network's screen.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "https で開くには、先にこのネットワークの証明書を信頼してください（ネットワークの画面のカード）。"
-          }
-        }
-      }
-    },
     "IP": {
       "shouldTranslate": false
-    },
-    "In Debug builds, use the Debug tab to run the mesh inside the app.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debug ビルドでは、「デバッグ」タブでアプリの中でメッシュを動かせます。"
-          }
-        }
-      }
-    },
-    "Invites can also be opened as a link (nmesh://invite/…). They are passed by hand, not through Nostr.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "招待はリンク（nmesh://invite/…）でも開けます。招待は Nostr を通さずに渡します。"
-          }
-        }
-      }
     },
     "Join": {
       "localizations": {
@@ -592,16 +462,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "抜ける"
-          }
-        }
-      }
-    },
-    "Leave empty to use the default: <network>.<first 8 characters of the owner npub>.nostr": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空なら既定：<ネットワーク名>.<持ち主の npub の先頭8文字>.nostr"
           }
         }
       }
@@ -806,42 +666,12 @@
         }
       }
     },
-    "Other devices in this network can't reach this iPhone.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このネットワークのほかの端末から、この iPhone へは届きません。"
-          }
-        }
-      }
-    },
     "Owner": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "持ち主"
-          }
-        }
-      }
-    },
-    "Owner key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵"
-          }
-        }
-      }
-    },
-    "Pass the invite by QR, AirDrop or Messages. It is not sent through Nostr. Anyone with it can read the network until the next key change.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "招待は QR か、AirDrop・メッセージなどで渡します（Nostr は通しません）。招待を持つ人は、次に鍵を新しくするまでネットワークの包みを開けます。"
           }
         }
       }
@@ -916,16 +746,6 @@
         }
       }
     },
-    "Relays come from the invite.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "リレーは招待に入っていたものです。"
-          }
-        }
-      }
-    },
     "Remove": {
       "localizations": {
         "ja": {
@@ -942,16 +762,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ を外しますか？"
-          }
-        }
-      }
-    },
-    "Member list version": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名簿の版"
           }
         }
       }
@@ -1006,16 +816,6 @@
         }
       }
     },
-    "Set up the owner key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を用意する"
-          }
-        }
-      }
-    },
     "Settings": {
       "localizations": {
         "ja": {
@@ -1056,32 +856,12 @@
         }
       }
     },
-    "Signer (NIP-46)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "署名役（NIP-46）"
-          }
-        }
-      }
-    },
     "Status": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "状態"
-          }
-        }
-      }
-    },
-    "The address range is picked at random (a 10.x.0.0/16 that doesn't overlap your other networks or this iPhone's Wi-Fi).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アドレスの範囲は乱数で選びます（ほかのネットワークや、この iPhone の Wi-Fi と重ならない 10.x.0.0/16）。"
           }
         }
       }
@@ -1096,92 +876,12 @@
         }
       }
     },
-    "The VPN can't run in the Simulator. It needs a real device and an app signed with a paid developer account.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "シミュレータでは VPN を動かせません。実機と、有料の開発者アカウントでの署名が必要です。"
-          }
-        }
-      }
-    },
-    "The device is cut off right away and does not get the new network key.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "すぐに切り離され、新しいネットワーク鍵は届きません。"
-          }
-        }
-      }
-    },
-    "The key on the member list. Separate from the owner key.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名簿に載る鍵。本人の鍵とは別です。"
-          }
-        }
-      }
-    },
     "This device": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "この端末"
-          }
-        }
-      }
-    },
-    "This device becomes the admin device of the network.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末が、ネットワークの管理者の端末になります。"
-          }
-        }
-      }
-    },
-    "This device has a separate key in each network, so networks can't link it by key.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の鍵はネットワークごとに別なので、鍵からネットワークどうしを結びつけることはできません。"
-          }
-        }
-      }
-    },
-    "This device has no camera (for example, the Simulator).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末にはカメラがありません（シミュレータなど）。"
-          }
-        }
-      }
-    },
-    "This device is the admin. If it leaves, nobody can manage this network any more.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末は管理者です。抜けると、このネットワークを管理できる端末がなくなります。"
-          }
-        }
-      }
-    },
-    "This device's key was created": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この端末の鍵を作りました"
           }
         }
       }
@@ -1266,52 +966,12 @@
         }
       }
     },
-    "This network's keys and member list are deleted from this device. Other networks keep running. To come back, you need a new invite.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このネットワークの鍵と名簿を、この端末から消します。ほかのネットワークは動き続けます。戻るには、新しい招待が必要です。"
-          }
-        }
-      }
-    },
-    "This network's keys and member list are deleted from this device. To come back, you need a new invite.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このネットワークの鍵と名簿を、この端末から消します。戻るには、新しい招待が必要です。"
-          }
-        }
-      }
-    },
-    "To create a network, you need the owner key (a Nostr key).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ネットワークを作るには、本人の鍵（Nostr の鍵）が必要です"
-          }
-        }
-      }
-    },
     "Turn on": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "オンにする"
-          }
-        }
-      }
-    },
-    "Up to %lld networks can be on at the same time. Each network is separate: devices in one can't see the others.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同時にオンにできるのは %lld 個までです。ネットワークどうしは別々で、ほかのネットワークの端末は見えません。"
           }
         }
       }
@@ -1346,16 +1006,6 @@
         }
       }
     },
-    "Waiting for the member list…": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名簿を待っています…"
-          }
-        }
-      }
-    },
     "Warning": {
       "localizations": {
         "ja": {
@@ -1376,16 +1026,6 @@
         }
       }
     },
-    "Your other networks keep running.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかのネットワークは動き続けます。"
-          }
-        }
-      }
-    },
     "Your own private network, with no central server.": {
       "localizations": {
         "ja": {
@@ -1399,31 +1039,11 @@
     "home": {
       "shouldTranslate": false
     },
-    "iOS asks once to add a VPN configuration.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「参加」を押すと、iOS の VPN 構成の追加のダイアログが1回だけ出ます。"
-          }
-        }
-      }
-    },
     "ipad": {
       "shouldTranslate": false
     },
     "iphone": {
       "shouldTranslate": false
-    },
-    "key generation %lld": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "鍵の世代 %lld"
-          }
-        }
-      }
     },
     "nmesh://invite/…": {
       "shouldTranslate": false
@@ -1432,9 +1052,6 @@
       "shouldTranslate": false
     },
     "npub1…": {
-      "shouldTranslate": false
-    },
-    "nsec1…": {
       "shouldTranslate": false
     },
     "·": {
@@ -1456,26 +1073,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "許可"
-          }
-        }
-      }
-    },
-    "Check that this is your npub before saving.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存する前に、自分の npub か確かめてください。"
-          }
-        }
-      }
-    },
-    "Client": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "頼む側"
           }
         }
       }
@@ -1570,16 +1167,6 @@
         }
       }
     },
-    "Expires": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "期限"
-          }
-        }
-      }
-    },
     "From": {
       "localizations": {
         "ja": {
@@ -1610,36 +1197,6 @@
         }
       }
     },
-    "Import the owner key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を取り込む"
-          }
-        }
-      }
-    },
-    "Import the owner key first (Keys).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先に本人の鍵を取り込んでください（鍵のタブ）。"
-          }
-        }
-      }
-    },
-    "It can't ask this iPhone any more. To use it again, connect again with a new string.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone に頼めなくなります。また使うときは、新しい文字列でつなぎ直します。"
-          }
-        }
-      }
-    },
     "Kind": {
       "localizations": {
         "ja": {
@@ -1660,16 +1217,6 @@
         }
       }
     },
-    "Log in to a web service (HTTP auth)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "web サービスへのログイン（HTTP 認証）"
-          }
-        }
-      }
-    },
     "Method": {
       "localizations": {
         "ja": {
@@ -1686,16 +1233,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "まだつなぎ先はありません。"
-          }
-        }
-      }
-    },
-    "No owner key yet. You need it to create a network and to sign as the owner.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵はまだありません。ネットワークを作るときと、持ち主として署名するときに要ります。"
           }
         }
       }
@@ -1726,16 +1263,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "リレー"
-          }
-        }
-      }
-    },
-    "Revoke": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外す"
           }
         }
       }
@@ -1806,16 +1333,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "頼んでいるのは"
-          }
-        }
-      }
-    },
-    "Your Nostr key. nmesh doesn't create or export it: keep your own backup outside nmesh.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あなたの Nostr の鍵です。nmesh は作らず、書き出しもしません。控えは nmesh の外で持っていてください。"
           }
         }
       }
@@ -1950,16 +1467,6 @@
         }
       }
     },
-    "Remove the owner key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を消す"
-          }
-        }
-      }
-    },
     "The request expired.": {
       "localizations": {
         "ja": {
@@ -1979,12 +1486,6 @@
           }
         }
       }
-    },
-    "%@  %@": {
-      "shouldTranslate": false
-    },
-    "%lld.": {
-      "shouldTranslate": false
     },
     "bunker://": {
       "shouldTranslate": false
@@ -2022,16 +1523,6 @@
         }
       }
     },
-    "An app on this iPhone (not a website)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone のアプリ（web サイトではない）"
-          }
-        }
-      }
-    },
     "App": {
       "localizations": {
         "ja": {
@@ -2048,16 +1539,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "この iPhone のアプリ"
-          }
-        }
-      }
-    },
-    "Apps can't sign with it any more. Keep your own backup of the key.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アプリはもうこの鍵で署名できません。鍵のバックアップはご自分で取っておいてください。"
           }
         }
       }
@@ -2112,16 +1593,6 @@
         }
       }
     },
-    "Each request asks you here first.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "依頼のたびに、ここで確かめます。"
-          }
-        }
-      }
-    },
     "Encrypt messages": {
       "localizations": {
         "ja": {
@@ -2152,16 +1623,6 @@
         }
       }
     },
-    "Not a website. The app's name isn't verified, so it is shown by its key.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "web サイトではありません。アプリの名前は確かめられない（自己申告）ので、鍵で表示します。"
-          }
-        }
-      }
-    },
     "Not used yet": {
       "localizations": {
         "ja": {
@@ -2188,36 +1649,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "決まり"
-          }
-        }
-      }
-    },
-    "Remove the owner key?": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本人の鍵を消しますか？"
-          }
-        }
-      }
-    },
-    "Safari reports the website; the page can't fake it.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "web サイトは Safari が知らせるもので、ページは偽れません。"
-          }
-        }
-      }
-    },
-    "Saved only in this iPhone's Keychain (not synced, not backed up).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone の Keychain だけに保存（同期・バックアップしない）。"
           }
         }
       }
@@ -2258,26 +1689,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "署名役を動かす"
-          }
-        }
-      }
-    },
-    "Stored only in this iPhone's Keychain. It is never synced, logged, sent or exported.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone の Keychain だけに保存します。同期・ログ・送信・書き出しはしません。"
-          }
-        }
-      }
-    },
-    "Swipe to remove. Remove “any kind” to allow only the kinds you add. nmesh's own kinds are never allowed.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スワイプで外せます。「どの kind も」を外すと、足した kind だけを許します。nmesh の kind は許しません。"
           }
         }
       }
@@ -2332,16 +1743,6 @@
         }
       }
     },
-    "You can change this or disconnect later in Connections.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あとで「つなぎ先」で変えたり外したりできます。"
-          }
-        }
-      }
-    },
     "2. Install it in Settings": {
       "localizations": {
         "ja": {
@@ -2358,26 +1759,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "3. 証明書信頼設定"
-          }
-        }
-      }
-    },
-    "Certificate Trust Settings is at the very bottom of About.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「証明書信頼設定」は「情報」のいちばん下にあります。"
-          }
-        }
-      }
-    },
-    "Check that it is the same as the fingerprint on the admin device's screen (on a Mac: nmesh ca show; on an iPhone: the Admin tab). Tap the fingerprint to see all of it.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理者の端末の画面の指紋と同じか確かめてください（Mac なら nmesh ca show、iPhone なら「管理」タブ）。指紋を押すと全部を出します。"
           }
         }
       }
@@ -2422,72 +1803,12 @@
         }
       }
     },
-    "For https, first trust this network's certificate: the card on the Devices screen.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "https で開くには、先にこのネットワークの証明書を信頼してください（端末の画面のカードから）。"
-          }
-        }
-      }
-    },
-    "If Safari doesn't show it: save the profile to Files instead": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で出ないとき：プロファイルを「ファイル」に保存する"
-          }
-        }
-      }
-    },
-    "It only works for names under %@ (and %@). It cannot make certificates for any other site.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ の名前（と %2$@）にしか使えません。ほかのサイトの証明書は作れません。"
-          }
-        }
-      }
-    },
-    "It only works for names under %@. It cannot make certificates for any other site.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ の名前にしか使えません。ほかのサイトの証明書は作れません。"
-          }
-        }
-      }
-    },
     "Made on": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "作った端末"
-          }
-        }
-      }
-    },
-    "Make devices open in Safari (once)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で開けるようにする（最初に1回）"
-          }
-        }
-      }
-    },
-    "Members check this on their iPhone before trusting the certificate.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メンバーは、証明書を信頼する前に、iPhone の画面でこの指紋と同じか確かめます。"
           }
         }
       }
@@ -2512,102 +1833,12 @@
         }
       }
     },
-    "Open in Safari (certificate)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari で開けるようにする（証明書）"
-          }
-        }
-      }
-    },
-    "Safari can then open https://<device>.%@/ of this network, for example a Mac running Mac Window Remote.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これで Safari から、このネットワークの https://<端末>.%@/ を開けます（例：Mac Window Remote の Mac）。"
-          }
-        }
-      }
-    },
-    "Tap the button. Safari opens and asks about a configuration profile: tap “Allow”. iOS says “Profile Downloaded”. Tap “Close”, then come back here.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ボタンを押すと Safari が開き、構成プロファイルのダウンロードを聞かれます。「許可」を押すと「プロファイルがダウンロードされました」と出ます。「閉じる」を押して、ここへ戻ってください。"
-          }
-        }
-      }
-    },
-    "This certificate was made by the network admin's device (%@) for this network only. It is not built into the app.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この証明書は、このネットワークの管理者の端末（%@）が、このネットワークのために作ったものです。アプリに最初から入っているものではありません。"
-          }
-        }
-      }
-    },
     "This network has no certificate yet": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "このネットワークには、まだ証明書がありません"
-          }
-        }
-      }
-    },
-    "Trust this network's certificate so https://<device>.<domain>/ opens without warnings.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このネットワークの証明書を信頼すると、https://<端末>.<ドメイン>/ を警告なしで開けます。"
-          }
-        }
-      }
-    },
-    "What this certificate is": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この証明書について"
-          }
-        }
-      }
-    },
-    "the admin's device": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理者の端末"
-          }
-        }
-      }
-    },
-    "Use from Safari web apps (once)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリから使う（最初に1回）"
-          }
-        }
-      }
-    },
-    "To use this from web apps in Safari, install this certificate once first.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリから使うには、最初に1回この証明書を入れます"
           }
         }
       }
@@ -2622,72 +1853,12 @@
         }
       }
     },
-    "nmesh made this certificate on this iPhone. It is not built into the app and never leaves this iPhone.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この証明書は、nmesh がこの iPhone の上で作ったものです。アプリに入っているものではなく、この iPhone の外には出ません。"
-          }
-        }
-      }
-    },
-    "It only works for 127.0.0.1 and localhost (this iPhone itself). It cannot make certificates for any other site.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "127.0.0.1 と localhost（この iPhone 自身）にだけ使えます。ほかのサイトの証明書は作れません。"
-          }
-        }
-      }
-    },
-    "Settings shows the same name when you install it. Tap the fingerprint to see all of it.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "インストールするとき、設定にも同じ名前が出ます。指紋をタップすると全部を表示します。"
-          }
-        }
-      }
-    },
     "1. Download the profile": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "1. プロファイルをダウンロード"
-          }
-        }
-      }
-    },
-    "Both steps are needed: install it (2) and turn on trust (3).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "インストールと信頼設定の両方が必要です（2 と 3）。"
-          }
-        }
-      }
-    },
-    "But %@ didn't answer. Turn on the VPN and check that the device serves https.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ただ、%@ から答えがありません。VPN をオンにして、その端末が https を出しているか確かめてください。"
-          }
-        }
-      }
-    },
-    "But the signer didn't answer. Turn on nmesh (VPN) and check again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ただ、署名役から答えがありません。nmesh（VPN）をオンにして、もう一度確かめてください。"
           }
         }
       }
@@ -2708,16 +1879,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "もう一度確かめる"
-          }
-        }
-      }
-    },
-    "Checked automatically when you come back to nmesh.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "nmesh に戻ると、自動で確かめます。"
           }
         }
       }
@@ -2752,26 +1913,6 @@
         }
       }
     },
-    "For apps on this iPhone. Paste it into the app's NIP-46 (bunker) login.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone のアプリ向け。アプリの NIP-46（bunker）のログインに貼り付けます。"
-          }
-        }
-      }
-    },
-    "General → About → Certificate Trust Settings → turn on **%@**": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一般 → 情報 → 証明書信頼設定 → **%@** をオン"
-          }
-        }
-      }
-    },
     "Not yet": {
       "localizations": {
         "ja": {
@@ -2782,52 +1923,12 @@
         }
       }
     },
-    "Open the Settings app → General → VPN & Device Management → Downloaded profile **%@** → Install": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定アプリを開く → 一般 → VPN とデバイス管理 → ダウンロード済みのプロファイル「**%@**」→ インストール"
-          }
-        }
-      }
-    },
-    "Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers 127.0.0.1 and localhost (see above).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダウンロードの直後は、設定アプリのいちばん上にも「プロファイルがダウンロードされました」が出ます。パスコードを聞かれ、ルート証明書の注意が出ます。この証明書は 127.0.0.1 と localhost だけのものです（上を参照）。"
-          }
-        }
-      }
-    },
-    "Right after downloading, Settings also shows “Profile Downloaded” near the top. iOS asks for the passcode and warns about root certificates. This certificate only covers this network's names (see above).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダウンロードの直後は、設定アプリのいちばん上にも「プロファイルがダウンロードされました」が出ます。パスコードを聞かれ、ルート証明書の注意が出ます。この証明書は、このネットワークの名前にしか使えません（上を参照）。"
-          }
-        }
-      }
-    },
     "Safari can open https://%@/.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "Safari で https://%@/ を開けます。"
-          }
-        }
-      }
-    },
-    "Safari needs wss://. Install this iPhone's certificate once first.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari では wss:// が要ります。最初に 1 回、この iPhone の証明書を入れます。"
           }
         }
       }
@@ -2852,36 +1953,6 @@
         }
       }
     },
-    "Use from a web app in Safari (wss://)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safari のウェブアプリで使う（wss://）"
-          }
-        }
-      }
-    },
-    "Use from an app (ws://, no certificate)": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アプリで使う（ws://、証明書いらない）"
-          }
-        }
-      }
-    },
-    "Web apps in Safari can then connect to the signer at wss://127.0.0.1:%lld. Apps don't need this: they use ws://127.0.0.1:%lld.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入れると、Safari のウェブアプリが wss://127.0.0.1:%1$lld の署名役につなげます。アプリには要りません（ws://127.0.0.1:%2$lld）。"
-          }
-        }
-      }
-    },
     "Web apps in Safari can use %@.": {
       "localizations": {
         "ja": {
@@ -2892,42 +1963,12 @@
         }
       }
     },
-    "Lost connection to %@": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ と切れました"
-          }
-        }
-      }
-    },
-    "Connected to %@ again": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ とつながりました"
-          }
-        }
-      }
-    },
     "The nmesh VPN stopped": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "nmesh の VPN が止まりました"
-          }
-        }
-      }
-    },
-    "Notifies when a device has been unreachable for more than 3 minutes, and when the VPN stops by itself. Not while this iPhone has no network.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかの端末と 3 分以上つながらないときと、VPN が勝手に止まったときに知らせます。この iPhone がネットワークにつながっていない間は知らせません。"
           }
         }
       }
@@ -2958,16 +1999,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "届いてよい端末"
-          }
-        }
-      }
-    },
-    "Two devices connect only if each allows the other. Every device enforces this for itself.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2台は、お互いに相手を許しているときだけつながります。どの端末も自分でこれを守ります。"
           }
         }
       }
@@ -3022,16 +2053,6 @@
         }
       }
     },
-    "Members reach other networks (a tailnet, a home LAN) through a device. Targets see that device's address.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "端末を通して、ほかのネットワーク（tailnet や家の LAN）へ届きます。相手からは、その端末のアドレスに見えます。"
-          }
-        }
-      }
-    },
     "Choose…": {
       "localizations": {
         "ja": {
@@ -3052,16 +2073,6 @@
         }
       }
     },
-    "The device must run nmesh on a Mac or Linux (not an iPhone) and be able to reach the network itself.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac か Linux で動く nmesh の端末（iPhone は不可）で、その端末から相手のネットワークへ届く必要があります。"
-          }
-        }
-      }
-    },
     "Address ranges": {
       "localizations": {
         "ja": {
@@ -3072,32 +2083,12 @@
         }
       }
     },
-    "100.64.0.0/10 is a Tailscale tailnet.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "100.64.0.0/10 は Tailscale の tailnet です。"
-          }
-        }
-      }
-    },
     "Names (optional)": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "名前（省略可）"
-          }
-        }
-      }
-    },
-    "Names ending with these are looked up by the device (for a tailnet: ts.net).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これで終わる名前は、その端末が引きます（tailnet なら ts.net）。"
           }
         }
       }
@@ -3118,16 +2109,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "使える端末"
-          }
-        }
-      }
-    },
-    "Otherwise, every device that can reach all devices. A device must also be allowed to reach the device it goes through.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オフなら、すべての端末に届く端末が使えます。どの端末も、通す端末に届いてよいことが必要です。"
           }
         }
       }
@@ -3178,22 +2159,422 @@
     "ts.net": {
       "shouldTranslate": false
     },
-    "Apps and websites on this iPhone can sign with your Nostr key. No network needed.": {
+    "In Debug builds, use the Debug tab.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この iPhone のアプリや web サイトが、あなたの Nostr の鍵で署名できます。ネットワークはいりません。"
+            "value": "Debug ビルドでは「デバッグ」タブを使います。"
           }
         }
       }
     },
-    "Apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.": {
+    "Certificate for Safari": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この iPhone のアプリや web サイトが nmesh に署名を頼めます。アプリごとに 1 回だけ許します。VPN がオンの間は、後ろでも動きます。"
+            "value": "Safari 用の証明書"
+          }
+        }
+      }
+    },
+    "This device's ID": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末の ID"
+          }
+        }
+      }
+    },
+    "Nobody can manage this network after you leave.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抜けると、このネットワークを管理できる人がいなくなります。"
+          }
+        }
+      }
+    },
+    "For https, trust the certificate first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https で開くには、先に証明書を信頼してください。"
+          }
+        }
+      }
+    },
+    "Reach other networks through a device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末を通して、ほかのネットワークへ届きます。"
+          }
+        }
+      }
+    },
+    "It loses access right away.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すぐに使えなくなります。"
+          }
+        }
+      }
+    },
+    "Anyone with this invite can join. Pass it privately.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "招待を持つ人は誰でも参加できます。人に見せずに渡してください。"
+          }
+        }
+      }
+    },
+    "A Mac or Linux device that can reach those addresses.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのアドレスへ届く Mac か Linux の端末。"
+          }
+        }
+      }
+    },
+    "Import your Nostr key": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr の鍵を取り込む"
+          }
+        }
+      }
+    },
+    "Domain (optional)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ドメイン（省略可）"
+          }
+        }
+      }
+    },
+    "Couldn't create this device's ID": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末の ID を作れませんでした"
+          }
+        }
+      }
+    },
+    "1. Show this to the admin": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 管理者に見せる"
+          }
+        }
+      }
+    },
+    "Added but off: only %lld networks can be on at once.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加しましたが、オフです。同時にオンにできるのは %lld 個までです。"
+          }
+        }
+      }
+    },
+    "Remove the key": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鍵を消す"
+          }
+        }
+      }
+    },
+    "Nostr key": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr の鍵"
+          }
+        }
+      }
+    },
+    "Kept only on this iPhone. Keep your own backup.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone にだけ保存します。控えはご自分で持っていてください。"
+          }
+        }
+      }
+    },
+    "Remove the key?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鍵を消しますか？"
+          }
+        }
+      }
+    },
+    "Apps can no longer sign with it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリはこの鍵で署名できなくなります。"
+          }
+        }
+      }
+    },
+    "Check that this is your npub.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分の npub か確かめてください。"
+          }
+        }
+      }
+    },
+    "The app's name isn't verified.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリの名前は確かめられていません。"
+          }
+        }
+      }
+    },
+    "Swipe to remove.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スワイプで外せます。"
+          }
+        }
+      }
+    },
+    "Import your Nostr key first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に Nostr の鍵を取り込んでください。"
+          }
+        }
+      }
+    },
+    "Use from an app": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリで使う"
+          }
+        }
+      }
+    },
+    "Paste it into the app's bunker login.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリの bunker ログインに貼り付けます。"
+          }
+        }
+      }
+    },
+    "Use from a web app in Safari": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari のウェブアプリで使う"
+          }
+        }
+      }
+    },
+    "To use it again, connect it again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "また使うには、つなぎ直してください。"
+          }
+        }
+      }
+    },
+    "Open devices in Safari": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari で端末を開く"
+          }
+        }
+      }
+    },
+    "Use from Safari web apps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari のウェブアプリから使う"
+          }
+        }
+      }
+    },
+    "Check that it matches the admin's screen.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者の画面と同じか確かめてください"
+          }
+        }
+      }
+    },
+    "In Safari, tap “Allow”, then come back.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari で「許可」を押して、ここへ戻ります。"
+          }
+        }
+      }
+    },
+    "Save the profile to Files instead": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代わりに「ファイル」に保存する"
+          }
+        }
+      }
+    },
+    "Settings → General → VPN & Device Management → **%@** → Install": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 → 一般 → VPN とデバイス管理 → **%@** → インストール"
+          }
+        }
+      }
+    },
+    "Settings → General → About → Certificate Trust Settings → turn on **%@**": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 → 一般 → 情報 → 証明書信頼設定 → **%@** をオン"
+          }
+        }
+      }
+    },
+    "Do steps 2 and 3.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 と 3 を済ませてください。"
+          }
+        }
+      }
+    },
+    "The signer didn't answer. Turn on the VPN.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名役が答えません。VPN をオンにしてください。"
+          }
+        }
+      }
+    },
+    "%@ didn't answer. Turn on the VPN.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ が答えません。VPN をオンにしてください。"
+          }
+        }
+      }
+    },
+    "This device has no camera.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末にはカメラがありません。"
+          }
+        }
+      }
+    },
+    "The VPN can't run in the Simulator.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シミュレータでは VPN を動かせません。"
+          }
+        }
+      }
+    },
+    "Access is removed. You'll need a new invite to come back.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末からは使えなくなります。戻るには新しい招待が必要です。"
+          }
+        }
+      }
+    },
+    "Signer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名役"
+          }
+        }
+      }
+    },
+    "Log in to a web service": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "web サービスへのログイン"
           }
         }
       }

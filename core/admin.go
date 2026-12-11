@@ -95,7 +95,7 @@ func checkReach(r *Roster, reach []string) ([]string, error) {
 		}
 		mem := r.byName(n)
 		if mem == nil {
-			return nil, fmt.Errorf(T("reach の端末が名簿にありません: %s"), n)
+			return nil, fmt.Errorf(T("端末がありません: %s"), n)
 		}
 		if !slices.Contains(out, mem.Name) {
 			out = append(out, mem.Name)
@@ -127,7 +127,7 @@ func AdminAdd(dir, pubkey, name string, reach []string) (*AdminResult, error) {
 		return nil, errors.New(T("端末の名前が必要です"))
 	}
 	if r.member(pub) != nil || r.byName(name) != nil {
-		return nil, errors.New(T("既に名簿にあります"))
+		return nil, errors.New(T("その端末か名前は既にあります"))
 	}
 	reach, err = checkReach(r, reach)
 	if err != nil {

@@ -89,7 +89,7 @@ struct VPNCard: View {
         if let p = tunnel.problem {
             ErrorText(title: p, detail: tunnel.problemDetail)
             #if DEBUG
-            Text("In Debug builds, use the Debug tab to run the mesh inside the app.")
+            Text("In Debug builds, use the Debug tab.")
                 .font(.footnote).foregroundColor(.secondary)
             #endif
         }
@@ -154,7 +154,6 @@ struct NetworkOffNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("This network is off").font(.body.weight(.semibold))
-            Text("Other devices in this network can't reach this iPhone.").font(.footnote).foregroundColor(.secondary)
             Button("Turn on") { Task { await model.setEnabled(net, on: true) } }
         }
     }
@@ -166,7 +165,7 @@ struct DevicesSection: View {
     var body: some View {
         Section {
             if model.deviceRows.isEmpty {
-                Text(model.roster == nil ? "Waiting for the member list…" : "No other devices yet.")
+                Text(model.roster == nil ? "Connecting…" : "No other devices yet.")
                     .foregroundColor(.secondary)
             }
             ForEach(model.deviceRows) { row in
@@ -205,8 +204,6 @@ struct NetworkListView: View {
                 }
             } header: {
                 Text("Networks")
-            } footer: {
-                Text("Up to \(NetworkLimits.maxEnabled) networks can be on at the same time. Each network is separate: devices in one can't see the others.")
             }
             if let e = model.networkError {
                 Section { ErrorText(title: "Couldn't change the network", detail: e) }
@@ -284,7 +281,7 @@ struct NetworkDetailView: View {
                         NavigationLink(destination: AdminView(embedded: true)) { Label("Manage this network", systemImage: "person.badge.key") }
                     }
                     if model.roster?.ca != nil {
-                        NavigationLink(destination: CAGuideView(net: net)) { Text("Open in Safari (certificate)") }
+                        NavigationLink(destination: CAGuideView(net: net)) { Text("Certificate for Safari") }
                     }
                     NavigationLink(destination: RelaysView(relays: model.info?.relays ?? [])) {
                         HStack {
@@ -296,16 +293,14 @@ struct NetworkDetailView: View {
                 }
                 Section {
                     if let me = model.info?.me { LabeledRow(title: "This device's name", value: me.name) }
-                    CopyRow(title: "Device key", value: e.device_npub, display: shortKey(e.device_npub))
+                    CopyRow(title: "This device's ID", value: e.device_npub, display: shortKey(e.device_npub))
                     LabeledRow(title: "Address range", value: model.roster?.cidr ?? e.cidr ?? "—")
-                } footer: {
-                    Text("This device has a separate key in each network, so networks can't link it by key.")
                 }
                 Section {
                     Button("Leave this network", role: .destructive) { confirmLeave = true }
                 } footer: {
                     if model.isAdmin {
-                        Text("This device is the admin. If it leaves, nobody can manage this network any more.")
+                        Text("Nobody can manage this network after you leave.")
                     }
                 }
                 if let error { Section { ErrorText(title: "Couldn't leave the network", detail: error) } }
@@ -326,7 +321,7 @@ struct NetworkDetailView: View {
                 }
             }
         } message: {
-            Text("This network's keys and member list are deleted from this device. Other networks keep running. To come back, you need a new invite.")
+            Text("Access is removed. You'll need a new invite to come back.")
         }
     }
 }
@@ -406,7 +401,7 @@ struct DeviceDetailView: View {
                 Text("Open in Safari")
             } footer: {
                 if model.roster?.ca != nil && model.caTrust != .trusted {
-                    Text("For https, first trust this network's certificate: the card on the network's screen.")
+                    Text("For https, trust the certificate first.")
                 }
             }
             if !shortcuts.isEmpty {
