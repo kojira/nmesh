@@ -139,6 +139,15 @@ Web apps in a browser (Safari, Chrome, etc.) use `wss://127.0.0.1:4870`, and fir
 
 For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CLI on Mac and Linux, the Mac service, and the iOS app are in real use; things may still change).
 
+## Using relays politely
+
+- The default relays (`wss://r.kojira.io`, `wss://x.kojira.io`, `wss://n.kojira.io`) are run by the author for nmesh and related apps: free, best-effort, no guarantee. For anything heavy or production, run your own relay and set it in `relays` in `config.json` (the iOS app only shows the relays, under Settings → Relays).
+- What nmesh sends: only ephemeral kind 21777 events, encrypted (the relay can't read names, IPs or keys). It queries on start, on network change, when a peer is lost (then every 5 minutes while one stays lost), on a poke and on key change, and answers other members' queries. Otherwise it only subscribes.
+- Reconnects back off from 1 s to 30 s with jitter. AUTH (NIP-42) uses a throwaway key, so relays don't learn the device's npub.
+- Please don't lower the backoff, restart in loops, add many relays you don't operate, or use public relays that don't want this traffic (check each relay's policy / NIP-11).
+- Running a relay for nmesh: accept ephemeral kind 21777 and don't store it. AUTH is optional.
+- Kind 24133 (NIP-46) only goes through the signer's local relay on 127.0.0.1, never public relays.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
