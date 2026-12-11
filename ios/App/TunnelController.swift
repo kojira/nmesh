@@ -149,7 +149,7 @@ final class TunnelController: ObservableObject {
 
     /// 往復の時間（ミリ秒）。拡張の答えは {"ms":…} か {"error":"…"}。
     func ping(_ to: String) async throws -> Double {
-        guard let d = await send("ping " + to) else { throw CoreError(detail: "VPN off") }
+        guard let d = await send("ping " + to) else { throw CoreError(detail: NSLocalizedString("VPN off", comment: "")) }
         let obj = try JSONSerialization.jsonObject(with: d) as? [String: Any]
         if let ms = obj?["ms"] as? Double { return ms }
         throw CoreError(detail: obj?["error"] as? String ?? "?")

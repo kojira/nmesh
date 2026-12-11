@@ -173,5 +173,5 @@ sleep 5
 check "rx.get(ip_b, 0) > $B_BEFORE" || fail "A をオフにしたら、B の ping が止まった"
 check "rx.get(ip_a, 0) <= $A_OFF + 1" || fail "A をオフにしても、A から ping が返る"
 echo "OK: A をオフにしても B の ping は続き、A へは届かない"
-grep -q '送り元の違うパケット' "$STATE/debug.log" && fail "送り元の違うパケットがあった（アプリの ping は宛先のネットワークの IP から送る）"
+grep -qE 'packet with the wrong source|送り元の違うパケット' "$STATE/debug.log" && fail "送り元の違うパケットがあった（アプリの ping は宛先のネットワークの IP から送る）"
 echo "完了"

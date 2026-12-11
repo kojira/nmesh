@@ -38,6 +38,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        CoreLanguage.apply()
         NmeshSetLogger(GoLogger(log: log, file: fileLog))
         NmeshSetMemoryLimit(Self.goMemoryLimitMB)
         signer.startLocal()

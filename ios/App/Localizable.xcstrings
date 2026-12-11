@@ -946,7 +946,7 @@
         }
       }
     },
-    "Roster version": {
+    "Member list version": {
       "localizations": {
         "ja": {
           "stringUnit": {
@@ -2952,7 +2952,7 @@
         }
       }
     },
-    "Reaches: %@": {
+    "Can reach: %@": {
       "localizations": {
         "ja": {
           "stringUnit": {
@@ -3142,7 +3142,7 @@
         }
       }
     },
-    "Otherwise, every device that can reach all devices. A device must also be allowed to reach the router device.": {
+    "Otherwise, every device that can reach all devices. A device must also be allowed to reach the device it goes through.": {
       "localizations": {
         "ja": {
           "stringUnit": {
@@ -3181,6 +3181,22 @@
           }
         }
       }
+    },
+    "Approve": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "署名する"
+          }
+        }
+      }
+    },
+    "100.64.0.0/10, 192.168.1.0/24": {
+      "shouldTranslate": false
+    },
+    "ts.net": {
+      "shouldTranslate": false
     }
   },
   "version": "1.0"

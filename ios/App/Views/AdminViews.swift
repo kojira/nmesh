@@ -25,7 +25,7 @@ struct AdminView: View {
                         if let owner = model.ownerNpub {
                             LabeledRow(title: "Owner", value: shortKey(owner))
                         }
-                        LabeledRow(title: "Roster version", value: "v\(r.version) · \(gen)")
+                        LabeledRow(title: "Member list version", value: "v\(r.version) · \(gen)")
                     }
                     Section {
                         NavigationLink(destination: AddDeviceView()) { Label("Add a device", systemImage: "plus") }
@@ -89,7 +89,7 @@ struct AdminView: View {
                                         Text(m.name)
                                         Text(verbatim: m.ip).font(.footnote).foregroundColor(.secondary)
                                         if let reach = m.reach, !reach.isEmpty {
-                                            Text("Reaches: \(reach.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
+                                            Text("Can reach: \(reach.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
                                         }
                                     }
                                 }
@@ -340,7 +340,7 @@ struct RouteEditView: View {
             } header: {
                 Text("Who can use it")
             } footer: {
-                Text("Otherwise, every device that can reach all devices. A device must also be allowed to reach the router device.")
+                Text("Otherwise, every device that can reach all devices. A device must also be allowed to reach the device it goes through.")
             }
             Section {
                 Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }

@@ -75,7 +75,10 @@ enum Demo {
                 if screen == .add { addDeviceID = try Demo.randomNpub() }
                 if screen == .logs {
                     let log = LogFile(StateDirectory.logFile("tunnel.log"))
-                    for l in ["起動: packetflow", "名簿 v12 を適用（メンバー 5）", "mac-a: ハンドシェイク", "linux-box: ハンドシェイク"] { log.append(l) }
+                    let lines = CoreLanguage.current == "ja"
+                        ? ["起動: packetflow", "名簿 v12 を適用（メンバー 5）", "mac-a: ハンドシェイク", "linux-box: ハンドシェイク"]
+                        : ["start: packetflow", "Applied member list v12 (5 members)", "mac-a: handshake", "linux-box: handshake"]
+                    for l in lines { log.append(l) }
                 }
             }
             model.setDemo(device: device, status: status, owner: ownerShown, ping: ping)

@@ -1,28 +1,49 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "CFBundleDisplayName": {
-      "shouldTranslate": false
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "nmesh"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
-    "CFBundleName": {
-      "shouldTranslate": false
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "NMesh"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
-    "NSCameraUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan the QR code of an invite or of a device ID."
+    "NSCameraUsageDescription" : {
+      "comment" : "Privacy - Camera Usage Description",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code of an invite or of a device ID."
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "招待や端末 ID の QR コードを読むために使います。"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待や端末 ID の QR コードを読むために使います。"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }
