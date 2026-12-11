@@ -15,6 +15,31 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
+## Install
+
+Download the archive for your OS from the [latest release](https://github.com/kojira/nmesh/releases/latest) and check it against `SHA256SUMS`:
+
+| OS | Archive |
+|---|---|
+| macOS (Apple silicon) | nmesh_&lt;version&gt;_darwin_arm64.tar.gz |
+| macOS (Intel) | nmesh_&lt;version&gt;_darwin_amd64.tar.gz |
+| Linux (x86-64 / arm64) | nmesh_&lt;version&gt;_linux_amd64.tar.gz / nmesh_&lt;version&gt;_linux_arm64.tar.gz |
+| Windows (x86-64, **experimental**) | nmesh_&lt;version&gt;_windows_amd64.zip |
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing
+tar xzf nmesh_<version>_<os>_<arch>.tar.gz
+./nmesh version
+sudo install -m 755 nmesh /usr/local/bin/nmesh   # optional
+```
+
+- macOS: while the release binaries are unsigned (the release notes say so), remove the quarantine flag after extracting: `xattr -d com.apple.quarantine nmesh`.
+- Linux: `nmesh up` (userspace) needs no root; `--mode tun` needs root. `nmesh service` is macOS only, so write a systemd unit yourself to run it as a service.
+- Windows: experimental. Userspace/SOCKS mode only; tun is untested on Windows.
+- From source: `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh .` (Go version from `go.mod`).
+
+## Usage
+
 ```sh
 # On the admin device
 nmesh init

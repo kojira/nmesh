@@ -15,6 +15,31 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
+## インストール
+
+[最新のリリース](https://github.com/kojira/nmesh/releases/latest)から OS に合うアーカイブを落とし、`SHA256SUMS` で確かめる。
+
+| OS | アーカイブ |
+|---|---|
+| macOS（Apple シリコン） | nmesh_&lt;版&gt;_darwin_arm64.tar.gz |
+| macOS（Intel） | nmesh_&lt;版&gt;_darwin_amd64.tar.gz |
+| Linux（x86-64 / arm64） | nmesh_&lt;版&gt;_linux_amd64.tar.gz / nmesh_&lt;版&gt;_linux_arm64.tar.gz |
+| Windows（x86-64、**試験的**） | nmesh_&lt;版&gt;_windows_amd64.zip |
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing
+tar xzf nmesh_<版>_<os>_<arch>.tar.gz
+./nmesh version
+sudo install -m 755 nmesh /usr/local/bin/nmesh   # 任意
+```
+
+- macOS：リリースのバイナリが署名なしのあいだ（リリースノートに書く）は、展開したあと隔離の印を外す：`xattr -d com.apple.quarantine nmesh`。
+- Linux：`nmesh up`（userspace）は root 不要、`--mode tun` は root が必要。`nmesh service` は macOS だけなので、常駐させるなら systemd のユニットを手で書く。
+- Windows：試験的。userspace/SOCKS モードだけ。tun は Windows で試していない。
+- ソースから：`go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh .`（Go の版は `go.mod`）。
+
+## 使い方
+
 ```sh
 # 管理者の端末
 nmesh init

@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -79,10 +78,10 @@ func withFileLock(dir string, f func() error) error {
 		return err
 	}
 	defer fd.Close()
-	if err := syscall.Flock(int(fd.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(fd); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
+	defer unlockFile(fd)
 	return f()
 }
 
