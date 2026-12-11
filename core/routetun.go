@@ -251,7 +251,7 @@ func (t *routeTun) stack() (*stack.Stack, *channel.Endpoint) {
 	})
 	ep := channel.New(512, uint32(t.mtu), "")
 	if err := s.CreateNIC(1, ep); err != nil {
-		t.m.logf("経路の netstack を作れません: %v", err)
+		t.m.logf(T("経路の netstack を作れません: %v"), err)
 		return nil, nil
 	}
 	s.SetPromiscuousMode(1, true) // どの宛先のパケットも受ける
@@ -279,7 +279,7 @@ func (t *routeTun) stack() (*stack.Stack, *channel.Endpoint) {
 			t.emit(b)
 		}
 	}()
-	t.m.logf("経路: 通す側の netstack を起動しました")
+	t.m.logf("%s", T("経路: 通す側の netstack を起動しました"))
 	return s, ep
 }
 

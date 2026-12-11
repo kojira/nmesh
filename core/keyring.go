@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -58,7 +58,7 @@ func parseKey(s string) ([32]byte, error) {
 	var k [32]byte
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 32 {
-		return k, fmt.Errorf("鍵の形式が不正")
+		return k, errors.New(T("鍵の形式が不正"))
 	}
 	copy(k[:], b)
 	return k, nil
@@ -221,7 +221,7 @@ func parseInvite(s string) (invite, error) {
 	var iv invite
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, invitePrefix) {
-		return iv, fmt.Errorf("招待文字列ではありません")
+		return iv, errors.New(T("招待文字列ではありません"))
 	}
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(s, invitePrefix))
 	if err != nil {
@@ -231,7 +231,7 @@ func parseInvite(s string) (invite, error) {
 		return iv, err
 	}
 	if _, err := parseKey(iv.K); err != nil || iv.V != 1 || iv.Net == "" || len(iv.Admin) != 64 {
-		return iv, fmt.Errorf("招待文字列が壊れています")
+		return iv, errors.New(T("招待文字列が壊れています"))
 	}
 	return iv, nil
 }

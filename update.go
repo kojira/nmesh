@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kojira/nmesh/core"
 )
 
 // 常駐（root）の nmesh を、sudo なしで新しい版に入れ替える（DESIGN §18.5）。
@@ -82,7 +84,7 @@ func signUpdate(priv ed25519.PrivateKey, sum [32]byte, version string) []byte {
 // verifyUpdate は、信じる鍵のどれかで署名されているか。
 func verifyUpdate(keys []ed25519.PublicKey, sum [32]byte, version string, sig []byte) error {
 	if len(keys) == 0 {
-		return errors.New("信じる更新の鍵がありません（root で一度だけ: sudo nmesh service trust-update-key <公開鍵>）")
+		return errors.New(core.T("信じる更新の鍵がありません（root で一度だけ: sudo nmesh service trust-update-key <公開鍵>）"))
 	}
 	msg := updateMessage(sum, version)
 	for _, k := range keys {
@@ -90,13 +92,13 @@ func verifyUpdate(keys []ed25519.PublicKey, sum [32]byte, version string, sig []
 			return nil
 		}
 	}
-	return errors.New("署名が正しくありません（信じる鍵で署名されていない）")
+	return errors.New(core.T("署名が正しくありません（信じる鍵で署名されていない）"))
 }
 
 func parseUpdatePublicKey(s string) (ed25519.PublicKey, error) {
 	b, err := hex.DecodeString(strings.TrimSpace(s))
 	if err != nil || len(b) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("公開鍵が不正です（hex で %d バイト）", ed25519.PublicKeySize)
+		return nil, fmt.Errorf(core.T("公開鍵が不正です（hex で %d バイト）"), ed25519.PublicKeySize)
 	}
 	return ed25519.PublicKey(b), nil
 }
@@ -189,7 +191,7 @@ func loadUpdateKey(path string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	if fi.Mode().Perm()&0077 != 0 {
-		return nil, fmt.Errorf("%s の権限が広すぎます（chmod 600 %s）", path, path)
+		return nil, fmt.Errorf(core.T("%s の権限が広すぎます（chmod 600 %s）"), path, path)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -197,7 +199,7 @@ func loadUpdateKey(path string) (ed25519.PrivateKey, error) {
 	}
 	seed, err := hex.DecodeString(strings.TrimSpace(string(b)))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("%s が不正です", path)
+		return nil, fmt.Errorf(core.T("%s が不正です"), path)
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -223,16 +225,16 @@ func checkMachO(path string) error {
 	if f, err := macho.Open(path); err == nil {
 		defer f.Close()
 		if f.Type != macho.TypeExec {
-			return errors.New("Mach-O の実行ファイルではありません")
+			return errors.New(core.T("Mach-O の実行ファイルではありません"))
 		}
 		if f.Cpu != want {
-			return fmt.Errorf("CPU が違います（%v、この Mac は %v）", f.Cpu, want)
+			return fmt.Errorf(core.T("CPU が違います（%v、この Mac は %v）"), f.Cpu, want)
 		}
 		return nil
 	}
 	ff, err := macho.OpenFat(path)
 	if err != nil {
-		return errors.New("Mach-O ではありません")
+		return errors.New(core.T("Mach-O ではありません"))
 	}
 	defer ff.Close()
 	for _, a := range ff.Arches {
@@ -240,7 +242,7 @@ func checkMachO(path string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("この CPU（%v）の分がありません", want)
+	return fmt.Errorf(core.T("この CPU（%v）の分がありません"), want)
 }
 
 // ---- 受け取り、確かめ、入れ替える（デーモン、root） ----
@@ -268,14 +270,14 @@ func stageCopy(src, stageDir string) (string, error) {
 	}
 	os.Chmod(stageDir, 0700)
 	if fi, err := os.Stat(src); err != nil {
-		return "", fmt.Errorf("読めません: %w", err)
+		return "", fmt.Errorf(core.T("読めません: %w"), err)
 	} else if !fi.Mode().IsRegular() {
-		return "", errors.New("普通のファイルではありません") // デバイスなどは開かない
+		return "", errors.New(core.T("普通のファイルではありません")) // デバイスなどは開かない
 	}
 	// O_NONBLOCK：FIFO などで止まらないように（普通のファイルでなければ、すぐ断る）
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", fmt.Errorf("読めません: %w", err)
+		return "", fmt.Errorf(core.T("読めません: %w"), err)
 	}
 	defer in.Close()
 	fi, err := in.Stat()
@@ -283,10 +285,10 @@ func stageCopy(src, stageDir string) (string, error) {
 		return "", err
 	}
 	if !fi.Mode().IsRegular() {
-		return "", errors.New("普通のファイルではありません")
+		return "", errors.New(core.T("普通のファイルではありません"))
 	}
 	if fi.Size() > updateMaxSize {
-		return "", errors.New("大きすぎます")
+		return "", errors.New(core.T("大きすぎます"))
 	}
 	dst := filepath.Join(stageDir, "nmesh.staged")
 	os.Remove(dst)
@@ -299,7 +301,7 @@ func stageCopy(src, stageDir string) (string, error) {
 		err = cerr
 	}
 	if err == nil && n > updateMaxSize {
-		err = errors.New("大きすぎます")
+		err = errors.New(core.T("大きすぎます"))
 	}
 	if err != nil {
 		os.Remove(dst)
@@ -313,17 +315,17 @@ func stageCopy(src, stageDir string) (string, error) {
 func (u *updater) apply(req updateRequest, prevVersion string, running []string) (updateMarker, error) {
 	p := u.Paths
 	if _, err := os.Stat(p.Marker); err == nil {
-		return updateMarker{}, errors.New("前の入れ替えの確認がまだ終わっていません（nmesh service update-status）")
+		return updateMarker{}, errors.New(core.T("前の入れ替えの確認がまだ終わっていません（nmesh service update-status）"))
 	}
 	if req.Path == "" || !filepath.IsAbs(req.Path) {
-		return updateMarker{}, errors.New("実行ファイルのパスは絶対パスで")
+		return updateMarker{}, errors.New(core.T("実行ファイルのパスは絶対パスで"))
 	}
 	if req.Version == "" || len(req.Version) > 200 || strings.ContainsAny(req.Version, "\n\r") {
-		return updateMarker{}, errors.New("版の文字列が不正です")
+		return updateMarker{}, errors.New(core.T("版の文字列が不正です"))
 	}
 	sig, err := hex.DecodeString(req.Sig)
 	if err != nil || len(sig) != ed25519.SignatureSize {
-		return updateMarker{}, errors.New("署名が不正です")
+		return updateMarker{}, errors.New(core.T("署名が不正です"))
 	}
 	keys, err := readTrustedKeys(p.Keys)
 	if err != nil {
@@ -357,10 +359,10 @@ func (u *updater) apply(req updateRequest, prevVersion string, running []string)
 	}
 	v, err := u.RunVersion(staged)
 	if err != nil {
-		return updateMarker{}, fmt.Errorf("新しい版の `version` が動きません: %w", err)
+		return updateMarker{}, fmt.Errorf(core.T("新しい版の `version` が動きません: %w"), err)
 	}
 	if v != req.Version {
-		return updateMarker{}, fmt.Errorf("版が署名と違います（署名 %q、実行ファイル %q）", req.Version, v)
+		return updateMarker{}, fmt.Errorf(core.T("版が署名と違います（署名 %q、実行ファイル %q）"), req.Version, v)
 	}
 	if err := os.Chmod(staged, 0755); err != nil {
 		return updateMarker{}, err
@@ -370,7 +372,7 @@ func (u *updater) apply(req updateRequest, prevVersion string, running []string)
 	os.Remove(tmp)
 	if err := os.Link(p.Bin, tmp); err != nil {
 		if err := copyFile(p.Bin, tmp, 0755); err != nil {
-			return updateMarker{}, fmt.Errorf("今の版を残せません: %w", err)
+			return updateMarker{}, fmt.Errorf(core.T("今の版を残せません: %w"), err)
 		}
 	}
 	if err := os.Rename(tmp, p.Prev); err != nil {
@@ -388,7 +390,7 @@ func (u *updater) apply(req updateRequest, prevVersion string, running []string)
 	}
 	if err != nil {
 		os.Remove(p.Marker)
-		return updateMarker{}, fmt.Errorf("入れ替えられません: %w", err)
+		return updateMarker{}, fmt.Errorf(core.T("入れ替えられません: %w"), err)
 	}
 	ok = true
 	return m, nil
@@ -434,11 +436,11 @@ type startupDecision struct {
 //   - それ以外：min(60秒, 期限までの残り) だけ待つ
 func decideStartup(m updateMarker, now time.Time) startupDecision {
 	if m.Attempts >= 2 {
-		return startupDecision{Rollback: true, Reason: fmt.Sprintf("新しい版（%s）が、健康になる前に止まりました（%d 回目の起動）", m.Version, m.Attempts)}
+		return startupDecision{Rollback: true, Reason: fmt.Sprintf(core.T("新しい版（%s）が、健康になる前に止まりました（%d 回目の起動）"), m.Version, m.Attempts)}
 	}
 	left := m.Deadline.Sub(now)
 	if left <= 0 {
-		return startupDecision{Rollback: true, Reason: fmt.Sprintf("新しい版（%s）が、期限までに健康になりませんでした", m.Version)}
+		return startupDecision{Rollback: true, Reason: fmt.Sprintf(core.T("新しい版（%s）が、期限までに健康になりませんでした"), m.Version)}
 	}
 	return startupDecision{Wait: min(updateHealthLimit, left)}
 }
@@ -452,11 +454,11 @@ func beginStartup(p updatePaths, now time.Time) (*updateMarker, startupDecision,
 			return nil, startupDecision{}, nil
 		}
 		os.Remove(p.Marker)
-		return nil, startupDecision{}, fmt.Errorf("入れ替えの印が壊れていたので消しました: %w", err)
+		return nil, startupDecision{}, fmt.Errorf(core.T("入れ替えの印が壊れていたので消しました: %w"), err)
 	}
 	m.Attempts++
 	if err := writeJSONAtomic(p.Marker, m); err != nil {
-		return &m, startupDecision{Rollback: true, Reason: fmt.Sprintf("入れ替えの印を書けません: %v", err)}, nil
+		return &m, startupDecision{Rollback: true, Reason: fmt.Sprintf(core.T("入れ替えの印を書けません: %v"), err)}, nil
 	}
 	return &m, decideStartup(m, now), nil
 }
@@ -474,9 +476,9 @@ func commitUpdate(p updatePaths, m updateMarker, now time.Time) error {
 func rollbackUpdate(p updatePaths, m updateMarker, reason string, now time.Time) error {
 	if _, err := os.Stat(p.Prev); err != nil {
 		writeJSONAtomic(p.Result, updateResult{Time: now, State: "failed", Version: m.Version, PrevVersion: m.PrevVersion,
-			Reason: reason + "（前の版 " + p.Prev + " がないので戻せません）"})
+			Reason: reason + fmt.Sprintf(core.T("（前の版 %s がないので戻せません）"), p.Prev)})
 		os.Remove(p.Marker)
-		return fmt.Errorf("前の版がありません: %w", err)
+		return fmt.Errorf(core.T("前の版がありません: %w"), err)
 	}
 	os.Remove(p.Failed)
 	os.Link(p.Bin, p.Failed)

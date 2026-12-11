@@ -26,29 +26,30 @@ type Expose struct {
 }
 
 type Config struct {
-	Network    string   `json:"network"`
-	Admins     []string `json:"admins"`
-	Relays     []string `json:"relays"`
-	Stun       []string `json:"stun"`
-	ListenPort int      `json:"listen_port"`
-	Mode       string   `json:"mode"`        // "userspace" | "tun" | "packetflow"（iOS。core.Node から使う）
-	Socks      string   `json:"socks"`       // userspace: SOCKS5 待ち受け（空なら無効）
-	Expose     []Expose `json:"expose"`      // userspace: メッシュから受ける転送
+	Network    string    `json:"network"`
+	Admins     []string  `json:"admins"`
+	Relays     []string  `json:"relays"`
+	Stun       []string  `json:"stun"`
+	ListenPort int       `json:"listen_port"`
+	Mode       string    `json:"mode"`              // "userspace" | "tun" | "packetflow"（iOS。core.Node から使う）
+	Socks      string    `json:"socks"`             // userspace: SOCKS5 待ち受け（空なら無効）
+	Expose     []Expose  `json:"expose"`            // userspace: メッシュから受ける転送
 	Forward    []Forward `json:"forward,omitempty"` // userspace: 手元のポートからメッシュへの転送（forward.go）
-	TunName    string   `json:"tun_name"`    // tun: Linux のインターフェース名
-	MTU        int      `json:"mtu"`
-	DNS        string   `json:"dns"`         // メッシュ名の DNS 待ち受け（例 127.0.0.1:53053、空なら無効）
-	DNSInstall bool     `json:"dns_install"` // OS にこのドメインだけの問い合わせ先として登録する（root が必要）
-	Serve      []Serve  `json:"serve,omitempty"` // メッシュ IP で HTTPS を受け、手元へ転送する（serve.go、§18）
+	TunName    string    `json:"tun_name"`          // tun: Linux のインターフェース名
+	MTU        int       `json:"mtu"`
+	DNS        string    `json:"dns"`             // メッシュ名の DNS 待ち受け（例 127.0.0.1:53053、空なら無効）
+	DNSInstall bool      `json:"dns_install"`     // OS にこのドメインだけの問い合わせ先として登録する（root が必要）
+	Serve      []Serve   `json:"serve,omitempty"` // メッシュ IP で HTTPS を受け、手元へ転送する（serve.go、§18）
+	Lang       string    `json:"lang,omitempty"`  // 端末の項目：CLI とログの言語（"ja" か "en"。空なら NMESH_LANG・LANG など、i18n.go）
 	// 以下はネットワークごとの config.json だけにある（§21.6）
-	Enabled *bool  `json:"enabled,omitempty"` // nil は true（§21.7 のオン・オフ）
-	CIDR    string `json:"cidr,omitempty"`    // 参加の前に分かった範囲（招待の cidr）。名簿が来るまでのぶつかりの検査に使う
-	Domain  string `json:"domain,omitempty"`  // 同じく、招待の domain
-	NoRoutes bool  `json:"no_routes,omitempty"` // この端末では、名簿の経路（§22）を使わない
+	Enabled  *bool  `json:"enabled,omitempty"`   // nil は true（§21.7 のオン・オフ）
+	CIDR     string `json:"cidr,omitempty"`      // 参加の前に分かった範囲（招待の cidr）。名簿が来るまでのぶつかりの検査に使う
+	Domain   string `json:"domain,omitempty"`    // 同じく、招待の domain
+	NoRoutes bool   `json:"no_routes,omitempty"` // この端末では、名簿の経路（§22）を使わない
 }
 
 // deviceFields は端末に1つの項目（一番上の config.json、§21.6）。ほかはネットワークの config.json。
-var deviceFields = []string{"mode", "socks", "dns", "dns_install", "mtu"}
+var deviceFields = []string{"mode", "socks", "dns", "dns_install", "mtu", "lang"}
 
 func (c Config) enabled() bool { return c.Enabled == nil || *c.Enabled }
 
@@ -58,11 +59,11 @@ type Keys struct {
 }
 
 type State struct {
-	Dir  string // ネットワークの状態ディレクトリ（networks/<ID>/。前の形のままなら一番上）
-	Top  string // 一番上の状態ディレクトリ（Dir が networks/<ID>/ のとき。前の形なら空）
-	Cfg  Config
-	Keys Keys
-	Pub  string // nostr 公開鍵 hex
+	Dir   string // ネットワークの状態ディレクトリ（networks/<ID>/。前の形のままなら一番上）
+	Top   string // 一番上の状態ディレクトリ（Dir が networks/<ID>/ のとき。前の形なら空）
+	Cfg   Config
+	Keys  Keys
+	Pub   string // nostr 公開鍵 hex
 	WgPub string
 }
 
@@ -112,7 +113,7 @@ func initState(dir string) (*State, error) {
 	}
 	kp := filepath.Join(dir, "keys.json")
 	if _, err := os.Stat(kp); err == nil {
-		return nil, fmt.Errorf("%s は既にあります", kp)
+		return nil, fmt.Errorf(T("%s は既にあります"), kp)
 	}
 	k := Keys{NostrSK: nostr.GeneratePrivateKey(), WgSK: newWgKey()}
 	if err := saveJSON(kp, k, 0600); err != nil {
@@ -147,7 +148,7 @@ func loadState(dir string) (*State, error) {
 	}
 	s := &State{Dir: dir, Top: topOf(dir)}
 	if err := loadJSON(filepath.Join(dir, "keys.json"), &s.Keys); err != nil {
-		return nil, fmt.Errorf("鍵がありません（nmesh init を先に）: %w", err)
+		return nil, fmt.Errorf(T("鍵がありません（nmesh init を先に）: %w"), err)
 	}
 	if s.Top != "" {
 		// 端末の項目は一番上の config.json から（なければ既定）

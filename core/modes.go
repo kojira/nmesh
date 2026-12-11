@@ -37,7 +37,7 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 			if err != nil {
 				return nil, fmt.Errorf("expose %d: %w", e.Port, err)
 			}
-			m.logf("公開: メッシュ %s:%d → %s", ip, e.Port, e.To)
+			m.logf(T("公開: メッシュ %s:%d → %s"), ip, e.Port, e.To)
 			m.onStop(func() { l.Close() })
 			go func(l net.Listener, to string) {
 				for {
@@ -81,7 +81,7 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 			if err != nil {
 				return nil, fmt.Errorf("socks %s: %w", m.st.Cfg.Socks, err)
 			}
-			m.logf("SOCKS5: %s（メッシュ内の IP か名前へ接続）", m.st.Cfg.Socks)
+			m.logf(T("SOCKS5: %s（メッシュ内の IP か名前へ接続）"), m.st.Cfg.Socks)
 			go func() {
 				<-ctx.Done()
 				l.Close()
@@ -217,7 +217,7 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 	}
 	td, err := tun.CreateTUN(name, m.st.Cfg.MTU)
 	if err != nil {
-		return nil, fmt.Errorf("TUN 作成失敗（root が必要）: %w", err)
+		return nil, fmt.Errorf(T("TUN 作成失敗（root が必要）: %w"), err)
 	}
 	real, _ := td.Name()
 	m.mu.Lock()
@@ -237,7 +237,7 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 			{"route", "-q", "-n", "add", "-net", cidr, "-interface", real},
 		}
 	default:
-		return nil, fmt.Errorf("%s は未対応", runtime.GOOS)
+		return nil, fmt.Errorf(T("%s は未対応"), runtime.GOOS)
 	}
 	for _, c := range cmds {
 		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err != nil {
@@ -245,9 +245,9 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 			return nil, fmt.Errorf("%s: %v %s", strings.Join(c, " "), err, out)
 		}
 	}
-	m.logf("TUN %s: %s（経路 %s）", real, me.IP, cidr)
+	m.logf(T("TUN %s: %s（経路 %s）"), real, me.IP, cidr)
 	if len(m.st.Cfg.Forward) > 0 {
-		m.logf("tun モードでは forward は不要なので使いません（メッシュの IP や名前へ直接つないでください）")
+		m.logf("%s", T("tun モードでは forward は不要なので使いません（メッシュの IP や名前へ直接つないでください）"))
 	}
 	m.pingFn = nil
 	m.mu.Lock()
@@ -319,7 +319,7 @@ func tunRouteInstaller(m *Mesh, iface string) func([]clientRoute) {
 		for p := range installed {
 			if !wantP[p] {
 				if err := run(routeCmd(false, p)...); err != nil && !stopping {
-					m.logf("経路を外せません: %v", err)
+					m.logf(T("経路を外せません: %v"), err)
 				}
 				delete(installed, p)
 			}
@@ -327,11 +327,11 @@ func tunRouteInstaller(m *Mesh, iface string) func([]clientRoute) {
 		for p := range wantP {
 			if !installed[p] {
 				if err := run(routeCmd(true, p)...); err != nil {
-					m.logf("経路を入れられません: %v", err)
+					m.logf(T("経路を入れられません: %v"), err)
 					continue
 				}
 				installed[p] = true
-				m.logf("OS の経路: %s → %s", p, iface)
+				m.logf(T("OS の経路: %s → %s"), p, iface)
 			}
 		}
 		for d, undo := range resolvers {
@@ -346,7 +346,7 @@ func tunRouteInstaller(m *Mesh, iface string) func([]clientRoute) {
 				continue
 			}
 			if cfg.DNS == "" || !cfg.DNSInstall || runtime.GOOS != "darwin" {
-				m.logf("経路の名前 *.%s は OS に登録しません（dns と dns_install が要ります。macOS だけ）", d)
+				m.logf(T("経路の名前 *.%s は OS に登録しません（dns と dns_install が要ります。macOS だけ）"), d)
 				resolvers[d] = func() {}
 				continue
 			}
@@ -354,12 +354,12 @@ func tunRouteInstaller(m *Mesh, iface string) func([]clientRoute) {
 			port, _ := strconv.Atoi(ps)
 			undo, err := installResolver(d, host, port, iface)
 			if err != nil {
-				m.logf("経路の名前を OS に登録できません: %v", err)
+				m.logf(T("経路の名前を OS に登録できません: %v"), err)
 				resolvers[d] = func() {}
 				continue
 			}
 			resolvers[d] = undo
-			m.logf("OS に登録: *.%s → %s（経路）", d, cfg.DNS)
+			m.logf(T("OS に登録: *.%s → %s（経路）"), d, cfg.DNS)
 		}
 	}
 	m.onStop(func() {

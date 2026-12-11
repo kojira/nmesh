@@ -114,7 +114,7 @@ func readNetEntry(dir string) (NetEntry, error) {
 }
 
 // ErrNoNetwork は、ネットワークに入っていないとき。
-var ErrNoNetwork = errors.New("ネットワーク未設定（nmesh join か nmesh admin create を先に）")
+var ErrNoNetwork error = Msg("ネットワーク未設定（nmesh join か nmesh admin create を先に）")
 
 // SelectNetwork は --net（名前、ドメイン、ID の先頭の一部）でネットワークを選ぶ。sel が空なら、1つだけのときそれ。
 func SelectNetwork(top, sel string) (NetEntry, error) {
@@ -136,7 +136,7 @@ func selectFrom(l []NetEntry, sel string) (NetEntry, error) {
 		if len(l) == 1 {
 			return l[0], nil
 		}
-		return NetEntry{}, fmt.Errorf("ネットワークが %d つあります。--net で選んでください:\n%s", len(l), netList(l))
+		return NetEntry{}, fmt.Errorf(T("ネットワークが %d つあります。--net で選んでください:\n%s"), len(l), netList(l))
 	}
 	s := strings.ToLower(sel)
 	var hit []NetEntry
@@ -156,9 +156,9 @@ func selectFrom(l []NetEntry, sel string) (NetEntry, error) {
 	case 1:
 		return hit[0], nil
 	case 0:
-		return NetEntry{}, fmt.Errorf("ネットワーク %q はありません:\n%s", sel, netList(l))
+		return NetEntry{}, fmt.Errorf(T("ネットワーク %q はありません:\n%s"), sel, netList(l))
 	}
-	return NetEntry{}, fmt.Errorf("ネットワーク %q があいまいです:\n%s", sel, netList(hit))
+	return NetEntry{}, fmt.Errorf(T("ネットワーク %q があいまいです:\n%s"), sel, netList(hit))
 }
 
 func netList(l []NetEntry) string {
@@ -276,10 +276,10 @@ func Init(top string) (string, error) {
 		return "", err
 	}
 	if l, _ := ListNetworks(top); len(l) > 0 {
-		return "", fmt.Errorf("%s には既に鍵があります（ネットワーク %d 個）", top, len(l))
+		return "", fmt.Errorf(T("%s には既に鍵があります（ネットワーク %d 個）"), top, len(l))
 	}
 	if p := listPending(top); len(p) > 0 {
-		return "", fmt.Errorf("%s には既に鍵があります（%s）", top, filepath.Join(p[0].dir, "keys.json"))
+		return "", fmt.Errorf(T("%s には既に鍵があります（%s）"), top, filepath.Join(p[0].dir, "keys.json"))
 	}
 	return NewPendingKey(top)
 }
@@ -301,12 +301,12 @@ func ID(top string) (string, error) {
 		return l[0].Npub, nil
 	}
 	if len(l) > 1 {
-		return "", fmt.Errorf("ネットワークが %d つあります。--net で選んでください:\n%s", len(l), netList(l))
+		return "", fmt.Errorf(T("ネットワークが %d つあります。--net で選んでください:\n%s"), len(l), netList(l))
 	}
 	if p := listPending(top); len(p) > 0 {
 		return Npub(p[0].pub), nil
 	}
-	return "", errors.New("鍵がありません（nmesh init を先に）")
+	return "", errors.New(T("鍵がありません（nmesh init を先に）"))
 }
 
 // IDs は nmesh id（--net なし）：各ネットワークでの npub と、pending/ の npub。
@@ -317,13 +317,13 @@ func IDs(top string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range l {
-		out = append(out, fmt.Sprintf("%s  %s（%s）", e.Npub, e.Name, e.ID))
+		out = append(out, fmt.Sprintf(T("%s  %s（%s）"), e.Npub, e.Name, e.ID))
 	}
 	for _, p := range listPending(top) {
-		out = append(out, fmt.Sprintf("%s  （参加の前）", Npub(p.pub)))
+		out = append(out, fmt.Sprintf(T("%s  （参加の前）"), Npub(p.pub)))
 	}
 	if len(out) == 0 {
-		return nil, errors.New("鍵がありません（nmesh init を先に）")
+		return nil, errors.New(T("鍵がありません（nmesh init を先に）"))
 	}
 	return out, nil
 }
@@ -342,7 +342,7 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 		return "", err
 	}
 	if !validNetworkID(iv.Net) {
-		return "", errors.New("招待のネットワーク ID が不正です")
+		return "", errors.New(T("招待のネットワーク ID が不正です"))
 	}
 	l, err := ListNetworks(top)
 	if err != nil {
@@ -360,7 +360,7 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 			}
 		}
 		if from == "" {
-			return "", errors.New("この招待は、この端末のどの ID 宛てでもありません")
+			return "", errors.New(T("この招待は、この端末のどの ID 宛てでもありません"))
 		}
 	} else {
 		keys = Keys{NostrSK: nostr.GeneratePrivateKey(), WgSK: newWgKey()}
@@ -396,7 +396,7 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 func joinCheck(l []NetEntry, iv invite) error {
 	for _, e := range l {
 		if e.ID == iv.Net {
-			return fmt.Errorf("ネットワーク %s（%s）には既に入っています", displayName(e), e.ID)
+			return fmt.Errorf(T("ネットワーク %s（%s）には既に入っています"), displayName(e), e.ID)
 		}
 	}
 	return checkConflicts(iv.CIDR, iv.Domain, "", l, lanCheck(nil))
@@ -418,7 +418,7 @@ func joinConflict(top string, iv invite) string {
 func makeNetDir(top, id string, keys Keys, cfg Config) (string, error) {
 	dir := NetDir(top, id)
 	if _, err := os.Stat(filepath.Join(dir, "keys.json")); err == nil {
-		return "", fmt.Errorf("%s は既にあります", dir)
+		return "", fmt.Errorf(T("%s は既にあります"), dir)
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -440,7 +440,7 @@ func CreateNetwork(top, deviceName, netName, cidr, domain string) (*AdminResult,
 		return nil, err
 	}
 	if deviceName == "" {
-		return nil, errors.New("この端末の名前が必要です")
+		return nil, errors.New(T("この端末の名前が必要です"))
 	}
 	lan := lanCheck(nil)
 	if cidr == "" {
@@ -452,8 +452,8 @@ func CreateNetwork(top, deviceName, netName, cidr, domain string) (*AdminResult,
 		domain = "mesh"
 	}
 	if err := checkConflicts(cidr, domain, "", l, lan); err != nil {
-		if strings.Contains(err.Error(), "名前 ") {
-			err = fmt.Errorf("%w（--domain でほかの名前を指定してください）", err)
+		if errors.As(err, new(domainClashError)) {
+			err = fmt.Errorf(T("%w（--domain でほかの名前を指定してください）"), err)
 		}
 		return nil, err
 	}

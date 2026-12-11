@@ -65,7 +65,7 @@ func parseCertPEM(b []byte) (*x509.Certificate, error) {
 		var blk *pem.Block
 		blk, b = pem.Decode(b)
 		if blk == nil {
-			return nil, errors.New("PEM の証明書がありません")
+			return nil, errors.New(T("PEM の証明書がありません"))
 		}
 		if blk.Type == "CERTIFICATE" {
 			return x509.ParseCertificate(blk.Bytes)
@@ -76,7 +76,7 @@ func parseCertPEM(b []byte) (*x509.Certificate, error) {
 func parseECKeyPEM(b []byte) (*ecdsa.PrivateKey, error) {
 	blk, _ := pem.Decode(b)
 	if blk == nil {
-		return nil, errors.New("PEM の鍵がありません")
+		return nil, errors.New(T("PEM の鍵がありません"))
 	}
 	if k, err := x509.ParseECPrivateKey(blk.Bytes); err == nil {
 		return k, nil
@@ -87,7 +87,7 @@ func parseECKeyPEM(b []byte) (*ecdsa.PrivateKey, error) {
 	}
 	ek, ok := k.(*ecdsa.PrivateKey)
 	if !ok {
-		return nil, errors.New("ECDSA の鍵ではありません")
+		return nil, errors.New(T("ECDSA の鍵ではありません"))
 	}
 	return ek, nil
 }
@@ -109,11 +109,11 @@ func caCommonName(r *Roster) string {
 // 作った端末の名前は OU に "admin-device=<名前>" で残す（iPhone の案内に出す）。
 func newCA(r *Roster, adminDevice string, now time.Time) (certPEM, keyPEM []byte, err error) {
 	if r.Domain == "" {
-		return nil, nil, errors.New("名簿にドメインがありません")
+		return nil, nil, errors.New(T("名簿にドメインがありません"))
 	}
 	pfx, err := netip.ParsePrefix(r.CIDR)
 	if err != nil {
-		return nil, nil, fmt.Errorf("cidr が不正: %w", err)
+		return nil, nil, fmt.Errorf(T("cidr が不正: %w"), err)
 	}
 	pfx = pfx.Masked()
 	ipnet := &net.IPNet{IP: pfx.Addr().AsSlice(), Mask: net.CIDRMask(pfx.Bits(), pfx.Addr().BitLen())}
@@ -190,7 +190,7 @@ func verifyServerCert(caPEM, certPEM []byte, host string, now time.Time) error {
 	}
 	leaf, err := parseCertPEM(certPEM)
 	if err != nil {
-		return fmt.Errorf("証明書: %w", err)
+		return fmt.Errorf(T("証明書: %w"), err)
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
@@ -216,7 +216,7 @@ func loadCA(dir string) (*x509.Certificate, *ecdsa.PrivateKey, []byte, error) {
 		return nil, nil, nil, err
 	}
 	if !k.PublicKey.Equal(c.PublicKey) {
-		return nil, nil, nil, errors.New("CA の鍵と証明書が合いません")
+		return nil, nil, nil, errors.New(T("CA の鍵と証明書が合いません"))
 	}
 	return c, k, cb, nil
 }
@@ -229,10 +229,10 @@ func memberFQDN(r *Roster, mem *Member) string {
 func issueMemberCert(dir string, r *Roster, mem *Member, now time.Time) (certPEM, keyPEM []byte, err error) {
 	ca, key, caPEM, err := loadCA(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("CA がありません（nmesh ca init を先に）: %w", err)
+		return nil, nil, fmt.Errorf(T("CA がありません（nmesh ca init を先に）: %w"), err)
 	}
 	if strings.TrimSpace(r.CA) != strings.TrimSpace(string(caPEM)) {
-		return nil, nil, errors.New("名簿の ca と、この端末の CA が違います")
+		return nil, nil, errors.New(T("名簿の ca と、この端末の CA が違います"))
 	}
 	ip, err := netip.ParseAddr(mem.IP)
 	if err != nil {
@@ -245,7 +245,7 @@ func issueMemberCert(dir string, r *Roster, mem *Member, now time.Time) (certPEM
 	}
 	for _, h := range []string{fqdn, ip.String()} {
 		if err := verifyServerCert(caPEM, certPEM, h, now); err != nil {
-			return nil, nil, fmt.Errorf("出した証明書を確かめられません（%s）: %w", h, err)
+			return nil, nil, fmt.Errorf(T("出した証明書を確かめられません（%s）: %w"), h, err)
 		}
 	}
 	return certPEM, keyPEM, nil
@@ -327,10 +327,10 @@ func CAInit(dir string) (*AdminResult, error) {
 		return nil, err
 	}
 	if r.CA != "" {
-		return nil, errors.New("名簿には既に CA があります")
+		return nil, errors.New(T("名簿には既に CA があります"))
 	}
 	if _, err := os.Stat(filepath.Join(dir, caKeyFile)); err == nil {
-		return nil, fmt.Errorf("%s が既にあります", filepath.Join(dir, caKeyFile))
+		return nil, fmt.Errorf(T("%s が既にあります"), filepath.Join(dir, caKeyFile))
 	}
 	device := ""
 	if me := r.member(st.Pub); me != nil {
@@ -365,11 +365,11 @@ func AdminCert(dir, name, outDir string) (string, error) {
 		return "", err
 	}
 	if r.CA == "" {
-		return "", errors.New("名簿に CA がありません（nmesh ca init を先に）")
+		return "", errors.New(T("名簿に CA がありません（nmesh ca init を先に）"))
 	}
 	mem := r.byName(name)
 	if mem == nil {
-		return "", fmt.Errorf("見つかりません: %s", name)
+		return "", fmt.Errorf(T("見つかりません: %s"), name)
 	}
 	c, k, err := issueMemberCert(dir, r, mem, time.Now())
 	if err != nil {
@@ -393,14 +393,14 @@ func RosterCA(dir string) ([]byte, *Roster, error) {
 	}
 	var ev nostr.Event
 	if err := loadJSON(filepath.Join(dir, "roster-event.json"), &ev); err != nil {
-		return nil, nil, fmt.Errorf("名簿がありません: %w", err)
+		return nil, nil, fmt.Errorf(T("名簿がありません: %w"), err)
 	}
 	r, err := acceptRoster(&ev, st.Cfg.Network, st.Cfg.Admins, nil, time.Now())
 	if err != nil {
 		return nil, nil, err
 	}
 	if r.CA == "" {
-		return nil, r, errors.New("名簿に CA がありません（管理者が nmesh ca init を実行していない）")
+		return nil, r, errors.New(T("名簿に CA がありません（管理者が nmesh ca init を実行していない）"))
 	}
 	return []byte(r.CA), r, nil
 }
@@ -467,7 +467,7 @@ func CADescribe(caPEM []byte, r *Roster) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Name:        %s\n", info.Name)
-	fmt.Fprintf(&b, "Fingerprint: %s   （iPhone の画面の指紋と同じか見比べる）\n", info.FingerprintShort)
+	fmt.Fprintf(&b, T("Fingerprint: %s   （iPhone の画面の指紋と同じか見比べる）\n"), info.FingerprintShort)
 	fmt.Fprintf(&b, "SHA-256:     %s\n", info.Fingerprint)
 	if info.AdminDevice != "" {
 		fmt.Fprintf(&b, "Created:     %s on %s\n", time.Unix(info.Created, 0).Format("2006-01-02"), info.AdminDevice)
@@ -475,7 +475,7 @@ func CADescribe(caPEM []byte, r *Roster) (string, error) {
 		fmt.Fprintf(&b, "Created:     %s\n", time.Unix(info.Created, 0).Format("2006-01-02"))
 	}
 	fmt.Fprintf(&b, "Subject:     %s\n", c.Subject.String())
-	fmt.Fprintf(&b, "Valid:       %s 〜 %s\n", c.NotBefore.UTC().Format(time.RFC3339), c.NotAfter.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, T("Valid:       %s 〜 %s\n"), c.NotBefore.UTC().Format(time.RFC3339), c.NotAfter.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "Permitted:   DNS %s / IP %s\n", strings.Join(info.DNS, ","), strings.Join(info.IPRanges, ","))
 	return b.String(), nil
 }
@@ -570,7 +570,7 @@ func CACommand(dir string, args []string) error {
 			return err
 		}
 		desc, _ := CADescribe([]byte(res.Roster.CA), &res.Roster)
-		fmt.Printf("CA を作り、名簿 v%d に載せました（鍵: %s、0600）\n%s", res.Roster.Version, filepath.Join(dir, caKeyFile), desc)
+		fmt.Printf(T("CA を作り、名簿 v%d に載せました（鍵: %s、0600）\n%s"), res.Roster.Version, filepath.Join(dir, caKeyFile), desc)
 		return nil
 	case "show":
 		caPEM, r, err := RosterCA(dir)
@@ -587,7 +587,7 @@ func CACommand(dir string, args []string) error {
 	case "export":
 		fs := flag.NewFlagSet("export", flag.ExitOnError)
 		format := fs.String("format", "pem", "pem | mobileconfig")
-		out := fs.String("out", "", "書き出すファイル（既定は標準出力）")
+		out := fs.String("out", "", T("書き出すファイル（既定は標準出力）"))
 		fs.Parse(args[1:])
 		caPEM, r, err := RosterCA(dir)
 		if err != nil {
@@ -602,7 +602,7 @@ func CACommand(dir string, args []string) error {
 				return err
 			}
 		default:
-			return fmt.Errorf("不明な形式: %s（pem | mobileconfig）", *format)
+			return fmt.Errorf(T("不明な形式: %s（pem | mobileconfig）"), *format)
 		}
 		if *out == "" {
 			_, err = os.Stdout.Write(b)
@@ -610,7 +610,7 @@ func CACommand(dir string, args []string) error {
 		}
 		return os.WriteFile(*out, b, 0644)
 	}
-	return fmt.Errorf("不明: ca %s（init|show|export）", args[0])
+	return fmt.Errorf(T("不明: ca %s（init|show|export）"), args[0])
 }
 
 // ServeProfileOnce は、構成プロファイル profile を http://127.0.0.1:<空いたポート>/<name> で lifetime の間だけ出し、その URL を返す。

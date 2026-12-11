@@ -102,16 +102,16 @@ func StartLocalSigner(dir, owner string, port, tlsPort int, approver Approver, k
 	}
 	certs := &localCertSource{dir: dir, now: time.Now}
 	if _, err := certs.get(nil); err != nil {
-		return nil, fmt.Errorf("署名役: 証明書: %w", err)
+		return nil, fmt.Errorf(T("署名役: 証明書: %w"), err)
 	}
 	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
-		return nil, fmt.Errorf("署名役: 127.0.0.1:%d で待てません: %w", port, err)
+		return nil, fmt.Errorf(T("署名役: 127.0.0.1:%d で待てません: %w"), port, err)
 	}
 	tl, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(tlsPort)))
 	if err != nil {
 		l.Close()
-		return nil, fmt.Errorf("署名役: 127.0.0.1:%d で待てません: %w", tlsPort, err)
+		return nil, fmt.Errorf(T("署名役: 127.0.0.1:%d で待てません: %w"), tlsPort, err)
 	}
 	hs := &http.Server{
 		Handler:           newSignerRelay(s, s.logf),
@@ -120,7 +120,7 @@ func StartLocalSigner(dir, owner string, port, tlsPort int, approver Approver, k
 	}
 	go hs.Serve(l)
 	go hs.Serve(tls.NewListener(tl, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
-	s.logf("署名役: %s と %s（この端末の中だけ、署名役の鍵 %s）", signerLocalRelayURL(port, false), signerLocalRelayURL(tlsPort, true), shortKey(s.pub))
+	s.logf(T("署名役: %s と %s（この端末の中だけ、署名役の鍵 %s）"), signerLocalRelayURL(port, false), signerLocalRelayURL(tlsPort, true), shortKey(s.pub))
 	return &LocalSigner{Signer: s, hs: hs, l: l, tl: tl}, nil
 }
 
@@ -147,7 +147,7 @@ func LocalSignerBunker(dir string, port int, useTLS bool, now time.Time) (string
 // SignerSetPolicy は頼む側 client の決まり（auto か ask）を変える。同じ Origin の頼む側もまとめて変える。
 func SignerSetPolicy(dir, client, policy string) error {
 	if policy != SignerPolicyAuto && policy != SignerPolicyAsk {
-		return errors.New("決まりは auto か ask")
+		return errors.New(T("決まりは auto か ask"))
 	}
 	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
 		var origin string
@@ -158,7 +158,7 @@ func SignerSetPolicy(dir, client, policy string) error {
 			}
 		}
 		if !found {
-			return errors.New("その頼む側はつながっていません")
+			return errors.New(T("その頼む側はつながっていません"))
 		}
 		for i := range sf.Clients {
 			if c := &sf.Clients[i]; c.Client == client || (origin != "" && c.Origin == origin) {
@@ -182,7 +182,7 @@ func SignerSetPerms(dir, client, perms string) error {
 			}
 		}
 		if !found {
-			return errors.New("その頼む側はつながっていません")
+			return errors.New(T("その頼む側はつながっていません"))
 		}
 		p := grantPerms(parsePerms(perms))
 		if len(parsePerms(perms)) == 0 {

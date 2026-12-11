@@ -47,16 +47,16 @@ func servePort(listen string, meIP string) (int, error) {
 		var err error
 		host, ps, err = net.SplitHostPort(s)
 		if err != nil {
-			return 0, fmt.Errorf("listen が不正: %q", listen)
+			return 0, fmt.Errorf(T("listen が不正: %q"), listen)
 		}
 		s = ps
 	}
 	if host != "" && host != meIP {
-		return 0, fmt.Errorf("listen %q: 待ち受けはメッシュ IP だけです（ポートだけを書く）", listen)
+		return 0, fmt.Errorf(T("listen %q: 待ち受けはメッシュ IP だけです（ポートだけを書く）"), listen)
 	}
 	p, err := strconv.Atoi(s)
 	if err != nil || p <= 0 || p > 65535 {
-		return 0, fmt.Errorf("listen のポートが不正: %q", listen)
+		return 0, fmt.Errorf(T("listen のポートが不正: %q"), listen)
 	}
 	return p, nil
 }
@@ -84,7 +84,7 @@ func serveTarget(to string) (*url.URL, error) {
 	}
 	u, err := url.Parse(to)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("to が不正: %q（例 http://127.0.0.1:8780）", to)
+		return nil, fmt.Errorf(T("to が不正: %q（例 http://127.0.0.1:8780）"), to)
 	}
 	return u, nil
 }
@@ -121,7 +121,7 @@ func newServeProxy(network string, target *url.URL, lookup func(netip.Addr) (Mem
 			h.Set(HeaderNetwork, network)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			logf("serve: 転送できません（%s）: %v", target, err)
+			logf(T("serve: 転送できません（%s）: %v"), target, err)
 			http.Error(w, "nmesh: upstream unavailable", http.StatusBadGateway)
 		},
 	}
@@ -231,7 +231,7 @@ func (c *certLoader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	cp, kp := filepath.Join(c.dir, tlsCertFile), filepath.Join(c.dir, tlsKeyFile)
 	fi, err := os.Stat(cp)
 	if err != nil {
-		return nil, fmt.Errorf("サーバー証明書がありません（%s）", cp)
+		return nil, fmt.Errorf(T("サーバー証明書がありません（%s）"), cp)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -309,11 +309,11 @@ func (m *Mesh) startServe(me *Member) error {
 		if n == 0 {
 			return nil
 		}
-		return fmt.Errorf("serve は %s モードでは使えません（tun か userspace）", m.st.Cfg.Mode)
+		return fmt.Errorf(T("serve は %s モードでは使えません（tun か userspace）"), m.st.Cfg.Mode)
 	}
 	if n > 0 {
 		if _, err := os.Stat(filepath.Join(m.st.Dir, tlsCertFile)); err != nil {
-			m.logf("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください", filepath.Join(m.st.Dir, tlsCertFile))
+			m.logf(T("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください"), filepath.Join(m.st.Dir, tlsCertFile))
 		}
 	}
 	srv := &serveServer{meIP: me.IP, tlsCfg: serveTLSConfig(&certLoader{dir: m.st.Dir}), running: map[int]*serveRunning{}}
@@ -340,7 +340,7 @@ func (m *Mesh) serveApply(list []Serve) error {
 	m.mu.Unlock()
 	if srv == nil {
 		if m.st.Cfg.Mode == "packetflow" && len(list) > 0 {
-			return fmt.Errorf("serve は %s モードでは使えません（tun か userspace）", m.st.Cfg.Mode)
+			return fmt.Errorf(T("serve は %s モードでは使えません（tun か userspace）"), m.st.Cfg.Mode)
 		}
 		return nil
 	}
@@ -387,7 +387,7 @@ func (m *Mesh) syncServe() error {
 			continue
 		}
 		if _, dup := want[port]; dup {
-			errs = append(errs, fmt.Errorf("serve: ポート %d が2回あります", port))
+			errs = append(errs, fmt.Errorf(T("serve: ポート %d が2回あります"), port))
 			continue
 		}
 		want[port] = e
@@ -396,7 +396,7 @@ func (m *Mesh) syncServe() error {
 		if e, ok := want[port]; !ok || e.To != r.to {
 			r.stop()
 			delete(srv.running, port)
-			m.logf("serve: https://%s:%d を止めました", srv.meIP, port)
+			m.logf(T("serve: https://%s:%d を止めました"), srv.meIP, port)
 		}
 	}
 	for port, e := range want {
@@ -419,7 +419,7 @@ func (m *Mesh) syncServe() error {
 		}
 		go hs.Serve(tls.NewListener(acceptFunc{tl, m.memberByIP}, srv.tlsCfg))
 		srv.running[port] = &serveRunning{to: e.To, tl: tl, hs: hs}
-		m.logf("serve: https://%s:%d → %s（名簿のメンバーだけ）", srv.meIP, port, target)
+		m.logf(T("serve: https://%s:%d → %s（名簿のメンバーだけ）"), srv.meIP, port, target)
 	}
 	return errors.Join(errs...)
 }
@@ -443,7 +443,7 @@ func (m *Mesh) pruneServe() {
 		n += l.prune(m.memberByIP)
 	}
 	if n > 0 {
-		m.logf("serve: 名簿から外れた端末の接続を %d 本閉じました", n)
+		m.logf(T("serve: 名簿から外れた端末の接続を %d 本閉じました"), n)
 	}
 }
 
@@ -458,9 +458,9 @@ func (m *Mesh) maintainCert() {
 	mem := *me
 	issued, err := ensureSelfCert(m.st.Dir, r, &mem, time.Now())
 	if err != nil {
-		m.logf("サーバー証明書を出せません: %v", err)
+		m.logf(T("サーバー証明書を出せません: %v"), err)
 	} else if issued {
-		m.logf("サーバー証明書を出しました: %s（%s、90日）", memberFQDN(r, &mem), mem.IP)
+		m.logf(T("サーバー証明書を出しました: %s（%s、90日）"), memberFQDN(r, &mem), mem.IP)
 	}
 }
 
@@ -536,7 +536,7 @@ func serveRestore(m *Mesh, prev []Serve) {
 		err = st.saveConfig()
 	}
 	if err != nil {
-		m.logf("serve: config.json を元に戻せません: %v", err)
+		m.logf(T("serve: config.json を元に戻せません: %v"), err)
 	}
 	m.serveApply(prev)
 }
@@ -605,7 +605,7 @@ func ServeRemove(dir, listen string) error {
 		}
 	}
 	if len(keep) == len(st.Cfg.Serve) {
-		return fmt.Errorf("見つかりません: %s", listen)
+		return fmt.Errorf(T("見つかりません: %s"), listen)
 	}
 	st.Cfg.Serve = keep
 	return st.saveConfig()
@@ -637,7 +637,7 @@ func ServeCommand(dir string, args []string) error {
 		if err := ServeAdd(dir, args[1], args[2]); err != nil {
 			return err
 		}
-		fmt.Println("保存しました。起動中の nmesh を再起動すると反映されます（常駐なら sudo nmesh service restart）。")
+		fmt.Println(T("保存しました。起動中の nmesh を再起動すると反映されます（常駐なら sudo nmesh service restart）。"))
 		return nil
 	case "rm", "remove":
 		if len(args) != 2 {
@@ -646,7 +646,7 @@ func ServeCommand(dir string, args []string) error {
 		if err := ServeRemove(dir, args[1]); err != nil {
 			return err
 		}
-		fmt.Println("消しました。起動中の nmesh を再起動すると反映されます。")
+		fmt.Println(T("消しました。起動中の nmesh を再起動すると反映されます。"))
 		return nil
 	case "list":
 		l, err := ServeList(dir)
@@ -654,12 +654,12 @@ func ServeCommand(dir string, args []string) error {
 			return err
 		}
 		if len(l) == 0 {
-			fmt.Println("（serve の設定はありません）")
+			fmt.Println(T("（serve の設定はありません）"))
 		}
 		for _, e := range l {
 			fmt.Printf("%-8s → %s\n", e.Listen, e.To)
 		}
 		return nil
 	}
-	return fmt.Errorf("不明: serve %s（add|rm|list）", args[0])
+	return fmt.Errorf(T("不明: serve %s（add|rm|list）"), args[0])
 }

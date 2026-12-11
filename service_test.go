@@ -2,11 +2,12 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/kojira/nmesh/core"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kojira/nmesh/core"
 )
 
 const wantPlist = `<?xml version="1.0" encoding="UTF-8"?>

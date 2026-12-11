@@ -201,7 +201,13 @@ func SetNetworkEnabled(stateDir, id string, on bool) error {
 }
 
 // ErrTooManyNetworks は、オンのネットワークが MaxEnabledNetworks を超えるとき。
-var ErrTooManyNetworks = fmt.Errorf("同時にオンにできるネットワークは %d つまでです。ほかのネットワークをオフにしてください", MaxEnabledNetworks)
+var ErrTooManyNetworks error = tooManyNetworks{}
+
+type tooManyNetworks struct{}
+
+func (tooManyNetworks) Error() string {
+	return fmt.Sprintf(core.T("同時にオンにできるネットワークは %d つまでです。ほかのネットワークをオフにしてください"), MaxEnabledNetworks)
+}
 
 func checkEnabledLimit(l []core.NetEntry, id string) error {
 	on := 0
@@ -290,7 +296,7 @@ func ReloadNetworks() error {
 
 func reloadNetworks() {
 	if err := ReloadNetworks(); err != nil {
-		logLine("ネットワークを読み直せません: " + err.Error())
+		logLine(fmt.Sprintf(core.T("ネットワークを読み直せません: %v"), err))
 	}
 }
 
@@ -302,6 +308,9 @@ func logLine(s string) {
 		l.Log(s)
 	}
 }
+
+// SetLang は Go の文言（エラー、ログ）の言語。アプリの言語（"ja" か "en"）を渡す。ほかは英語。
+func SetLang(lang string) { core.SetLang(lang) }
 
 // SetMemoryLimit は Go のメモリの上限（MB）。拡張（上限 約50MB）は 30 にする（DESIGN §16、§21.7）。
 func SetMemoryLimit(mb int) { debug.SetMemoryLimit(int64(mb) << 20) }
@@ -435,7 +444,7 @@ func Ping(to string) (float64, error) {
 	n := node
 	mu.Unlock()
 	if n == nil {
-		return 0, errors.New("起動していません")
+		return 0, errors.New(core.T("起動していません"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -499,7 +508,7 @@ func runningLocalSigner() (*core.LocalSigner, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if localSigner == nil {
-		return nil, errors.New("署名役が動いていません")
+		return nil, errors.New(core.T("署名役が動いていません"))
 	}
 	return localSigner, nil
 }

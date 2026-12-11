@@ -132,7 +132,7 @@ func (s *relaySubs) stop() {
 	select {
 	case <-g.done:
 	case <-time.After(relaySubStopWait):
-		s.logf("リレーの購読が %v で止まりません。待たずに進めます", relaySubStopWait)
+		s.logf(T("リレーの購読が %v で止まりません。待たずに進めます"), relaySubStopWait)
 	}
 }
 
@@ -164,13 +164,13 @@ func (s *relaySubs) relayLoop(ctx context.Context, url string) {
 		}
 		if subscribed {
 			if failing {
-				s.logf("リレー %s につなぎ直しました", url)
+				s.logf(T("リレー %s につなぎ直しました"), url)
 			}
 			failing = false
 			backoff = relayBackoffMin
 		}
 		if err != nil && !failing {
-			s.logf("リレー %s の購読が切れました（%v）。つなぎ直します", url, err)
+			s.logf(T("リレー %s の購読が切れました（%v）。つなぎ直します"), url, err)
 			failing = true
 		}
 		d := backoff/2 + time.Duration(mrand.Int63n(int64(backoff/2)+1))
@@ -190,7 +190,7 @@ func (s *relaySubs) relayOnce(ctx context.Context, url string) (subscribed bool,
 	defer func() {
 		p := recover()
 		if p != nil {
-			s.logf("リレー %s の購読で想定外のエラー（%v）。やり直します", url, p)
+			s.logf(T("リレー %s の購読で想定外のエラー（%v）。やり直します"), url, p)
 			err = fmt.Errorf("panic: %v", p)
 		}
 		// 終わったら（止める・切れた・断られた・panic）、この接続を閉じてプールからも外す
@@ -225,12 +225,12 @@ func (s *relaySubs) pump(ctx context.Context, r *nostr.Relay, sub *nostr.Subscri
 	closed := func(reason string) (bool, error) {
 		if strings.HasPrefix(reason, "auth-required:") && !*authed {
 			if err := r.Auth(ctx, s.sign); err != nil {
-				return false, fmt.Errorf("AUTH に失敗: %w", err)
+				return false, fmt.Errorf(T("AUTH に失敗: %w"), err)
 			}
 			*authed = true // 何度も AUTH しない
 			return true, nil
 		}
-		return false, fmt.Errorf("リレーが購読を断りました: %s", reason)
+		return false, fmt.Errorf(T("リレーが購読を断りました: %s"), reason)
 	}
 	for {
 		select {
@@ -244,7 +244,7 @@ func (s *relaySubs) pump(ctx context.Context, r *nostr.Relay, sub *nostr.Subscri
 					return closed(reason)
 				default:
 				}
-				return false, errors.New("接続が切れました")
+				return false, errors.New(T("接続が切れました"))
 			}
 			select {
 			case s.out <- ev:
@@ -256,7 +256,7 @@ func (s *relaySubs) pump(ctx context.Context, r *nostr.Relay, sub *nostr.Subscri
 		case <-changed:
 			return true, nil
 		case <-r.Context().Done():
-			return false, errors.New("接続が切れました")
+			return false, errors.New(T("接続が切れました"))
 		case <-ctx.Done():
 			return false, ctx.Err()
 		}

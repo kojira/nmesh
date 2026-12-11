@@ -253,10 +253,10 @@ type signerFails struct {
 // newSigner は dir の signer.json（なければ作る）の鍵で署名役を作る。
 func newSigner(dir, owner string, approver Approver) (*Signer, error) {
 	if !nostr.IsValidPublicKey(owner) {
-		return nil, errors.New("署名役: 本人の公開鍵が不正です")
+		return nil, errors.New(T("署名役: 本人の公開鍵が不正です"))
 	}
 	if approver == nil {
-		return nil, errors.New("署名役: 承認役がありません")
+		return nil, errors.New(T("署名役: 承認役がありません"))
 	}
 	sf, err := updateSignerFile(dir, time.Now(), nil)
 	if err != nil {
@@ -281,7 +281,7 @@ func (s *Signer) Approve(id string, key OwnerKey) error {
 // ApproveConnect は connect の承認の待ち id を、頼む側の決まり policy（auto か ask）で許す。
 func (s *Signer) ApproveConnect(id, policy string) error {
 	if policy != SignerPolicyAuto && policy != SignerPolicyAsk {
-		return errors.New("署名役: 決まりは auto か ask")
+		return errors.New(T("署名役: 決まりは auto か ask"))
 	}
 	return s.decide(id, signerDecision{ok: true, policy: policy})
 }
@@ -295,7 +295,7 @@ func (s *Signer) decide(id string, d signerDecision) error {
 	delete(s.pending, id)
 	s.mu.Unlock()
 	if p == nil {
-		return errors.New("署名役: その承認の待ちはありません（時間切れか、もう答えた）")
+		return errors.New(T("署名役: その承認の待ちはありません（時間切れか、もう答えた）"))
 	}
 	p.done <- d
 	return nil
@@ -561,7 +561,7 @@ func (s *Signer) connect(ctx context.Context, device, origin, client string, par
 	if err != nil {
 		return "", errors.New("internal error")
 	}
-	s.logf("署名役: 頼む側 %s をつなぎました（%s、%s、%s %s）", shortKey(client), kind, strings.Join(perms, ","), policy, origin)
+	s.logf(T("署名役: 頼む側 %s をつなぎました（%s、%s、%s %s）"), shortKey(client), kind, strings.Join(perms, ","), policy, origin)
 	return "ack", nil
 }
 

@@ -31,12 +31,12 @@ var routeReserved = []netip.Prefix{
 func parseRouteCIDR(s string) (netip.Prefix, error) {
 	p, err := netip.ParsePrefix(strings.TrimSpace(s))
 	if err != nil || !p.Addr().Is4() {
-		return netip.Prefix{}, fmt.Errorf("経路の範囲 %q が不正です（IPv4 の CIDR）", s)
+		return netip.Prefix{}, fmt.Errorf(T("経路の範囲 %q が不正です（IPv4 の CIDR）"), s)
 	}
 	p = p.Masked()
 	for _, r := range routeReserved {
 		if p.Overlaps(r) {
-			return netip.Prefix{}, fmt.Errorf("経路の範囲 %s は、予約の範囲 %s と重なります", p, r)
+			return netip.Prefix{}, fmt.Errorf(T("経路の範囲 %s は、予約の範囲 %s と重なります"), p, r)
 		}
 	}
 	return p, nil
@@ -81,14 +81,14 @@ func (r *Roster) validateRoutes() error {
 	for _, rt := range r.Routes {
 		via := r.byName(rt.Via)
 		if via == nil {
-			return fmt.Errorf("経路の端末が名簿にありません: %s", rt.Via)
+			return fmt.Errorf(T("経路の端末が名簿にありません: %s"), rt.Via)
 		}
 		if seenVia[strings.ToLower(via.Name)] {
-			return fmt.Errorf("経路の端末が重複: %s", via.Name)
+			return fmt.Errorf(T("経路の端末が重複: %s"), via.Name)
 		}
 		seenVia[strings.ToLower(via.Name)] = true
 		if len(rt.CIDRs) == 0 {
-			return fmt.Errorf("%s の経路に範囲がありません", via.Name)
+			return fmt.Errorf(T("%s の経路に範囲がありません"), via.Name)
 		}
 		for _, c := range rt.CIDRs {
 			p, err := parseRouteCIDR(c)
@@ -96,11 +96,11 @@ func (r *Roster) validateRoutes() error {
 				return err
 			}
 			if netP.IsValid() && p.Overlaps(netP) {
-				return fmt.Errorf("経路の範囲 %s は、このネットワークの範囲 %s と重なります", p, r.CIDR)
+				return fmt.Errorf(T("経路の範囲 %s は、このネットワークの範囲 %s と重なります"), p, r.CIDR)
 			}
 			for _, o := range seenP {
 				if p.Overlaps(o) {
-					return fmt.Errorf("経路の範囲 %s は、ほかの経路の範囲 %s と重なります", p, o)
+					return fmt.Errorf(T("経路の範囲 %s は、ほかの経路の範囲 %s と重なります"), p, o)
 				}
 			}
 			seenP = append(seenP, p)
@@ -108,21 +108,21 @@ func (r *Roster) validateRoutes() error {
 		for _, d := range rt.DNS {
 			n := normDNSSuffix(d)
 			if n == "" || n != d {
-				return fmt.Errorf("経路の名前の末尾 %q が不正です", d)
+				return fmt.Errorf(T("経路の名前の末尾 %q が不正です"), d)
 			}
 			if domainsClash(n, r.Domain) {
-				return fmt.Errorf("経路の名前の末尾 %s は、このネットワークのドメイン %s とぶつかります", n, r.Domain)
+				return fmt.Errorf(T("経路の名前の末尾 %s は、このネットワークのドメイン %s とぶつかります"), n, r.Domain)
 			}
 			for _, o := range seenDNS {
 				if domainsClash(n, o) {
-					return fmt.Errorf("経路の名前の末尾 %s は、ほかの経路の %s とぶつかります", n, o)
+					return fmt.Errorf(T("経路の名前の末尾 %s は、ほかの経路の %s とぶつかります"), n, o)
 				}
 			}
 			seenDNS = append(seenDNS, n)
 		}
 		for _, u := range rt.Users {
 			if strings.TrimSpace(u) == "" {
-				return fmt.Errorf("%s の経路の users に空の名前", via.Name)
+				return fmt.Errorf(T("%s の経路の users に空の名前"), via.Name)
 			}
 		}
 	}
@@ -162,7 +162,7 @@ func AdminRouteAdd(dir, via string, cidrs, dnsSuffixes, users []string) (*AdminR
 	}
 	vm := r.byName(via)
 	if vm == nil {
-		return nil, fmt.Errorf("見つかりません: %s", via)
+		return nil, fmt.Errorf(T("見つかりません: %s"), via)
 	}
 	rt := Route{Via: vm.Name}
 	for _, c := range cidrs {
@@ -178,7 +178,7 @@ func AdminRouteAdd(dir, via string, cidrs, dnsSuffixes, users []string) (*AdminR
 		}
 	}
 	if len(rt.CIDRs) == 0 {
-		return nil, fmt.Errorf("範囲がありません（例 100.64.0.0/10）")
+		return nil, errors.New(T("範囲がありません（例 100.64.0.0/10）"))
 	}
 	for _, d := range dnsSuffixes {
 		if strings.TrimSpace(d) == "" {
@@ -186,7 +186,7 @@ func AdminRouteAdd(dir, via string, cidrs, dnsSuffixes, users []string) (*AdminR
 		}
 		n := normDNSSuffix(d)
 		if n == "" {
-			return nil, fmt.Errorf("名前の末尾 %q が不正です（例 ts.net）", d)
+			return nil, fmt.Errorf(T("名前の末尾 %q が不正です（例 ts.net）"), d)
 		}
 		if !slices.Contains(rt.DNS, n) {
 			rt.DNS = append(rt.DNS, n)
@@ -199,13 +199,13 @@ func AdminRouteAdd(dir, via string, cidrs, dnsSuffixes, users []string) (*AdminR
 		}
 		um := r.byName(u)
 		if um == nil {
-			return nil, fmt.Errorf("users の端末が名簿にありません: %s", u)
+			return nil, fmt.Errorf(T("users の端末が名簿にありません: %s"), u)
 		}
 		if um.Pubkey == vm.Pubkey {
-			return nil, fmt.Errorf("%s は経路を通す端末なので users に入れられません", um.Name)
+			return nil, fmt.Errorf(T("%s は経路を通す端末なので users に入れられません"), um.Name)
 		}
 		if !canTalk(um, vm) {
-			return nil, fmt.Errorf("%s は reach（§20）で %s とつながれないので、この経路を使えません", um.Name, vm.Name)
+			return nil, fmt.Errorf(T("%s は reach（§20）で %s とつながれないので、この経路を使えません"), um.Name, vm.Name)
 		}
 		if !slices.Contains(rt.Users, um.Name) {
 			rt.Users = append(rt.Users, um.Name)
@@ -245,7 +245,7 @@ func AdminRouteRemove(dir, via string) (*AdminResult, error) {
 		}
 	}
 	if len(keep) == len(r.Routes) {
-		return nil, fmt.Errorf("%s を通す経路はありません", via)
+		return nil, fmt.Errorf(T("%s を通す経路はありません"), via)
 	}
 	r.Routes = keep
 	return adminPublish(st, r)
@@ -253,7 +253,7 @@ func AdminRouteRemove(dir, via string) (*AdminResult, error) {
 
 // adminRouteRun は nmesh admin route add|rm。
 func adminRouteRun(dir string, args []string) (*AdminResult, error) {
-	const usage = "nmesh admin route add <端末名> <cidr,...> [--dns ts.net,...] [--users 端末名,...] | route rm <端末名>"
+	usage := T("nmesh admin route add <端末名> <cidr,...> [--dns ts.net,...] [--users 端末名,...] | route rm <端末名>")
 	if len(args) == 0 {
 		return nil, errors.New(usage)
 	}
@@ -261,8 +261,8 @@ func adminRouteRun(dir string, args []string) (*AdminResult, error) {
 	case "add":
 		fs := flag.NewFlagSet("route add", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
-		dns := fs.String("dns", "", "via が名前を引く末尾（カンマ区切り）")
-		users := fs.String("users", "", "使ってよい端末（カンマ区切り。省くと reach が全員の端末）")
+		dns := fs.String("dns", "", T("via が名前を引く末尾（カンマ区切り）"))
+		users := fs.String("users", "", T("使ってよい端末（カンマ区切り。省くと reach が全員の端末）"))
 		pos, err := parseFlagsAnywhere(fs, args[1:])
 		if err != nil || len(pos) != 2 {
 			return nil, errors.New(usage)

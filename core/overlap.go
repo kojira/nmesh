@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -82,12 +83,12 @@ func checkConflictsSuggest(cidr, domain, selfID string, others []NetEntry, lan [
 		if !suggest {
 			return ""
 		}
-		return "（例 " + suggestCIDR(others, lan) + "）"
+		return fmt.Sprintf(T("（例 %s）"), suggestCIDR(others, lan))
 	}
 	if cidr != "" {
 		p, err := netip.ParsePrefix(cidr)
 		if err != nil || !p.Addr().Is4() {
-			return fmt.Errorf("範囲 %q が不正です", cidr)
+			return fmt.Errorf(T("範囲 %q が不正です"), cidr)
 		}
 		p = p.Masked()
 		for _, o := range others {
@@ -96,18 +97,18 @@ func checkConflictsSuggest(cidr, domain, selfID string, others []NetEntry, lan [
 			}
 			op, err := netip.ParsePrefix(o.CIDR)
 			if err == nil && prefixesOverlap(p, op) {
-				return fmt.Errorf("このネットワークの範囲 %s は、この端末の別のネットワーク『%s』（%s）と重なります。管理者に、ほかの範囲%sでネットワークを作り直してもらってください", p, displayName(o), o.CIDR, example())
+				return fmt.Errorf(T("このネットワークの範囲 %s は、この端末の別のネットワーク『%s』（%s）と重なります。管理者に、ほかの範囲%sでネットワークを作り直してもらってください"), p, displayName(o), o.CIDR, example())
 			}
 		}
 		if prefixesOverlap(p, tailscaleRange) {
-			return fmt.Errorf("このネットワークの範囲 %s は、Tailscale の範囲（%s）と重なります", p, tailscaleRange)
+			return fmt.Errorf(T("このネットワークの範囲 %s は、Tailscale の範囲（%s）と重なります"), p, tailscaleRange)
 		}
 		if prefixesOverlap(p, tunnelDNSRange) {
-			return fmt.Errorf("このネットワークの範囲 %s は、nmesh が使う予約の範囲（%s）と重なります", p, tunnelDNSRange)
+			return fmt.Errorf(T("このネットワークの範囲 %s は、nmesh が使う予約の範囲（%s）と重なります"), p, tunnelDNSRange)
 		}
 		for _, l := range lan {
 			if p.Contains(l.Prefix.Addr()) {
-				return fmt.Errorf("このネットワークの範囲 %s は、この端末の LAN（%s、%s）と重なります。管理者に、ほかの範囲%sでネットワークを作り直してもらってください", p, l.Name, l.Prefix.Masked(), example())
+				return fmt.Errorf(T("このネットワークの範囲 %s は、この端末の LAN（%s、%s）と重なります。管理者に、ほかの範囲%sでネットワークを作り直してもらってください"), p, l.Name, l.Prefix.Masked(), example())
 			}
 		}
 	}
@@ -117,7 +118,7 @@ func checkConflictsSuggest(cidr, domain, selfID string, others []NetEntry, lan [
 				continue
 			}
 			if domainsClash(domain, o.Domain) {
-				return fmt.Errorf("名前 %s は、別のネットワーク『%s』（%s）とぶつかります", domain, displayName(o), o.Domain)
+				return domainClashError{fmt.Errorf(T("名前 %s は、別のネットワーク『%s』（%s）とぶつかります"), domain, displayName(o), o.Domain)}
 			}
 		}
 	}
@@ -136,14 +137,14 @@ func checkNetworkConflicts(cidr, domain, selfID string, others []NetEntry) error
 	if cidr != "" {
 		p, err := netip.ParsePrefix(cidr)
 		if err != nil {
-			return fmt.Errorf("範囲 %q が不正です", cidr)
+			return fmt.Errorf(T("範囲 %q が不正です"), cidr)
 		}
 		for _, o := range others {
 			if o.ID == selfID || o.CIDR == "" {
 				continue
 			}
 			if op, err := netip.ParsePrefix(o.CIDR); err == nil && p.Masked().Overlaps(op) {
-				return fmt.Errorf("このネットワークの範囲 %s は、この端末の別のネットワーク『%s』（%s）と重なります", p.Masked(), displayName(o), o.CIDR)
+				return fmt.Errorf(T("このネットワークの範囲 %s は、この端末の別のネットワーク『%s』（%s）と重なります"), p.Masked(), displayName(o), o.CIDR)
 			}
 		}
 	}
@@ -161,7 +162,7 @@ func pickCIDR(others []NetEntry, lan []lanIface) (string, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("空いている範囲が見つかりません（--cidr で指定してください）")
+	return "", errors.New(T("空いている範囲が見つかりません（--cidr で指定してください）"))
 }
 
 // suggestCIDR はエラー文の例に出す範囲。
@@ -174,3 +175,8 @@ func suggestCIDR(others []NetEntry, lan []lanIface) string {
 	}
 	return "10.91.0.0/16"
 }
+
+// domainClashError は、ドメインがほかのネットワークとぶつかるとき（作るときに --domain の案内を足す）。
+type domainClashError struct{ error }
+
+func (e domainClashError) Unwrap() error { return e.error }

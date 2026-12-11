@@ -24,27 +24,27 @@ func ParseOwnerSecret(secret, passphrase string) (string, error) {
 	switch {
 	case strings.HasPrefix(s, "ncryptsec1"):
 		if passphrase == "" {
-			return "", errors.New("ncryptsec にはパスフレーズが要ります")
+			return "", errors.New(T("ncryptsec にはパスフレーズが要ります"))
 		}
 		v, err := nip49.Decrypt(s, passphrase)
 		if err != nil {
-			return "", errors.New("ncryptsec を解けません（パスフレーズがちがうか、形式が不正です）")
+			return "", errors.New(T("ncryptsec を解けません（パスフレーズがちがうか、形式が不正です）"))
 		}
 		sk = v
 	case strings.HasPrefix(s, "nsec1"):
 		_, v, err := nip19.Decode(s)
 		if err != nil {
-			return "", errors.New("nsec の形式が不正です")
+			return "", errors.New(T("nsec の形式が不正です"))
 		}
 		sk, _ = v.(string)
 	default:
 		sk = strings.ToLower(s)
 	}
 	if len(sk) != 64 {
-		return "", errors.New("nsec の形式が不正です")
+		return "", errors.New(T("nsec の形式が不正です"))
 	}
 	if _, err := nostr.GetPublicKey(sk); err != nil {
-		return "", errors.New("nsec の形式が不正です")
+		return "", errors.New(T("nsec の形式が不正です"))
 	}
 	return sk, nil
 }
@@ -52,11 +52,11 @@ func ParseOwnerSecret(secret, passphrase string) (string, error) {
 // OwnerPubkey は hex の秘密鍵の hex の公開鍵。
 func OwnerPubkey(sk string) (string, error) {
 	if len(sk) != 64 {
-		return "", errors.New("秘密鍵の形式が不正です")
+		return "", errors.New(T("秘密鍵の形式が不正です"))
 	}
 	pub, err := nostr.GetPublicKey(sk)
 	if err != nil {
-		return "", errors.New("秘密鍵の形式が不正です")
+		return "", errors.New(T("秘密鍵の形式が不正です"))
 	}
 	return pub, nil
 }
@@ -123,7 +123,7 @@ func SignerRevoke(dir, client string) error {
 		n := len(sf.Clients)
 		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Client == client })
 		if len(sf.Clients) == n {
-			return errors.New("その頼む側はつながっていません")
+			return errors.New(T("その頼む側はつながっていません"))
 		}
 		return nil
 	})

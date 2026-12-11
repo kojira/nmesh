@@ -20,14 +20,14 @@ func decodePub(s string) (string, error) {
 	if len(s) == 64 {
 		return strings.ToLower(s), nil
 	}
-	return "", fmt.Errorf("公開鍵の形式が不正: %s", s)
+	return "", fmt.Errorf(T("公開鍵の形式が不正: %s"), s)
 }
 
 // Npub は hex の公開鍵を npub にする。
 func Npub(hex string) string { s, _ := nip19.EncodePublicKey(hex); return s }
 
 // ErrUnknownCommand は Command が扱わないコマンド。
-var ErrUnknownCommand = errors.New("不明なコマンド")
+var ErrUnknownCommand = error(Msg("不明なコマンド"))
 
 // Command は init / id / join を実行する（デーモンを使わないもの）。
 func Command(dir string, args []string) error {
@@ -37,7 +37,7 @@ func Command(dir string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("鍵を作りました: %s\n公開鍵: %s\n", dir, npub)
+		fmt.Printf(T("鍵を作りました: %s\n公開鍵: %s\n"), dir, npub)
 		return nil
 	case "id":
 		npub, err := ID(dir)
@@ -48,12 +48,12 @@ func Command(dir string, args []string) error {
 		return nil
 	case "join":
 		if len(args) != 2 {
-			return errors.New("nmesh join <招待文字列>")
+			return errors.New(T("nmesh join <招待文字列>"))
 		}
 		if err := Join(dir, args[1]); err != nil {
 			return err
 		}
-		fmt.Println("参加の設定をしました。nmesh up で起動してください。")
+		fmt.Println(T("参加の設定をしました。nmesh up で起動してください。"))
 		return nil
 	}
 	return ErrUnknownCommand

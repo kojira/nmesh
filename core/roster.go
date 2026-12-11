@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -99,37 +100,37 @@ func (r *Roster) nextIP() (netip.Addr, error) {
 		}
 		a = a.Next()
 	}
-	return netip.Addr{}, fmt.Errorf("%s に空きがありません", r.CIDR)
+	return netip.Addr{}, fmt.Errorf(T("%s に空きがありません"), r.CIDR)
 }
 
 func (r *Roster) validate() error {
 	p, err := netip.ParsePrefix(r.CIDR)
 	if err != nil || !p.Addr().Is4() {
-		return fmt.Errorf("cidr が不正: %q", r.CIDR)
+		return fmt.Errorf(T("cidr が不正: %q"), r.CIDR)
 	}
 	seenIP, seenPub, seenName := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, m := range r.Members {
 		a, err := netip.ParseAddr(m.IP)
 		if err != nil || !p.Contains(a) {
-			return fmt.Errorf("%s の IP %q が範囲外", m.Name, m.IP)
+			return fmt.Errorf(T("%s の IP %q が範囲外"), m.Name, m.IP)
 		}
 		if len(m.Pubkey) != 64 {
-			return fmt.Errorf("%s の pubkey が不正", m.Name)
+			return fmt.Errorf(T("%s の pubkey が不正"), m.Name)
 		}
 		if seenIP[m.IP] || seenPub[m.Pubkey] || seenName[strings.ToLower(m.Name)] {
-			return fmt.Errorf("重複: %s", m.Name)
+			return fmt.Errorf(T("重複: %s"), m.Name)
 		}
 		seenIP[m.IP], seenPub[m.Pubkey], seenName[strings.ToLower(m.Name)] = true, true, true
 		for _, n := range m.Reach {
 			if n == "" {
-				return fmt.Errorf("%s の reach に空の名前", m.Name)
+				return fmt.Errorf(T("%s の reach に空の名前"), m.Name)
 			}
 		}
 	}
 	if r.CA != "" {
 		c, err := parseCertPEM([]byte(r.CA))
 		if err != nil || !c.IsCA {
-			return fmt.Errorf("ca が不正")
+			return errors.New(T("ca が不正"))
 		}
 	}
 	return r.validateRoutes()
@@ -153,29 +154,32 @@ func (r *Roster) sign(sk string) (nostr.Event, error) {
 // 設定された管理者の署名で、同じネットワーク、版が新しく、未来すぎないものだけ通す。
 func acceptRoster(ev *nostr.Event, network string, admins []string, cur *Roster, now time.Time) (*Roster, error) {
 	if ev.Kind != KindRoster {
-		return nil, fmt.Errorf("kind 違い")
+		return nil, errors.New(T("kind 違い"))
 	}
 	if !slices.Contains(admins, ev.PubKey) {
-		return nil, fmt.Errorf("管理者でない署名者")
+		return nil, errors.New(T("管理者でない署名者"))
 	}
 	if ok, err := ev.CheckSignature(); !ok || err != nil {
-		return nil, fmt.Errorf("署名が不正")
+		return nil, errors.New(T("署名が不正"))
 	}
 	if ev.CreatedAt.Time().After(now.Add(10 * time.Minute)) {
-		return nil, fmt.Errorf("時刻が未来すぎる")
+		return nil, errors.New(T("時刻が未来すぎる"))
 	}
 	var r Roster
 	if err := json.Unmarshal([]byte(ev.Content), &r); err != nil {
 		return nil, err
 	}
 	if r.Network != network {
-		return nil, fmt.Errorf("本文のネットワーク違い")
+		return nil, errors.New(T("本文のネットワーク違い"))
 	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	if cur != nil && r.Version <= cur.Version {
-		return nil, fmt.Errorf("古い版 %d <= %d", r.Version, cur.Version)
+		return nil, fmt.Errorf("%w %d <= %d", errOldRoster, r.Version, cur.Version)
 	}
 	return &r, nil
 }
+
+// errOldRoster は、今の名簿より古いか同じ版の名簿（ログに出さない）。
+var errOldRoster error = Msg("古い版")
