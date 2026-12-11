@@ -225,17 +225,32 @@ func needRoot(what string) error {
 
 func serviceCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("nmesh service install|uninstall|status|restart")
+		return errors.New("nmesh service install|uninstall|status|restart|update|update-key|trust-update-key|update-status")
 	}
 	if runtime.GOOS != "darwin" {
 		return fmt.Errorf("nmesh service は macOS だけです（Linux は systemd のユニットを手で書いてください。DESIGN §18）")
 	}
+	switch args[0] {
+	case "update-key":
+		return updateKeyCmd(args[1:])
+	case "trust-update-key":
+		if len(args) != 2 {
+			return errors.New("sudo nmesh service trust-update-key <公開鍵（hex）>")
+		}
+		return trustUpdateKeyCmd(systemStateDir, args[1])
+	case "update-status":
+		return updateStatusCmd(systemStateDir)
+	}
 	fs := flag.NewFlagSet("service "+args[0], flag.ExitOnError)
 	label := fs.String("label", defaultLabel, "launchd のラベル（plist の名前にもなる）")
 	var imp, bin *string
-	var purge, printOnly *bool
+	var purge, printOnly, noWait *bool
+	var updateKey *string
 	switch args[0] {
+	case "update":
+		noWait = fs.Bool("no-wait", false, "入れ替えを頼むだけ（確かめを待たない）")
 	case "install":
+		updateKey = fs.String("update-key", "", "この公開鍵（nmesh service update-key init が出したもの）を、入れ替えの署名に信じる")
 		imp = fs.String("import", "", "この状態ディレクトリ（鍵・ネットワーク鍵・設定・名簿・CA）を写して使う")
 		bin = fs.String("bin", systemBinPath, "実行ファイルを置く場所（今の実行ファイルを写す。同じなら写さない）")
 		printOnly = fs.Bool("print", false, "plist を表示するだけ（何も変えない）")
@@ -253,7 +268,23 @@ func serviceCmd(args []string) error {
 			fmt.Print(launchdPlist(spec))
 			return nil
 		}
-		return serviceInstall(spec, *imp)
+		if *updateKey != "" {
+			if _, err := parseUpdatePublicKey(*updateKey); err != nil {
+				return err
+			}
+		}
+		if err := serviceInstall(spec, *imp); err != nil {
+			return err
+		}
+		if *updateKey != "" {
+			return trustUpdateKeyCmd(spec.Dir, *updateKey)
+		}
+		return nil
+	case "update":
+		if fs.NArg() != 1 {
+			return errors.New("nmesh service update [--no-wait] <新しい実行ファイル>")
+		}
+		return serviceUpdateCmd(fs.Arg(0), !*noWait)
 	case "uninstall":
 		return serviceUninstall(*label, *purge)
 	case "restart":

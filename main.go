@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -140,7 +141,7 @@ func main() {
 
 func run(dir, netSel string, args []string) error {
 	// 前の形の状態ディレクトリは、どのコマンドでも最初に1回だけ移す（DESIGN §21.6）。常駐の状態は root でないと書けない
-	if args[0] != "service" && (os.Geteuid() == 0 || dir != systemStateDir) {
+	if args[0] != "service" && args[0] != "version" && (os.Geteuid() == 0 || dir != systemStateDir) {
 		if _, err := core.Migrate(dir); err != nil && !os.IsPermission(err) {
 			return err
 		}
@@ -230,6 +231,9 @@ func run(dir, netSel string, args []string) error {
 		return serveCmd(dir, netSel, args[1:])
 	case "service":
 		return serviceCmd(args[1:])
+	case "version":
+		fmt.Println(versionString())
+		return nil
 	case "up":
 		fs := flag.NewFlagSet("up", flag.ExitOnError)
 		mode := fs.String("mode", "", "userspace | tun")
@@ -293,10 +297,28 @@ func notifyDaemon(dir, netSel, sub string) {
 
 // up は core を起動し、シグナルで止める。ctl.sock（ping・reload）は CLI の側で持つ。
 func up(dir string, over []byte) error {
+	// 入れ替えのあとの見張り（§18.5）は core.Start より前に始める（core が起動の途中で止まっても、期限で戻す）
+	var cur atomic.Pointer[core.Node]
+	exit := func(code int) {
+		if n := cur.Load(); n != nil {
+			done := make(chan struct{})
+			go func() { n.Stop(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+			}
+		}
+		os.Exit(code)
+	}
+	var watch *updateWatch
+	if os.Geteuid() == 0 {
+		watch = startUpdateWatch(dir, exit)
+	}
 	n, err := core.Start(dir, over, nil)
 	if err != nil {
 		return err
 	}
+	cur.Store(n)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	sock := filepath.Join(dir, "ctl.sock")
@@ -313,7 +335,19 @@ func up(dir string, over []byte) error {
 	handleCore(mux, n)
 	handleServe(mux, n)
 	handleAdmin(mux, n)
+	handleUpdate(mux, dir, func() []string {
+		var ids []string
+		for _, e := range n.Networks() {
+			if e.Enabled && e.Running {
+				ids = append(ids, e.ID)
+			}
+		}
+		return ids
+	}, func() { exit(0) })
 	go http.Serve(l, mux)
+	if watch != nil {
+		go watch.probe(dir)
+	}
 	select {
 	case <-ctx.Done():
 		// SIGTERM（launchd の停止）でも、core が経路（utun を閉じる）と /etc/resolver を片付けてから戻る
