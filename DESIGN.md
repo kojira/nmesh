@@ -1140,7 +1140,7 @@ kojira の決定：
 - **テスト**：`ios/Tests/NetworkModelTests.swift`（状態の読み取り、`TunnelPlan`、一覧の行、オンにできる数、ドメインのぶつかり）、`ConnectionWatchTests`（ネットワークごとの id）、`mobile/mobile_test.go`（一覧、5つ目、作る・抜ける）、`core/multinet_test.go`（`NewJoinID`、招待のぶつかり、送り元の違うパケット）、`core/roster_format_test.go`（ネットワークの状態ディレクトリを移さない）。シミュレータ：`ios/sim-multinet-test.sh`（Debug のアプリ内の core で、Mac の2つのネットワークに参加し、止めずに2つ目に参加、両方へ ping、ネットワークごとに鍵が違う、A をオフにしても B は続く）、`ios/sim-migrate-test.sh`（前の版で作った前の形の状態を App Group に置き、新しい版のアプリが移して、参加し直さずに前の版の管理者の端末へ ping が返る。鍵・npub・IP は同じ）、`sim-test.sh`（新しい形に合わせた）、`sim-local-signer-test.sh`。
 - **実機で確かめること**：上の送り元のアドレス。オン・オフ・参加・抜けるで設定をやり直したとき、ほかのネットワークの開いている接続が切れないこと。3つのネットワークで拡張のメモリ（待っているとき、流しているとき）。
 
-## 22. 端末を通して、外のネットワークへ（経路、2026-12-15、Issue #28）
+## 22. 端末を通して、外のネットワークへ（経路、2026-12-15、Issue #28。実装済み、§22.6）
 
 **ひとことで**：iPhone は nmesh だけを入れ、Mac は nmesh と Tailscale の両方に入っている。iPhone から、Mac を通して tailnet の端末（100.64.0.0/10、`*.ts.net`、MagicDNS）や家の LAN へ届く。VPN の切り替えはいらない。
 
@@ -1193,3 +1193,12 @@ kojira の決定：
 
 - Mac（via、tun、常駐）を新しい版にして、`nmesh admin route add mac 100.64.0.0/10 --dns ts.net`。
 - iPhone で Tailscale を切り、nmesh だけで、tailnet の端末を MagicDNS の名前（`<端末>.<tailnet>.ts.net`）で Safari から開く。
+
+### 22.6 実装
+
+- `core/route.go`（名簿の `routes`、検査、使ってよい端末の決まり、`admin route add|rm`）、`core/routes_mesh.go`（名簿から、通す経路と使う側の経路を決める `computeRoutes`、via の名前の答え、名前の転送）、`core/routetun.go`（via：WireGuard と OS の間に入り、経路のパケットを gVisor の netstack で受けて OS でつなぐ）、`core/osroutes.go`（OS の経路表を読み、同じかもっと細かい経路がほかのインターフェースにあれば入れない）。
+- 使う側：tun は utun へ `route add` と `/etc/resolver/<末尾>`（差だけを直し、止めるときに戻す）。iOS は状態の `routes`（`role: client`）から `TunnelPlan` が includedRoutes と matchDomains を作り、振り分け役がそのネットワークへ渡す。経路の名前は、packetFlow の読み取りを止めないよう別に答える。userspace は SOCKS が経路の IP と名前を受ける。
+- 使う側の経路は、名簿を受けたとき、起動のとき、30秒ごと（OS の経路が変わったか）に決め直す。`nmesh status` に入れた経路と、入れなかった理由を出す。`nmesh networks routes on|off <ネットワーク>` はネットワークの config.json の `no_routes` を書き、起動中なら読み直させる。
+- via は、つなぐ先が、この端末のどれかの nmesh のネットワークの範囲か、使う側として入れた経路の範囲なら、つながない。
+- 端末を外すと、その端末を通す経路も名簿から消す。`users` に残った名前は消さない（§20 の reach と同じ理由）。
+- 実機で確かめること：Mac（via、tun）で、iPhone から tailnet の端末へ TCP（Safari）と名前（MagicDNS）が通ること。iPhone が複数のネットワークに入っているとき、経路の範囲への送り元にそのネットワークの自分の IP を選ぶか（違えば `tunnel.log` に §21.13 の「送り元の違うパケット」が出る）。

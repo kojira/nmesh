@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -64,15 +65,17 @@ func (t *routeTun) pump() {
 	if n < 1 {
 		n = 1
 	}
+	// OS の tun は、先頭に余白が要る（macOS の utun は4バイト、Linux の virtio は10バイト）。WireGuard と同じだけ空ける
+	const off = device.MessageTransportHeaderSize
 	bufs := make([][]byte, n)
 	sizes := make([]int, n)
 	for i := range bufs {
-		bufs[i] = make([]byte, t.mtu+64)
+		bufs[i] = make([]byte, device.MaxMessageSize)
 	}
 	for {
-		k, err := t.Device.Read(bufs, sizes, 0)
+		k, err := t.Device.Read(bufs, sizes, off)
 		for i := 0; i < k; i++ {
-			p := append([]byte(nil), bufs[i][:sizes[i]]...)
+			p := append([]byte(nil), bufs[i][off:off+sizes[i]]...)
 			select {
 			case t.in <- p:
 			case <-t.closed:
