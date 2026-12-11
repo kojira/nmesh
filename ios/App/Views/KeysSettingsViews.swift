@@ -200,7 +200,7 @@ struct SettingsView: View {
                             }
                         }
                         if model.roster?.ca != nil {
-                            NavigationLink(destination: CAGuideView()) { Text("Certificate for Safari") }
+                            NavigationLink(destination: CAGuideView()) { Text("Certificate for browsers") }
                         }
                     }
                     NavigationLink(destination: LogsView()) { Text("Logs") }

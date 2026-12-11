@@ -11,7 +11,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - `nmesh up` の既定は root 不要のユーザー空間モード（SOCKS5、ポート公開、手元のポートからの転送）。`--mode tun` で OS のインターフェースを作る（root が必要）。
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
-- iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・Safari 向けの NIP-46 署名（§19）。
+- iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・ブラウザ向けの NIP-46 署名（§19）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
@@ -51,7 +51,7 @@ sudo nmesh ca init
 nmesh serve add :443 http://127.0.0.1:8780
 # CA の名前と指紋（iPhone の案内の画面の指紋と見比べる）
 nmesh ca show
-# iPhone は、アプリの「端末」の画面の「Safari で開けるようにする（最初に1回）」から CA を入れる。
+# iPhone は、アプリの「端末」の画面の「ブラウザで端末を開く」から CA を入れる。
 # アプリを使わないときは、構成プロファイルを書き出して渡す（入れたあと「証明書信頼設定」でオンにする）
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
 # ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
@@ -109,7 +109,7 @@ iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`
 
 ### iPhone で NIP-46 署名（DESIGN §19）
 
-iOS 版は、NIP-46 で署名を引き受ける。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリや Safari の web アプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
-Safari のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。Face ID は使わない（端末の守りは OS の仕事）。メッシュへの参加はいらない。NIP-46 署名は 127.0.0.1 だけで、メッシュのほかの端末からは使えない。
+iOS 版は、NIP-46 で署名を引き受ける。Nostr の鍵（`nsec` か `ncryptsec`）を nmesh に取り込むと（nmesh は鍵を作らない・書き出さない）、同じ iPhone のアプリやブラウザのウェブアプリが、ログインの画面に bunker を貼るだけで署名を頼める。アプリは `ws://127.0.0.1:4869`（証明書いらない）。
+ブラウザ（Safari や Chrome など）のウェブアプリは `wss://127.0.0.1:4870` で、最初に 1 回、nmesh がこの iPhone で作った証明書（127.0.0.1 と localhost だけに使える）を入れる（つなぎ先の画面の案内）。VPN の拡張は後ろでも動き続けるので、nmesh を前に出さなくても答える。アプリ（web サイトは Origin）ごとに最初に 1 回だけ「許可」を押し、「自動で署名」か「毎回確認」を選ぶ。Face ID は使わない（端末の守りは OS の仕事）。メッシュへの参加はいらない。NIP-46 署名は 127.0.0.1 だけで、メッシュのほかの端末からは使えない。
 
 詳しくは [DESIGN.md](DESIGN.md)。状態：試作（Mac・Linux の CLI と Mac の常駐、iOS アプリは実機で使っている。形はまだ変わることがある）。

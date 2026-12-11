@@ -201,7 +201,7 @@ struct ConnectionsView: View {
                 Text("Paste it into the app's bunker login.")
             }
             Section {
-                Button { makeBunker(tls: true) } label: { Label("Use from a web app in Safari", systemImage: "safari") }
+                Button { makeBunker(tls: true) } label: { Label("Use from a web app in a browser", systemImage: "safari") }
                     .disabled(model.signer.ownerState == .none)
                 if bunkerTLS { bunkerRows }
                 if model.localCATrust == .trusted {
