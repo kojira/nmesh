@@ -53,7 +53,7 @@ struct KeysView: View {
                     }
                 }
             } footer: {
-                Text("Like Amber: apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.")
+                Text("Apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.")
             }
             // 端末の鍵はネットワークごと（§21.1）。2つ以上なら、各ネットワークの詳細に出す
             if model.networks.count == 1, let e = model.networks.first {

@@ -5,7 +5,7 @@ import Security
 /// 本人の鍵（Nostr の鍵）を Keychain に置く。nmesh は作らない・書き出さない（DESIGN.md §19）。
 ///
 /// - アプリと拡張の**共有のアクセスグループ**（Info.plist の NMeshKeychainGroup = $(AppIdentifierPrefix)$(NMESH_BUNDLE_ID).shared）。
-///   拡張は、決まりが「自動で署名」の頼む側に、承認なしで本人の鍵を使う（Amber と同じ）。
+///   拡張は、決まりが「自動で署名」の頼む側に、承認なしで本人の鍵を使う。
 /// - kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly：この端末だけ（バックアップ・iCloud に出ない）。同期しない。
 ///   生体認証の門はない：ロックを解いた iPhone を持つ人は持ち主（端末の守りは OS の仕事）。
 /// - 署名していないビルド（シミュレータの試験）では、グループの権限がないので、既定のグループに置く。

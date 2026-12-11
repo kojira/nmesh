@@ -8,7 +8,7 @@ import os
 // トンネルは1つ。オンのネットワークを全部乗せる：アドレスは各ネットワークでの自分の IP、経路は各ネットワークの範囲と
 // DNS のアドレス（198.18.0.53）、matchDomains はオンのネットワークのドメイン全部。Go の振り分け役が宛先の範囲で分ける。
 // ネットワークのオン・オフ、参加・抜けるは、トンネルを止めずに setTunnelNetworkSettings をやり直して反映する。
-// 本人の鍵を取り込んでいれば、この iPhone の中の NIP-46 の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870、Amber のように）も動かす。
+// 本人の鍵を取り込んでいれば、この iPhone の中の NIP-46 の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870）も動かす。
 // 署名役は端末に1つで、どのネットワークにも属さない。ネットワークがない・全部オフのときは、経路のない VPN で署名役だけを動かす（§19）。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = os.Logger(subsystem: StateDirectory.bundleIdentifier, category: "tunnel")

@@ -2052,16 +2052,6 @@
         }
       }
     },
-    "Apps and websites on this iPhone can sign with your Nostr key, like Amber. No network needed.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この iPhone のアプリや web サイトが、Amber のように、あなたの Nostr の鍵で署名できます。ネットワークはいりません。"
-          }
-        }
-      }
-    },
     "Apps can't sign with it any more. Keep your own backup of the key.": {
       "localizations": {
         "ja": {
@@ -2158,16 +2148,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "最後に使った: %@ · %lld 件"
-          }
-        }
-      }
-    },
-    "Like Amber: apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Amber のように、この iPhone のアプリや web サイトが nmesh に署名を頼めます。アプリごとに 1 回だけ許します。VPN がオンの間は、後ろでも動きます。"
           }
         }
       }
@@ -3197,6 +3177,26 @@
     },
     "ts.net": {
       "shouldTranslate": false
+    },
+    "Apps and websites on this iPhone can sign with your Nostr key. No network needed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のアプリや web サイトが、あなたの Nostr の鍵で署名できます。ネットワークはいりません。"
+          }
+        }
+      }
+    },
+    "Apps and websites on this iPhone can ask nmesh to sign. You allow each app once. It keeps working in the background while the VPN is on.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のアプリや web サイトが nmesh に署名を頼めます。アプリごとに 1 回だけ許します。VPN がオンの間は、後ろでも動きます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

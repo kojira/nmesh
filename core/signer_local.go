@@ -14,7 +14,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 )
 
-// ---- この iPhone の中の NIP-46（Amber のような署名役、DESIGN.md §19）----
+// ---- この iPhone の中の NIP-46（署名役、DESIGN.md §19）----
 //
 // 本人の鍵は nmesh に、頼む側は同じ iPhone の Safari の web アプリなど。メッシュは使わない。
 //   - リレーは 2 つの口で、署名役は 1 つ（頼む側・secret・Origin の決まり・policy は同じ）。どちらも 127.0.0.1 だけ
