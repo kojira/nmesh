@@ -35,7 +35,7 @@ type adminNode interface {
 
 // adminViaCtl は ctl.sock で扱う admin のサブコマンド（create と cert は状態ディレクトリを直接書くので扱わない）。
 func adminViaCtl(sub string) bool {
-	return sub == "add" || sub == "reach" || sub == "remove" || sub == "show"
+	return sub == "add" || sub == "reach" || sub == "remove" || sub == "show" || sub == "route"
 }
 
 func handleAdmin(mux *http.ServeMux, n adminNode) {
@@ -48,7 +48,7 @@ func handleAdmin(mux *http.ServeMux, n adminNode) {
 		var req adminCtlRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || len(req.Args) == 0 || !adminViaCtl(req.Args[0]) {
 			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(adminCtlResponse{Error: "本文が不正（args は add|reach|remove|show から）"})
+			json.NewEncoder(w).Encode(adminCtlResponse{Error: "本文が不正（args は add|reach|remove|show|route から）"})
 			return
 		}
 		res, err := n.Admin(r.Context(), req.Net, req.Args)

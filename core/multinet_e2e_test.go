@@ -289,7 +289,7 @@ func TestMultiNetworkUserspaceE2E(t *testing.T) {
 	if err := aA.dev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", sA.st.WgPub, ipSharedB)); err != nil {
 		t.Fatal(err)
 	}
-	rt := sA.tunDev.(*reachTun)
+	rt := sA.tunDev.(*routeTun).Device.(*reachTun)
 	before := rt.dropped.Load()
 	aA.mu.Lock()
 	dial := aA.dialFn

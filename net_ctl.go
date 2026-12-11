@@ -126,6 +126,23 @@ func notifyNetworks(dir string) {
 
 // networksCmd は nmesh networks [on|off <net>]。
 func networksCmd(dir string, args []string) error {
+	if len(args) == 3 && args[0] == "routes" && (args[1] == "on" || args[1] == "off") {
+		// この端末で、名簿の経路（§22）を使うか。状態ディレクトリに書き、起動中なら読み直してもらう
+		e, err := core.SelectNetwork(dir, args[2])
+		if err != nil {
+			return err
+		}
+		if err := core.SetRoutesEnabled(e.Dir, args[1] == "on"); err != nil {
+			return err
+		}
+		if resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/reload?net="+url.QueryEscape(e.ID), "", nil); err == nil {
+			resp.Body.Close()
+			fmt.Println("保存し、起動中のデーモンに反映しました。")
+		} else {
+			fmt.Println("保存しました（次の起動から）。")
+		}
+		return nil
+	}
 	if len(args) == 2 && (args[0] == "on" || args[0] == "off") {
 		on := args[0] == "on"
 		b, _ := json.Marshal(netEnableRequest{Net: args[1], On: on})
@@ -154,7 +171,7 @@ func networksCmd(dir string, args []string) error {
 		return nil
 	}
 	if len(args) != 0 {
-		return errors.New("nmesh networks [on|off <ネットワーク>]")
+		return errors.New("nmesh networks [on|off <ネットワーク>] | networks routes on|off <ネットワーク>")
 	}
 	if resp, err := ctlClient(dir, 10*time.Second).Get("http://nmesh/networks"); err == nil {
 		defer resp.Body.Close()
@@ -243,6 +260,18 @@ func statusCmd(dir, netSel string) error {
 		fmt.Printf("名簿 v%d  自分: %s  モード: %s  UDP %d\n外から見えた住所: %s\n", x.Roster, me, x.Mode, x.Port, strings.Join(x.External, ", "))
 		if x.Warning != "" {
 			fmt.Println("※", x.Warning)
+		}
+		for _, rt := range x.Routes {
+			if rt.Role == "via" {
+				fmt.Printf("経路（通す側）: %s  名前 %s\n", strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
+				continue
+			}
+			if len(rt.CIDRs) > 0 {
+				fmt.Printf("経路: %s を通して %s  名前 %s\n", rt.Via, strings.Join(rt.CIDRs, ","), strings.Join(rt.DNS, ","))
+			}
+			for _, k := range rt.Skipped {
+				fmt.Printf("※ 経路を入れていません（%s を通す）: %s\n", rt.Via, k)
+			}
 		}
 		for _, p := range x.Peers {
 			fmt.Printf("%-16s %-12s %-18s %-30s rx %d / tx %d\n", p.Name, p.IP, p.State, p.Endpoint, p.Rx, p.Tx)

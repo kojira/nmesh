@@ -33,6 +33,10 @@ type PacketTun struct {
 	pingID   uint16
 	pingSeq  uint16
 	pingWait map[uint16]chan struct{}
+
+	// 経路の名前の問い合わせ（Exchange、§22.2）：送り元のポートごとに答えを待つ
+	dnsMu   sync.Mutex
+	dnsWait map[uint16]chan []byte
 }
 
 const (
@@ -47,7 +51,7 @@ var (
 
 func NewPacketTun(mtu int) *PacketTun {
 	t := &PacketTun{mtu: mtu, in: make(chan []byte, packetTunQueue), events: make(chan tun.Event, 1), closed: make(chan struct{}),
-		pingID: uint16(rand.Intn(1<<16-1) + 1), pingWait: map[uint16]chan struct{}{}}
+		pingID: uint16(rand.Intn(1<<16-1) + 1), pingWait: map[uint16]chan struct{}{}, dnsWait: map[uint16]chan []byte{}}
 	t.events <- tun.EventUp
 	return t
 }
@@ -231,7 +235,7 @@ func (t *PacketTun) Write(bufs [][]byte, offset int) (int, error) {
 	default:
 	}
 	for _, b := range bufs {
-		if t.takePingReply(b[offset:]) {
+		if t.takePingReply(b[offset:]) || t.takeDNSReply(b[offset:]) {
 			continue
 		}
 		t.emit(b[offset:])
@@ -253,3 +257,75 @@ func (t *PacketTun) Close() error {
 }
 
 var _ tun.Device = (*PacketTun)(nil)
+
+// ---- 経路の名前の問い合わせ（§22.2） ----
+
+// Exchange は、src から dst の UDP 53 へ名前の問い合わせ body を WireGuard へ入れ、答えの中身を返す。
+func (t *PacketTun) Exchange(ctx context.Context, src, dst netip.Addr, body []byte) ([]byte, error) {
+	if !src.Is4() || !dst.Is4() {
+		return nil, errors.New("IPv4 だけ")
+	}
+	ch := make(chan []byte, 1)
+	t.dnsMu.Lock()
+	var port uint16
+	for i := 0; i < 16; i++ {
+		p := uint16(rand.Intn(16384) + 49152)
+		if t.dnsWait[p] == nil {
+			port = p
+			break
+		}
+	}
+	if port == 0 {
+		t.dnsMu.Unlock()
+		return nil, errors.New("問い合わせが多すぎます")
+	}
+	t.dnsWait[port] = ch
+	t.dnsMu.Unlock()
+	defer func() {
+		t.dnsMu.Lock()
+		delete(t.dnsWait, port)
+		t.dnsMu.Unlock()
+	}()
+	select {
+	case t.in <- udp4Packet(src.As4(), dst.As4(), port, 53, body):
+	case <-t.closed:
+		return nil, errPacketTunClosed
+	default:
+		return nil, errors.New("送れません（待ちがあふれています）")
+	}
+	select {
+	case b := <-ch:
+		return b, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.closed:
+		return nil, errPacketTunClosed
+	}
+}
+
+// takeDNSReply は、Exchange が待っている答え（送り元のポート 53、宛先のポートが待ちのもの）なら受け取る。
+func (t *PacketTun) takeDNSReply(b []byte) bool {
+	if len(b) < 28 || b[0]>>4 != 4 || b[9] != 17 {
+		return false
+	}
+	ihl := int(b[0]&0x0f) * 4
+	if len(b) < ihl+8 || binary.BigEndian.Uint16(b[ihl:]) != 53 {
+		return false
+	}
+	dport := binary.BigEndian.Uint16(b[ihl+2:])
+	t.dnsMu.Lock()
+	ch := t.dnsWait[dport]
+	t.dnsMu.Unlock()
+	if ch == nil {
+		return false
+	}
+	ulen := int(binary.BigEndian.Uint16(b[ihl+4:]))
+	if ulen < 8 || ihl+ulen > len(b) {
+		return true
+	}
+	select {
+	case ch <- append([]byte(nil), b[ihl+8:ihl+ulen]...):
+	default:
+	}
+	return true
+}

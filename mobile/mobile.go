@@ -393,6 +393,17 @@ func splitNames(s string) []string {
 	return strings.Split(s, ",")
 }
 
+// AdminRouteAdd は、端末 via を通して外のネットワークへ届く経路を足す（同じ via があれば置き換える、nmesh admin route add、DESIGN §22）。
+// cidrs・dns・users はカンマ区切り。users が空なら、reach が全員の端末。
+func AdminRouteAdd(stateDir, via, cidrs, dns, users string) (string, error) {
+	return toJSON(core.AdminRouteAdd(stateDir, via, splitNames(cidrs), splitNames(dns), splitNames(users)))
+}
+
+// AdminRouteRemove は、端末 via を通す経路を外す（nmesh admin route rm）。
+func AdminRouteRemove(stateDir, via string) (string, error) {
+	return toJSON(core.AdminRouteRemove(stateDir, via))
+}
+
 // AdminRemove は端末を名簿から外す（nmesh admin remove）。
 func AdminRemove(stateDir, name string) (string, error) {
 	return toJSON(core.AdminRemove(stateDir, name))

@@ -33,6 +33,8 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   id [--new]                   この端末の公開鍵を表示（ネットワークごと）。--new は次の参加のための新しい鍵を作る
   networks                     ネットワークの一覧
   networks on|off <ネットワーク>  オン・オフ（起動中なら止めずに反映）
+  networks routes on|off <ネットワーク>
+                               この端末で、そのネットワークの経路（§22、admin route）を使うか
   leave                        そのネットワークを抜ける（そのネットワークの鍵も消す）
   admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
                                新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
@@ -44,7 +46,10 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
                                その端末が話せる相手を変える
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin show                   名簿を表示
-                               （add・reach・remove・show は、起動中の nmesh があれば ctl.sock で。
+  admin route add <端末名> <cidr,…> [--dns ts.net,…] [--users 端末名,…]
+                               その端末を通して外のネットワーク（tailnet、LAN）へ届く経路を足す（§22）
+  admin route rm <端末名>       その端末を通す経路を外す
+                               （add・reach・remove・show・route は、起動中の nmesh があれば ctl.sock で。
                                 常駐なら admin のユーザーは sudo 不要）
   admin cert <端末名> [--out ディレクトリ]
                                その端末のサーバー証明書と鍵を書き出す（手で写す）

@@ -49,6 +49,8 @@ type Roster struct {
 	Members []Member `json:"members"`
 	// CA はメッシュの認証局の証明書（PEM、§9.1・§18）。省略可。前の版の端末は知らない項目として読み飛ばす
 	CA string `json:"ca,omitempty"`
+	// Routes は、メンバーを通して外のネットワークへ届く経路（DESIGN §22）。省略可。前の版の端末は読み飛ばす
+	Routes []Route `json:"routes,omitempty"`
 }
 
 func newNetworkID() string {
@@ -130,7 +132,7 @@ func (r *Roster) validate() error {
 			return fmt.Errorf("ca が不正")
 		}
 	}
-	return nil
+	return r.validateRoutes()
 }
 
 func (r *Roster) sign(sk string) (nostr.Event, error) {

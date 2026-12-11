@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,13 +34,16 @@ type Router struct {
 	wrongSrc  atomic.Uint64
 	wrongLast atomic.Int64
 	logf      func(string, ...any)
+	// slowDNS は、その問い合わせを別に答えるか（経路の名前、§22.2）。NewRouter のあとで決める
+	slowDNS func(pkt []byte) bool
 }
 
 type route struct {
-	id   string
-	pfx  netip.Prefix
-	self netip.Addr // このネットワークでの自分の IP
-	t    *PacketTun
+	id    string
+	pfx   netip.Prefix
+	extra []netip.Prefix // このネットワークの経路（§22.2）
+	self  netip.Addr     // このネットワークでの自分の IP
+	t     *PacketTun
 }
 
 // NewRouter は DNS の答え役（answer）を持つ振り分け役を作る。
@@ -60,6 +65,17 @@ func (r *Router) Add(id string, pfx netip.Prefix, self netip.Addr, t *PacketTun)
 	r.removeLocked(id)
 	r.routes = append(r.routes, route{id: id, pfx: pfx.Masked(), self: self, t: t})
 	t.SetWriter(r.writer)
+}
+
+// SetRoutes は、ネットワーク id へ向ける経路の範囲（§22.2）を決める。
+func (r *Router) SetRoutes(id string, ps []netip.Prefix) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.routes {
+		if r.routes[i].id == id {
+			r.routes[i].extra = slices.Clone(ps)
+		}
+	}
 }
 
 // Remove はネットワーク id の経路を外す。
@@ -103,6 +119,21 @@ var errNoRoute = errors.New("どのネットワークの範囲でもありませ
 
 // Inject は OS から来たパケットを振り分ける。
 func (r *Router) Inject(pkt []byte) error {
+	if r.slowDNS != nil && isTunnelDNS(r.dnsIP, pkt) && r.slowDNS(pkt) {
+		// 経路の名前（§22.2）：via へ問い合わせるので、packetFlow の読み取りを止めないよう別に答える
+		p := append([]byte(nil), pkt...)
+		go func() {
+			if reply, _ := tunnelDNSReply(r.answer, r.dnsIP, p); reply != nil {
+				r.mu.Lock()
+				w := r.writer
+				r.mu.Unlock()
+				if w != nil {
+					w(reply)
+				}
+			}
+		}()
+		return nil
+	}
 	if reply, ok := tunnelDNSReply(r.answer, r.dnsIP, pkt); ok {
 		if reply != nil {
 			r.mu.Lock()
@@ -122,7 +153,7 @@ func (r *Router) Inject(pkt []byte) error {
 	r.mu.Lock()
 	var hit *route
 	for i := range r.routes {
-		if r.routes[i].pfx.Contains(dst) {
+		if r.routes[i].pfx.Contains(dst) || slices.ContainsFunc(r.routes[i].extra, func(p netip.Prefix) bool { return p.Contains(dst) }) {
 			hit = &r.routes[i]
 			break
 		}
@@ -154,6 +185,25 @@ func (r *Router) noteWrongSource(src, dst, self netip.Addr, logf func(string, ..
 		return
 	}
 	logf("packetflow: 送り元の違うパケット（§21.10 の確かめ）：%s → %s。このネットワークでの自分の IP は %s。捨てます（これまで %d 個）。続くなら、iOS が送り元のアドレスを宛先で選んでいません", src, dst, self, n)
+}
+
+// isTunnelDNS は、pkt が dnsIP の UDP 53 宛てか。
+func isTunnelDNS(dnsIP netip.Addr, pkt []byte) bool {
+	if len(pkt) < 28 || pkt[0]>>4 != 4 || pkt[9] != 17 {
+		return false
+	}
+	ihl := int(pkt[0]&0x0f) * 4
+	return ihl >= 20 && len(pkt) >= ihl+8 && netip.AddrFrom4([4]byte(pkt[16:20])) == dnsIP && binary.BigEndian.Uint16(pkt[ihl+2:ihl+4]) == 53
+}
+
+// dnsQuestionName は、UDP の DNS のパケットの問い合わせの名前（小文字、最後の点なし）。
+func dnsQuestionName(pkt []byte) string {
+	ihl := int(pkt[0]&0x0f) * 4
+	var req dns.Msg
+	if req.Unpack(pkt[ihl+8:]) != nil || len(req.Question) != 1 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(req.Question[0].Name, "."))
 }
 
 // tunnelDNSReply は、pkt が dnsIP の UDP 53 宛てなら答えのパケット（捨てるときは nil）と true を返す。

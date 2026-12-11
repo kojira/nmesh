@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/nbd-wtf/go-nostr"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
@@ -107,6 +108,20 @@ type Mesh struct {
 	noRouteCh    chan netip.AddrPort // WireGuard の送信が「経路なし」で失敗した宛先
 	netChangedAt time.Time           // 最後につなぎ直した時刻。これより前の受信では「接続中」にしない
 	routes       localRoutes
+
+	// 経路（§22、routes_mesh.go）
+	routeMu        sync.Mutex                      // computeRoutes を1つずつ
+	viaRoutes      atomic.Pointer[viaTable]        // 自分が通す経路
+	routeSrc       atomic.Pointer[[]netip.Prefix]  // 使う側として入れた範囲（reachTun が送り元に許す）
+	clientRoutes   []clientRoute                   // 使う側として入れた経路
+	routeStatus    []RouteStatus
+	routeFilter    func(netip.Prefix) string        // 入れない理由（Node：ほかのネットワーク、LAN、予約）
+	tunName        string                           // tun: 自分の utun の名前（OS の経路のぶつかりの検査で除く）
+	onClientRoutes func([]clientRoute)              // 入れた経路が変わった（モードが OS の経路・名前を直す）
+	dnsExchange    func(ctx context.Context, via netip.Addr, req *dns.Msg) (*dns.Msg, error) // via へ名前を問い合わせる
+	routeResolve   func(ctx context.Context, name string) ([]netip.Addr, error)              // via: 名前を引く（テストで差し替え）
+	routeDial      func(ctx context.Context, network, addr string) (net.Conn, error)         // via: OS でつなぐ（テストで差し替え）
+	viaDeny        func(netip.Addr) bool                                                       // via: つながない宛先（Node：ほかのネットワーク）
 }
 
 const punchMagic = "NMSHPNCH"
@@ -288,6 +303,7 @@ func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
 		m.logf("名簿 v%d を適用: 自分=%s %s、メンバー %d", r.Version, me.Name, me.IP, len(r.Members))
 	}
 	m.pruneServe()
+	m.computeRoutes()
 	select {
 	case m.rosterCh <- struct{}{}:
 	default:
@@ -637,6 +653,11 @@ func (m *Mesh) reload(ctx context.Context) {
 		m.offerRoster(&ev)
 	}
 	m.kr.update(time.Now(), nil)
+	no := routesOptOut(m.st.Dir)
+	m.mu.Lock()
+	m.st.Cfg.NoRoutes = no
+	m.mu.Unlock()
+	m.computeRoutes()
 	m.kickResub()
 	time.Sleep(500 * time.Millisecond)
 	m.sendPoke(ctx)
@@ -915,6 +936,9 @@ func (m *Mesh) ipcPeerLocked(p *peer, withEndpoint bool) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "public_key=%s\nreplace_allowed_ips=true\nallowed_ip=%s/32\n", p.wgPub, p.ip)
+	for _, rp := range m.routePrefixesLocked(p.pub) {
+		fmt.Fprintf(&b, "allowed_ip=%s\n", rp) // この相手を通す経路（§22.2）
+	}
 	if withEndpoint && p.endpoint.IsValid() {
 		// 住所を変えたら、keepalive を一度止めてまた入れる。WireGuard はそのときすぐ1つ送るので、
 		// 25秒待たずに新しい住所でハンドシェイクが始まる
@@ -1149,6 +1173,7 @@ type Status struct {
 	Conflict string       `json:"conflict,omitempty"` // ぶつかって動かしていない理由（§21.2）
 	Warning  string       `json:"warning,omitempty"`  // 動いている間に LAN と重なった、など
 	Error    string       `json:"error,omitempty"`    // 止まった理由
+	Routes   []RouteStatus `json:"routes,omitempty"`  // 経路（§22）
 }
 
 // MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
@@ -1193,6 +1218,7 @@ func (m *Mesh) snapshot() Status {
 		s.Domain = m.roster.Domain
 		s.Name = m.roster.Name
 	}
+	s.Routes = m.routeStatus
 	for _, e := range m.external {
 		s.External = append(s.External, e.String())
 	}
@@ -1335,8 +1361,16 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	if err != nil {
 		return err
 	}
-	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP}
+	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP, routes: &m.routeSrc}
+	if cfg.Mode != "packetflow" {
+		// 自分が通す経路のパケットを、OS へ渡さずに受ける（§22.3。iOS は通す側にならない）
+		td = newRouteTun(m, td, cfg.MTU)
+	}
 	m.tunDev = td
+	m.mu.Lock()
+	m.clientRoutes = nil // モードの onClientRoutes に、今の経路を必ず渡す
+	m.mu.Unlock()
+	m.computeRoutes() // モードが用意したもの（tun の名前、名前の問い合わせ）で決め直す
 	if cfg.DNS != "" {
 		dnsOK := true
 		if !m.inNode { // Node のときは、待ち受けは Node が1つ持つ。ここでは OS への登録だけ（/etc/resolver/<ドメイン>、§21.3）
@@ -1452,7 +1486,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	lastNetCheck, lastStatus, lastCert := time.Now(), time.Time{}, time.Now()
+	lastNetCheck, lastStatus, lastCert, lastRouteCheck := time.Now(), time.Time{}, time.Now(), time.Now()
 	netDeb := debouncer{wait: netDebounce}
 	for {
 		select {
@@ -1492,6 +1526,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			lastStatus = now
 			m.writeStatus()
 			m.gc()
+			if now.Sub(lastRouteCheck) >= 30*time.Second {
+				lastRouteCheck = now
+				m.computeRoutes() // OS の経路（Tailscale など）が変わったかもしれない
+			}
 			// 全員とつながっていれば、残りの送り直しはやめる
 			if m.staleCount() == 0 {
 				retry, nextReq = nil, time.Time{}

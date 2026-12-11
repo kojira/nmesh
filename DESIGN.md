@@ -1139,3 +1139,66 @@ kojira の決定：
 - **見つけて直したもの**：`Migrate` にネットワークの状態ディレクトリ（`networks/<ID>/`、ここにも keys.json がある）を渡すと、前の形と見て、鍵を `networks/<ID>/networks/<ID>/` へ移していた（CLI の `--dir <一番上> admin add` が、ネットワークのディレクトリで `Migrate` を呼ぶ）。ネットワークの状態ディレクトリは移さない。
 - **テスト**：`ios/Tests/NetworkModelTests.swift`（状態の読み取り、`TunnelPlan`、一覧の行、オンにできる数、ドメインのぶつかり）、`ConnectionWatchTests`（ネットワークごとの id）、`mobile/mobile_test.go`（一覧、5つ目、作る・抜ける）、`core/multinet_test.go`（`NewJoinID`、招待のぶつかり、送り元の違うパケット）、`core/roster_format_test.go`（ネットワークの状態ディレクトリを移さない）。シミュレータ：`ios/sim-multinet-test.sh`（Debug のアプリ内の core で、Mac の2つのネットワークに参加し、止めずに2つ目に参加、両方へ ping、ネットワークごとに鍵が違う、A をオフにしても B は続く）、`ios/sim-migrate-test.sh`（前の版で作った前の形の状態を App Group に置き、新しい版のアプリが移して、参加し直さずに前の版の管理者の端末へ ping が返る。鍵・npub・IP は同じ）、`sim-test.sh`（新しい形に合わせた）、`sim-local-signer-test.sh`。
 - **実機で確かめること**：上の送り元のアドレス。オン・オフ・参加・抜けるで設定をやり直したとき、ほかのネットワークの開いている接続が切れないこと。3つのネットワークで拡張のメモリ（待っているとき、流しているとき）。
+
+## 22. 端末を通して、外のネットワークへ（経路、2026-12-15、Issue #28。実装済み、§22.6）
+
+**ひとことで**：iPhone は nmesh だけを入れ、Mac は nmesh と Tailscale の両方に入っている。iPhone から、Mac を通して tailnet の端末（100.64.0.0/10、`*.ts.net`、MagicDNS）や家の LAN へ届く。VPN の切り替えはいらない。
+
+### 22.1 名簿
+
+- ネットワークごとの名簿に `routes` を足す：`[{via: 端末名, cidrs: [...], dns: [末尾...], users: [端末名...]（省略可）}]`。前の版の端末は知らない項目として読み飛ばす。
+- 1つの via に1つの項目（足すと置き換える）。
+- **使ってよい端末**：
+  - `users` があれば、そこに書いた端末だけ。なければ、reach（§20）が空の（どこへでも届く）メンバー全員。
+  - そのうえで、§20 の reach で via とつながってよい端末だけ。via 自身は使わない。
+- **管理**：`nmesh admin route add <via> <cidr,...> [--dns ts.net,...] [--users a,b]`、`nmesh admin route rm <via>`、`admin show` に出す。ほかの admin と同じく、起動中なら ctl.sock で（sudo なし）。iOS は、管理の画面に「経路」の一覧と、足す・直す画面。
+- **足すときの検査**（はっきりしたエラーで断る）：
+  - via が名簿にあること。範囲は IPv4。
+  - 範囲が、このネットワークの範囲、ほかの via の範囲、予約の範囲（0/8、127/8、198.18/15、224/4 以上）と重ならないこと。0.0.0.0/0 は扱わない（出口は作らない、§1）。
+  - 100.64.0.0/10 は、ネットワークの範囲としては断るが（§21.2）、経路の範囲としては使える。
+  - `dns` の末尾は、ネットワークのドメインやほかの via の末尾とぶつからないこと。
+  - `users` は名簿にある名前で、reach で via とつながれること。
+
+### 22.2 使う側（ほかのメンバー）
+
+- 使ってよい経路の範囲を、via の WireGuard の相手の AllowedIPs に足す（このネットワークだけ）。
+- OS の経路：Mac・Linux の tun はそのネットワークの utun へ `route add`。iOS は includedRoutes に足し、振り分け役（§21.2）がそのネットワークへ渡す。userspace は SOCKS が範囲の IP と `dns` の名前を受け付ける。
+- 名前：`dns` の末尾を、iOS は matchDomains、Mac は `/etc/resolver/<末尾>` にする（`dns_install` のとき）。問い合わせは、トンネルを通して via のメッシュ IP の UDP 53 へ送る。via は自分の OS の名前解決で引くので、MagicDNS がそのまま使える。答えは A だけ（AAAA は空、IPv4 だけのため）。
+- **入れない経路**（理由を状態とログに出す。ほかの経路は使う）：
+  - 範囲が、この端末のどれかの nmesh のネットワークの範囲、LAN、198.18/15 と重なる。
+  - この端末の OS に、同じかもっと細かい経路がもう別のインターフェースにある（例：Tailscale の入った Mac の 100.64/10）。tun モードだけで見る。
+  - `nmesh networks routes off <ネットワーク>` でこの端末が使わないことにした（ネットワークの config.json の `no_routes`）。
+  - 範囲を1つも入れなかった経路は、`dns` も使わない（Tailscale の MagicDNS を横取りしない）。
+- via から返ってくるパケット（送り元が経路の範囲の IP）は、WireGuard が via の相手からだけ受け取る（AllowedIPs）。`reachTun` も、送り元が使っている経路の範囲なら通す。
+
+### 22.3 via の端末
+
+- WireGuard が復号したパケットのうち、宛先が自分の経路の範囲のもの（と、経路に `dns` があるときの、自分のメッシュ IP の UDP 53）は、OS へ渡さず、別のユーザー空間の netstack（gVisor）で受ける。
+  - TCP は受けてから、OS の `net.Dial` で同じ宛先へつなぎ、中身をつなぐ。UDP は流れごとに OS のソケットを1つ作り、60秒使わなければ閉じる。ICMP（ping）は扱わない（捨てる）。
+  - OS は Tailscale や LAN の経路で送る。カーネルの転送、pf、NAT、sudo はいらない。相手から見える送り元は、via の OS のアドレス（tailnet なら via の Tailscale の IP）。
+- パケットごとと、流れの始めごとに、送り元が使ってよい端末（`users`・reach）の IP かを確かめる。違えば何も返さずに捨てる（名前の答えも返さない）。名簿が変われば次のパケットから効く。
+- 名前は、経路の `dns` の末尾のものだけに答える（それ以外は REFUSED。だれにでも答える問い合わせ先にはしない）。
+- via は自分の経路を OS に入れない（via の OS の tailnet への通信は、今までどおり Tailscale を通る）。
+- 送り先が、この端末のどれかの nmesh のネットワークの範囲か、この端末が使う側として入れた経路の範囲なら、つながない（ネットワークどうしをつながない、§21.9）。
+- tun と userspace のモードで動く。iOS（packetflow）は via にならない（使う側だけ）。
+- 名簿の経路はネットワークごと。別のネットワークの端末は、同じ via を通っても使えない（そのネットワークの名簿に経路がないので捨てる）。
+
+### 22.4 テスト
+
+- 単体：名簿の経路の検査、使ってよい端末の決まり、ぶつかりの検査、`netstat` の経路の読み方、DNS の転送。
+- userspace の e2e：ネットワーク A に V（via）・C（使える）・D（reach を V に絞り、users にない）、ネットワーク B に V と E。V にだけ届く「外」の HTTP（テストでは V のつなぎ先を差し替える）と、偽の名前解決。C は経路の IP と名前で届く。D と E は、自分で WireGuard の AllowedIPs を足しても届かず、名前の答えももらえない。
+- iOS：`TunnelPlan` が経路と `dns` を入れること、管理の画面のシミュレータでのビルド。
+
+### 22.5 実機で確かめること
+
+- Mac（via、tun、常駐）を新しい版にして、`nmesh admin route add mac 100.64.0.0/10 --dns ts.net`。
+- iPhone で Tailscale を切り、nmesh だけで、tailnet の端末を MagicDNS の名前（`<端末>.<tailnet>.ts.net`）で Safari から開く。
+
+### 22.6 実装
+
+- `core/route.go`（名簿の `routes`、検査、使ってよい端末の決まり、`admin route add|rm`）、`core/routes_mesh.go`（名簿から、通す経路と使う側の経路を決める `computeRoutes`、via の名前の答え、名前の転送）、`core/routetun.go`（via：WireGuard と OS の間に入り、経路のパケットを gVisor の netstack で受けて OS でつなぐ）、`core/osroutes.go`（OS の経路表を読み、同じかもっと細かい経路がほかのインターフェースにあれば入れない）。
+- 使う側：tun は utun へ `route add` と `/etc/resolver/<末尾>`（差だけを直し、止めるときに戻す）。iOS は状態の `routes`（`role: client`）から `TunnelPlan` が includedRoutes と matchDomains を作り、振り分け役がそのネットワークへ渡す。経路の名前は、packetFlow の読み取りを止めないよう別に答える。userspace は SOCKS が経路の IP と名前を受ける。
+- 使う側の経路は、名簿を受けたとき、起動のとき、30秒ごと（OS の経路が変わったか）に決め直す。`nmesh status` に入れた経路と、入れなかった理由を出す。`nmesh networks routes on|off <ネットワーク>` はネットワークの config.json の `no_routes` を書き、起動中なら読み直させる。
+- via は、つなぐ先が、この端末のどれかの nmesh のネットワークの範囲か、使う側として入れた経路の範囲なら、つながない。
+- 端末を外すと、その端末を通す経路も名簿から消す。`users` に残った名前は消さない（§20 の reach と同じ理由）。
+- 実機で確かめること：Mac（via、tun）で、iPhone から tailnet の端末へ TCP（Safari）と名前（MagicDNS）が通ること。iPhone が複数のネットワークに入っているとき、経路の範囲への送り元にそのネットワークの自分の IP を選ぶか（違えば `tunnel.log` に §21.13 の「送り元の違うパケット」が出る）。

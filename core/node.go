@@ -99,6 +99,15 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 	if cfg.Mode == "packetflow" {
 		n.router = NewRouter(TunnelDNSIP, n.dnsAnswer)
 		n.router.SetLogger(n.logf)
+		n.router.slowDNS = func(pkt []byte) bool {
+			name := dnsQuestionName(pkt)
+			for _, r := range n.runs() {
+				if _, ok := r.m.routeDNSFor(name); ok {
+					return true
+				}
+			}
+			return false
+		}
 	}
 	// 先に全部を確かめる（ネットワークが1つだけなら、今までどおりここでエラーを返す）
 	var starts []*Mesh
@@ -207,6 +216,8 @@ func (n *Node) newNetMesh(e NetEntry) (*Mesh, error) {
 		}
 		return nil
 	}
+	m.routeFilter = func(p netip.Prefix) string { return n.routeConflict(e.ID, p) }
+	m.viaDeny = func(a netip.Addr) bool { return n.otherNetworkHas(e.ID, a) }
 	if err := m.check(); err != nil {
 		return nil, err
 	}
@@ -589,7 +600,20 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 				return r.m, a, nil
 			}
 		}
+		for _, r := range runs {
+			if r.m.inClientRoute(a) { // 経路の範囲（§22.2）
+				return r.m, a, nil
+			}
+		}
 		return nil, netip.Addr{}, errors.New("メッシュ内の端末ではありません")
+	}
+	for _, r := range runs {
+		if _, ok := r.m.routeDNSFor(host); ok { // 経路の名前（§22.2）：via に引いてもらう
+			if a, ok := r.m.resolveRouteName(host); ok {
+				return r.m, a, nil
+			}
+			return nil, netip.Addr{}, errors.New("経路の名前を引けません")
+		}
 	}
 	// 端末名.ドメイン：ドメインで選ぶ
 	for _, r := range runs {
@@ -639,6 +663,12 @@ func (n *Node) dnsAnswer(req *dns.Msg) *dns.Msg {
 			r.m.mu.Unlock()
 			if running && dom != "" && (name == dom || strings.HasSuffix(name, "."+dom)) {
 				return r.m.dnsAnswer(req)
+			}
+		}
+		// 経路の名前の末尾（§22.2）：via に引いてもらう
+		for _, r := range n.runs() {
+			if via, ok := r.m.routeDNSFor(name); ok {
+				return r.m.forwardRouteDNS(via, req)
 			}
 		}
 	}
@@ -856,6 +886,30 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 	n.router.Add(id, pfx, self, t)
 	m.mu.Lock()
 	m.dnsIP = TunnelDNSIP.String()
+	m.dnsExchange = func(ctx context.Context, via netip.Addr, req *dns.Msg) (*dns.Msg, error) {
+		q := req.Copy()
+		q.Id = dns.Id()
+		b, err := q.Pack()
+		if err != nil {
+			return nil, err
+		}
+		body, err := t.Exchange(ctx, self, via, b)
+		if err != nil {
+			return nil, err
+		}
+		var resp dns.Msg
+		if err := resp.Unpack(body); err != nil {
+			return nil, err
+		}
+		return &resp, nil
+	}
+	m.onClientRoutes = func(active []clientRoute) {
+		var ps []netip.Prefix
+		for _, c := range active {
+			ps = append(ps, c.prefixes...)
+		}
+		n.router.SetRoutes(id, ps)
+	}
 	m.mu.Unlock()
 	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, self, dst) }
 	m.logf("packetflow: %s（経路 %s、DNS %s で *.%s）", me.IP, cidr, TunnelDNSIP, domain)
@@ -869,4 +923,69 @@ func lastHost(p netip.Prefix) netip.Addr {
 	v |= (1<<(32-p.Bits()) - 1)
 	v--
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
+}
+
+// ---- 経路（§22） ----
+
+// routeConflict は、ネットワーク id の経路の範囲 p を、この端末で入れない理由（なければ空）：
+// この端末のどれかの nmesh のネットワークの範囲、ほかのネットワークが入れた経路、LAN、198.18/15 と重なる。
+func (n *Node) routeConflict(id string, p netip.Prefix) string {
+	if p.Overlaps(tunnelDNSRange) {
+		return fmt.Sprintf("nmesh が使う予約の範囲（%s）と重なります", tunnelDNSRange)
+	}
+	list, _ := ListNetworks(n.top)
+	for _, e := range list {
+		cidr := e.CIDR
+		if run := n.runOf(e.ID); run != nil {
+			run.m.mu.Lock()
+			if run.m.roster != nil {
+				cidr = run.m.roster.CIDR
+			}
+			run.m.mu.Unlock()
+		}
+		if op, err := netip.ParsePrefix(cidr); err == nil && op.Overlaps(p) {
+			return fmt.Sprintf("この端末のネットワーク『%s』の範囲（%s）と重なります", displayName(e), cidr)
+		}
+		if e.ID == id {
+			continue
+		}
+		if run := n.runOf(e.ID); run != nil {
+			for _, o := range run.m.activeRoutePrefixes() {
+				if o.Overlaps(p) {
+					return fmt.Sprintf("ネットワーク『%s』の経路（%s）と重なります", displayName(e), o)
+				}
+			}
+		}
+	}
+	for _, l := range lanCheck(n.ownIPs()) {
+		// 1つだけのアドレス（携帯の回線の CGNAT の 100.64/10、ほかの VPN の自分の IP）は LAN ではない。
+		// ほかの VPN の経路は、tun では OS の経路表で見る（osRouteClash）
+		if l.Prefix.Bits() == 32 {
+			continue
+		}
+		if p.Overlaps(l.Prefix.Masked()) {
+			return fmt.Sprintf("この端末の LAN（%s、%s）と重なります", l.Name, l.Prefix.Masked())
+		}
+	}
+	return ""
+}
+
+// otherNetworkHas は、a が、ネットワーク id 以外のこの端末のネットワークの範囲か、その経路の範囲か
+// （via はそこへつながない。ネットワークどうしをつながない、§21.9）。
+func (n *Node) otherNetworkHas(id string, a netip.Addr) bool {
+	for _, r := range n.runs() {
+		if r.id == id {
+			continue
+		}
+		if r.m.inMesh(a) || r.m.inClientRoute(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (n *Node) runOf(id string) *netRun {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.nets[id]
 }

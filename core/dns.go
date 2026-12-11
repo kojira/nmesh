@@ -32,6 +32,9 @@ func (m *Mesh) dnsAnswer(req *dns.Msg) *dns.Msg {
 	}
 	q := req.Question[0]
 	name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
+	if via, ok := m.routeDNSFor(name); ok && !m.inNode {
+		return m.forwardRouteDNS(via, req) // 経路の名前（§22.2）。Node のときは Node.dnsAnswer が振り分ける
+	}
 	suffix := "." + strings.ToLower(r.Domain)
 	if !strings.HasSuffix(name, suffix) && name != strings.ToLower(r.Domain) {
 		resp.Rcode = dns.RcodeRefused

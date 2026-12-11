@@ -20,7 +20,8 @@ type reachTun struct {
 	tun.Device
 	allowed *atomic.Pointer[map[netip.Addr]bool]
 	self    *atomic.Pointer[netip.Addr]
-	dropped atomic.Uint64 // 出入口で捨てた数（テストと調べもの用）
+	routes  *atomic.Pointer[[]netip.Prefix] // 使う側として入れた経路の範囲（§22.2）：送り元がここなら、via から返ってきたもの
+	dropped atomic.Uint64                   // 出入口で捨てた数（テストと調べもの用）
 }
 
 func (t *reachTun) selfAddr() (netip.Addr, bool) {
@@ -67,7 +68,7 @@ func (t *reachTun) Write(bufs [][]byte, offset int) (int, error) {
 	self, haveSelf := t.selfAddr()
 	ok := func(b []byte) bool {
 		src, ok := packetSrc(b[offset:])
-		if !ok || allowed == nil || !(*allowed)[src] {
+		if !ok || allowed == nil || !(*allowed)[src] && !t.fromRoute(src) {
 			return false
 		}
 		if haveSelf {
@@ -121,4 +122,21 @@ func packetSrc(p []byte) (netip.Addr, bool) {
 		return netip.AddrFrom16([16]byte(p[8:24])).Unmap(), true
 	}
 	return netip.Addr{}, false
+}
+
+// fromRoute は、src が使う側として入れた経路の範囲か（WireGuard の AllowedIPs で、via からだけ来る、§22.2）。
+func (t *reachTun) fromRoute(src netip.Addr) bool {
+	if t.routes == nil {
+		return false
+	}
+	ps := t.routes.Load()
+	if ps == nil {
+		return false
+	}
+	for _, p := range *ps {
+		if p.Contains(src) {
+			return true
+		}
+	}
+	return false
 }

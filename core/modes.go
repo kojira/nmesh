@@ -11,8 +11,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/miekg/dns"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
@@ -60,6 +62,13 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 			return tnet.DialContextTCPAddrPort(ctx, addr)
 		}
 		m.mu.Lock()
+		m.dnsExchange = func(ctx context.Context, via netip.Addr, req *dns.Msg) (*dns.Msg, error) {
+			c, err := tnet.DialUDPAddrPort(netip.AddrPortFrom(ip, 0), netip.AddrPortFrom(via, 53))
+			if err != nil {
+				return nil, err
+			}
+			return exchangeConn(ctx, c, req)
+		}
 		m.dialFn = dialMesh // Node の SOCKS（端末に1つ）が、このネットワークへつなぐときに使う
 		m.mu.Unlock()
 		// メッシュへ出る：手元のポートからの転送
@@ -85,7 +94,10 @@ func userspaceMode(ctx context.Context) func(m *Mesh, me *Member) (tun.Device, e
 					}
 					go socksServe(c, func(host string) (netip.Addr, func(context.Context, netip.AddrPort) (net.Conn, error), bool) {
 						ip, ok := m.resolve(host)
-						return ip, dialMesh, ok && m.inMesh(ip)
+						if !ok {
+							ip, ok = m.resolveRouteName(host)
+						}
+						return ip, dialMesh, ok && (m.inMesh(ip) || m.inClientRoute(ip))
 					})
 				}
 			}()
@@ -238,9 +250,119 @@ func tunMode(m *Mesh, me *Member) (tun.Device, error) {
 		m.logf("tun モードでは forward は不要なので使いません（メッシュの IP や名前へ直接つないでください）")
 	}
 	m.pingFn = nil
+	m.mu.Lock()
+	m.tunName = real
+	m.dnsExchange = func(ctx context.Context, via netip.Addr, req *dns.Msg) (*dns.Msg, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "udp", netip.AddrPortFrom(via, 53).String())
+		if err != nil {
+			return nil, err
+		}
+		return exchangeConn(ctx, c, req)
+	}
+	m.onClientRoutes = tunRouteInstaller(m, real)
+	m.mu.Unlock()
 	// serve は OS のメッシュ IP だけで待ち受ける（ほかのインターフェースには出さない）
 	m.listenMesh = func(port int) (net.Listener, error) {
 		return net.Listen("tcp", net.JoinHostPort(me.IP, strconv.Itoa(port)))
 	}
 	return td, nil
+}
+
+// tunRouteInstaller は、使う側の経路（§22.2）を OS に入れる関数を返す：範囲は utun へ、名前の末尾は /etc/resolver へ。
+// 呼ばれるたびに、前に入れたものとの差だけを直す。Mesh が止まるときに全部を戻す。
+func tunRouteInstaller(m *Mesh, iface string) func([]clientRoute) {
+	var mu sync.Mutex
+	installed := map[netip.Prefix]bool{}
+	resolvers := map[string]func(){}
+	run := func(c ...string) error {
+		out, err := exec.Command(c[0], c[1:]...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%s: %v %s", strings.Join(c, " "), err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	routeCmd := func(add bool, p netip.Prefix) []string {
+		switch runtime.GOOS {
+		case "darwin":
+			op := "delete"
+			if add {
+				op = "add"
+			}
+			return []string{"route", "-q", "-n", op, "-net", p.String(), "-interface", iface}
+		default:
+			op := "del"
+			if add {
+				op = "add"
+			}
+			return []string{"ip", "route", op, p.String(), "dev", iface}
+		}
+	}
+	stopping := false
+	apply := func(active []clientRoute) {
+		mu.Lock()
+		defer mu.Unlock()
+		wantP := map[netip.Prefix]bool{}
+		wantD := map[string]bool{}
+		for _, c := range active {
+			for _, p := range c.prefixes {
+				wantP[p] = true
+			}
+			for _, d := range c.dns {
+				wantD[d] = true
+			}
+		}
+		for p := range installed {
+			if !wantP[p] {
+				if err := run(routeCmd(false, p)...); err != nil && !stopping {
+					m.logf("経路を外せません: %v", err)
+				}
+				delete(installed, p)
+			}
+		}
+		for p := range wantP {
+			if !installed[p] {
+				if err := run(routeCmd(true, p)...); err != nil {
+					m.logf("経路を入れられません: %v", err)
+					continue
+				}
+				installed[p] = true
+				m.logf("OS の経路: %s → %s", p, iface)
+			}
+		}
+		for d, undo := range resolvers {
+			if !wantD[d] {
+				undo()
+				delete(resolvers, d)
+			}
+		}
+		cfg := m.st.Cfg
+		for d := range wantD {
+			if resolvers[d] != nil {
+				continue
+			}
+			if cfg.DNS == "" || !cfg.DNSInstall || runtime.GOOS != "darwin" {
+				m.logf("経路の名前 *.%s は OS に登録しません（dns と dns_install が要ります。macOS だけ）", d)
+				resolvers[d] = func() {}
+				continue
+			}
+			host, ps, _ := net.SplitHostPort(cfg.DNS)
+			port, _ := strconv.Atoi(ps)
+			undo, err := installResolver(d, host, port, iface)
+			if err != nil {
+				m.logf("経路の名前を OS に登録できません: %v", err)
+				resolvers[d] = func() {}
+				continue
+			}
+			resolvers[d] = undo
+			m.logf("OS に登録: *.%s → %s（経路）", d, cfg.DNS)
+		}
+	}
+	m.onStop(func() {
+		mu.Lock()
+		stopping = true // utun を閉じると経路も消えるので、外せなくても知らせない
+		mu.Unlock()
+		apply(nil)
+	})
+	return apply
 }
