@@ -1,5 +1,7 @@
 # nmesh 設計（v1 / 2026-10-24 の回答を反映）
 
+> 日付の入った節は、その時点の記録。あとの節で変わったところには「→ §NN」を付けた。今の形は、主に §15（名簿と告知）、§18（Mac の常駐・CA・serve）、§19（iPhone の署名役）、§20（reach）、§21（いくつものネットワーク）、§22（経路）。
+
 Nostrを「見つけ合い・鍵配布」に使い、中央サーバーなしで端末同士を直接つなぐ自作VPN。
 仮称 `nostr-mesh`（コマンド名 `nmesh`）。
 
@@ -40,16 +42,16 @@ Nostrを「見つけ合い・鍵配布」に使い、中央サーバーなしで
 | WireGuard | wireguard-go（ユーザー空間）を組み込む。Macは utun、Linuxは TUN（カーネルWGは後で検討） |
 | UDPソケット | WireGuardとSTUN・ホールパンチで、同じ1つのポートを共有する（独自の conn.Bind） |
 | Nostr | 署名、NIP-44暗号化、複数リレーへの購読と配信 |
-| CLI | `nmesh init / join / status / peers / admin ...` |
+| CLI | `nmesh init / join / up / status / ping / networks / admin / ca / serve / service ...`（一覧は `nmesh help`） |
 | DNS | メッシュ内の名前解決（§7） |
-| Cloudflare連携 | 管理者の端末だけで動く（§9） |
+| Cloudflare連携 | 管理者の端末だけで動く（§9。作っていない。代わりにメッシュの認証局、§18.2） |
 
 ## 4. 鍵とID
 
 - **Nostr鍵：** 各端末に1つ（secp256k1）。端末のIDで、署名と暗号化に使う。端末の外には出さない。
 - **WireGuard鍵：** これとは別に作る（Curve25519）。Nostr鍵で署名した告知で、2つの鍵の対応を示す。
-- **管理者鍵：** 管理者が持つNostr鍵（端末の鍵とは分けられる）。名簿に署名する。
-- **秘密鍵の置き場所：** Mac は `/Library/Application Support/nmesh/`、Linux は `/var/lib/nmesh/`。root だけが読める（0600）。
+- **管理者鍵：** 管理者が持つNostr鍵（端末の鍵とは分けられる）。名簿に署名する。→ 今は管理者の端末の鍵（`admins`）が署名する。本人の鍵で分ける案（§17）は保留。
+- **秘密鍵の置き場所：** Mac は `/Library/Application Support/nmesh/`、Linux は `/var/lib/nmesh/`。root だけが読める（0600）。→ ネットワークごとの鍵は `networks/<ID>/`（§21）。root でない `nmesh up` は `~/.nmesh`。
 
 ## 5. Nostrイベント（案）
 
@@ -93,6 +95,8 @@ Nostrを「見つけ合い・鍵配布」に使い、中央サーバーなしで
 
 ## 9. Cloudflare連携（管理者の端末だけ）
 
+> → 作っていない。HTTPS は §9.1 のメッシュの認証局（§18.2）と `nmesh serve`（§18.3）にした。
+
 「VPN利用者だけが、指定のサブドメインでアクセスできる」を実現する案。
 
 **案A：プライベートIPを公開DNSに登録する＋本物のHTTPS証明書（初版の第一候補）**
@@ -110,6 +114,8 @@ Nostrを「見つけ合い・鍵配布」に使い、中央サーバーなしで
 - 対象のゾーンの DNS編集権限だけを持つトークンにする。管理者の端末だけに置き、名簿やリレーには載せない。
 
 ### 9.1 メッシュの認証局（案C、2026-11-28 kojira 了承。設計だけ、作るのは iOS アプリのとき）
+
+> → §18.2 で作った（証明書は `admin cert` で手で写す。Nostr での配布と自動の出し直しはまだ、§18.4）。
 
 Cloudflare もドメインも使わずに、メッシュ内のサービスを HTTPS で開くための案。中央サーバーを置かない方針に合う。
 
@@ -162,16 +168,20 @@ Cloudflare もドメインも使わずに、メッシュ内のサービスを HT
 3. **M3：** DNS、参加申請の流れ、名簿の管理コマンド
 4. **M4：** Cloudflare 連携（案A）
 
+→ M1〜M3 はできた。M4 の代わりにメッシュの認証局（§18）。そのあと iOS（§16）、署名役（§19）、reach（§20）、いくつものネットワーク（§21）、経路（§22）。
+
 ## 13. 決まったこと（2026-10-24 kojira 回答）
 
 - **名前：** `nmesh`。GitHub `kojira/nmesh` で公開してよい。
-- **Cloudflare：** 案A でよい。
+- **Cloudflare：** 案A でよい。→ 作らず、案C（メッシュの認証局、§9.1、§18.2）にした。
 - **予備の公開リレー：** 初めは足さない。
 - **AUTH：** nmesh は NIP-42 に自動で応じる。
 - **コンテナ：** 使いたい。→ 動作形式を2つ用意する（§14）。
 - **別ネットワークでの試験：** 別回線の Linux 上のコンテナで試す案を確認中。
 
 ## 14. 実装の現状（M1 試作）
+
+> 2026-10-24 時点の記録。名簿と告知は §15 で作り直した。tun と常駐は §18、DNS の OS への登録は §18.1、コマンドの今の一覧は `nmesh help`（README）。
 
 **動作形式**
 - `userspace`（既定）：root も TUN も不要。WireGuard と TCP/IP をプロセス内（gVisor netstack）で動かす。
@@ -180,7 +190,7 @@ Cloudflare もドメインも使わずに、メッシュ内のサービスを HT
   - メッシュへ出る（SOCKS なし）：`forward`（例：127.0.0.1:18001 → `linux1:80`）。下の「手元のポートからの転送」を参照。
   - ping は `nmesh ping <名前>`。
   - コンテナ内でも特別な権限なしで動く（予定。未確認）。
-- `tun`：OS にインターフェースを作る（root が必要）。Mac は utun、Linux は nmesh0。経路はメッシュ範囲だけを足す。コンテナでは `--cap-add NET_ADMIN --device /dev/net/tun` が必要。**未試験。**
+- `tun`：OS にインターフェースを作る（root が必要）。Mac は utun、Linux は nmesh0。経路はメッシュ範囲だけを足す。コンテナでは `--cap-add NET_ADMIN --device /dev/net/tun` が必要。**未試験。** → Mac は §18 の常駐で使っている。
 
 **イベント**
 - 名簿 kind 31777（d=ネットワークID、管理者署名、平文）
@@ -304,7 +314,7 @@ kojira の条件：
 - 外した端末へ新しい鍵を渡さないよう、名簿を先に適用してから鍵を読むようにした。答える直前に、相手が名簿にいるかも確かめるようにした。
 - ホールパンチのパケットに npub を平文で載せていた。そのやりとり限りの鍵から作る ID に変えた。
 
-**まだ残っていること**
+**まだ残っていること**（→ DNS の登録・tun・常駐は §18 でできた。Cloudflare は作らない、§9）
 - DNS：OS への登録（`dns_install`、Mac は /etc/resolver、Linux は resolvectl）。root が必要なため、まだ試していない
 - tun モード
 - Tailscale との同時利用の確認
@@ -318,13 +328,13 @@ kojira の条件：
 
 ## 16. iOS（下準備、2026-11-28）
 
-有料の Apple Developer Program がまだないので、実機では動かせない。署名なしでビルドできるところまで用意した（Issue #2）。
+有料の Apple Developer Program がまだないので、実機では動かせない。署名なしでビルドできるところまで用意した（Issue #2）。→ のちに署名して実機で動かしている（`ios/build-app.sh device-signed`）。いくつものネットワークは §21.13、署名役は §19。
 
 **作り**
 - 公式の WireGuard アプリと同じく、NetworkExtension の Packet Tunnel Provider（拡張）の中で Go の core を動かす。gomobile bind で xcframework にする（Go 1.26 と今の依存で問題なく通った。c-archive は使わない）。
 - iOS では tun が packetFlow になる。SOCKS は使わない。
 - 経路は名簿の範囲（10.77.0.0/16）だけ。既定経路には触らない。
-- DNS は matchDomains で `mesh` だけをトンネルの DNS に聞く。
+- DNS は matchDomains で `mesh` だけをトンネルの DNS に聞く。→ 今はオンのネットワークのドメイン全部、DNS は `198.18.0.53`（§21.13）。
 - ネットワークの変化は NWPathMonitor で知らせる（5秒ごとの見回りもある）。つなぎ直しは下の「ネットワークが変わったとき」。
 - 状態ディレクトリは App Group のコンテナに置く。
 - ctl.sock の代わりに sendProviderMessage を使う。
@@ -526,8 +536,8 @@ docs/app-spec.html の「最初」の画面を SwiftUI で作った。日本語�
 - ホーム：VPN のスイッチ、端末の一覧（名前、IP、状態の色、最後の通信、ping）。引っぱって更新、出ている間は3秒ごと。
 - 端末の詳細：名前・IP のコピー、Safari で開く（http/https とポート）、ping、保存した組み合わせ（UserDefaults）。
 - 管理：ネットワークを作る（既定のドメインは §17.1）、端末を追加（招待の QR と共有）、外す、管理者の端末の一覧（見るだけ）。
-- 鍵：本人の鍵（nsec を取り込む・新しく作る。Keychain、`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、共有のアクセスグループ。署名なしではアプリだけのグループ）。この端末の鍵。NIP-46 の署名役は「準備中」。→ §19 で置き換え（作らない、取り込むだけ。署名役はこの iPhone の中）。
-- 設定：リレー（見るだけ）、ログ（見る・共有）、抜ける（`Leave`。端末の鍵は残す）。通知と証明書は「次の版」として出すだけ。
+- 鍵：本人の鍵（nsec を取り込む・新しく作る（→ 作らない、§19）。Keychain、`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`、共有のアクセスグループ。署名なしではアプリだけのグループ）。この端末の鍵。NIP-46 の署名役は「準備中」。→ §19 で置き換え（作らない、取り込むだけ。署名役はこの iPhone の中）。
+- 設定：リレー（見るだけ）、ログ（見る・共有）、抜ける（`Leave`。端末の鍵は残す）。通知と証明書は「次の版」として出すだけ。→ 通知（切れたとき）と CA の案内（§18.2）は入った。
 
 **Go の側**
 - `core/admin.go`：`AdminCreate` / `AdminAdd`（招待を返す）/ `AdminRemove` / `AdminRoster`。CLI の `admin` はこれを呼ぶだけで、表示は前と同じ。
@@ -538,8 +548,8 @@ docs/app-spec.html の「最初」の画面を SwiftUI で作った。日本語�
 - `mobile`：上を JSON で返す入口（`Info`、`ParseInvite`、`Leave`、`AdminCreate` / `AdminAdd` / `AdminRemove` / `AdminShow`、`Reload`、`Ping` など）。
 
 **決めたこと・まだのこと**
-- 状態ディレクトリは `ios/Shared/StateDirectory.swift` の1か所だけ。今はプロセスごとのコンテナの Application Support。実機で拡張と共有するには、ここを App Group のコンテナに変える。
-- §17 の証明書は core にまだないので、「ネットワークを作る」は今までの admin create に §17.1 のドメインを渡すだけ（本人の鍵は名前を決めるのにだけ使う）。
+- 状態ディレクトリは `ios/Shared/StateDirectory.swift` の1か所だけ。今はプロセスごとのコンテナの Application Support。実機で拡張と共有するには、ここを App Group のコンテナに変える。→ App Group があればそのコンテナを使うようにした。
+- §17 の証明書は core にまだないので（→ §17 は保留）、「ネットワークを作る」は今までの admin create に §17.1 のドメインを渡すだけ（本人の鍵は名前を決めるのにだけ使う）。
 - アプリも core を参照するようになった（鍵・招待・管理の操作のため）。Release のアプリの実行ファイルは約 14MB（前は 160KB）。
 - Debug だけ：`-nmeshDemo <画面>`（見本のデータで画面を開く。別のディレクトリに、Go の API で使い捨ての鍵から作る）、`-nmeshTab devices`、`-nmeshOpenURL <リンク>`。
 
@@ -586,7 +596,7 @@ docs/app-spec.html の「最初」の画面を SwiftUI で作った。日本語�
 - 限界：go-nostr v0.52.3 の `Relay` は、接続を閉じるとき（こちらから閉じても、切られても）内側で `-race` に引っかかる（`Relay.close` と書き込みの goroutine の `Connection`、`ConnectionError`）。こちらのコードではないので、接続を切るテストは `-race` では動かさない。`-race` では、つながないリレーで止める・始めるを200回繰り返す。go-nostr を使わない小さな NIP-01 の実装に置き換えるのは、Issue #16 で。
 - 実機の Wi-Fi ↔ モバイル回線の切り替えは、まだ実機で確かめていない。
 
-## 17. 本人の鍵と名前（2026-11-28 kojira 決定、設計のみ）
+## 17. 本人の鍵と名前（2026-11-28 kojira 決定、設計のみ。保留）
 
 > **保留（2026-12-12）**：この節は設計だけで、作らない。名簿と招待は今の形（`admins`、招待 v1）のまま。§19 の作業で試した「持ち主つきの名簿（管理者の端末の一覧、kind 21780）、招待 v2、`nmesh owner …`、メッシュの中の署名役」は、使う場面がないので外した（PR #20 を閉じた）。必要になったら、ここから設計し直す。
 
@@ -691,7 +701,7 @@ nmesh service install --print      # plist を表示するだけ（何も変え�
 - **止まるとき**：launchd は SIGTERM を送る。`nmesh up` は SIGINT と SIGTERM で core を止め、core は WireGuard を閉じ（utun が消えると、utun に付けたメッシュの経路も消える）、`/etc/resolver/<ドメイン>` を消し、serve と DNS の待ち受けを閉じてから、終了コード 0 で終わる。
 - **CLI からデーモンを見つける**：
   - root で `--dir` を省くと、`/Library/Application Support/nmesh`（今までどおり）。管理のコマンド（`sudo nmesh admin add …`、`sudo nmesh ca init`）は、これで常駐の状態を書き換える。名簿を変えるコマンドは、ctl.sock で常駐の nmesh へ知らせる（今までどおり）。
-  - root でないユーザーが `--dir`（と `NMESH_DIR`）を省いて `status`・`ping`・`serve` を実行し、`~/.nmesh/keys.json` がなく、`/Library/Application Support/nmesh` に status.json か ctl.sock があれば、そちらを見る。
+  - root でないユーザーが `--dir`（と `NMESH_DIR`）を省いて `status`・`ping`・`serve`（のちに `admin`・`networks` も、§18.3・§21.6）を実行し、`~/.nmesh/keys.json` がなく、`/Library/Application Support/nmesh` に status.json か ctl.sock があれば、そちらを見る。
   - 常駐（root）の ctl.sock は root:admin の 0660。status.json は 0644。だから admin グループのユーザーは、sudo なしで `nmesh status`、`nmesh ping`、`nmesh serve add|rm|list`（§18.3）を使える。鍵は読めない。root でない `nmesh up` の ctl.sock は、今までどおり 0600。
 - **Linux**：`nmesh service` は macOS だけ。Linux では、同じコマンド（`nmesh --dir /var/lib/nmesh up --mode tun`）を systemd のユニットで動かす（`Restart=always`、`KillSignal=SIGTERM`）。
 
@@ -784,6 +794,16 @@ config.json の形：
 - アプリが端末を見分けるのは `Nmesh-Peer-Pubkey`（変わらない）。名前は管理者が変えられるので、表示だけに使う。
 - **アプリの側の約束**：アプリは `127.0.0.1` だけで待ち受ける。そうでないと、ほかの経路から来たリクエストが `Nmesh-*` を偽れる。同じ Mac の上のほかのプロセスは、127.0.0.1 へ直接つないで偽れる（Mac の中は信頼する前提）。
 
+### 18.4 限界とまだのこと
+
+- 証明書の自動の配布（Nostr で、その端末にだけ）はまだ。管理者以外は `admin cert` を手で写す。90日で切れる。
+- 取り消しの仕組み（CRL など）はない。外した端末は serve の 403 で締め出すが、その端末が持っている証明書（他人のなりすましには使えない。その端末の名前と IP だけ）は期限まで有効。
+- CA の鍵をなくしたら、`ca init` をやり直せない（名簿に `ca` がある）。作り直す手順はまだない。
+- 名前の制限は、Apple の OS と Go が確かめる。ほかのクライアントが Name Constraints を守るかは、それぞれによる。
+- Linux の `service` のコマンドはない（systemd のユニットを手で書く）。
+- iOS の端末から Mac の serve へ実際につなぐこと（プロファイルの信頼、Safari / WKWebView、WebSocket）は、まだ実機で確かめていない（iPhone の案内と確かめ方は §18.2）。
+- Mac の常駐は実機の Mac に入れて動かしている（入れ替えは §18.5）。テストは plist の生成と、設定と取り込みの処理だけ。
+
 ### 18.5 sudo なしの入れ替え（自分で更新し、だめなら戻す）
 
 起動の途中で止まる版を入れてしまい、戻すのに sudo が要ったことから。管理者ユーザーが sudo なしで常駐を入れ替えられ、だめなら自動で前の版に戻す。
@@ -812,16 +832,6 @@ nmesh version                                 # この nmesh の版（-ldflags "
   - 戻す：今の版を `nmesh.failed` に残し、`nmesh.prev` を `nmesh` へ rename、結果（rolled_back と理由）を書いて印を消し、ログに理由を出して exit。launchd が前の版で起こし直す。.prev がなければ戻せない（failed と書き、印を消す）。
 - **限界**：前の版の中身は確かめない（入っていたもの）。印を読むのは新しい版の `up` の最初（状態ディレクトリの移り方と core.Start より前）なので、それより前（Go のランタイムの初期化など）で落ち続ける版は戻せない。そのときは今までどおり sudo で `nmesh.prev` を戻す。
 - **テスト**：署名（正しい、壊れた、別の鍵）、写しを確かめること（写したあとの差し替え）、印と回数、戻すかどうか（偽の時計と一時ディレクトリ）。launchctl は呼ばない。
-
-### 18.4 限界とまだのこと
-
-- 証明書の自動の配布（Nostr で、その端末にだけ）はまだ。管理者以外は `admin cert` を手で写す。90日で切れる。
-- 取り消しの仕組み（CRL など）はない。外した端末は serve の 403 で締め出すが、その端末が持っている証明書（他人のなりすましには使えない。その端末の名前と IP だけ）は期限まで有効。
-- CA の鍵をなくしたら、`ca init` をやり直せない（名簿に `ca` がある）。作り直す手順はまだない。
-- 名前の制限は、Apple の OS と Go が確かめる。ほかのクライアントが Name Constraints を守るかは、それぞれによる。
-- iOS の端末から Mac の serve へ実際につなぐこと（プロファイルの信頼、Safari / WKWebView、WebSocket）は、まだ実機で確かめていない。
-- Linux の `service` のコマンドはない（systemd のユニットを手で書く）。
-- Mac の常駐は、install・uninstall を実機ではまだ試していない（root が要るため。テストは plist の生成と、設定と取り込みの処理だけ）。
 
 ## 19. この iPhone の中の Nostr の署名役（Amber のように、2026-12-08〜12、Issue #18）
 

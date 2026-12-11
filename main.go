@@ -32,6 +32,13 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
 
   init                         この端末の鍵を作る（公開鍵を表示）
   id [--new]                   この端末の公開鍵を表示（ネットワークごと）。--new は次の参加のための新しい鍵を作る
+  join <招待文字列>              admin add が出した招待で参加する
+  up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
+  status                       接続状態（全部のネットワーク。--net で1つに絞る）
+  ping <端末名[.ドメイン]|IP>     メッシュ内へ ping（userspace のとき）
+  forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>
+                               手元のポートからメッシュ内へ転送する（userspace、再起動で反映）
+  forward rm <127.0.0.1:ポート> / forward list
   networks                     ネットワークの一覧
   networks on|off <ネットワーク>  オン・オフ（起動中なら止めずに反映）
   networks routes on|off <ネットワーク>
@@ -66,16 +73,17 @@ const usage = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
                                macOS で常駐させる（root。tun モード、DNS を OS に登録）
   service uninstall [--purge]  常駐をやめる（root。--purge で鍵も消す）
   service status|restart       常駐の状態 / 再起動（restart は root）
+  service update [--no-wait] <新しい実行ファイル>
+                               常駐を署名した新しい版に入れ替える（sudo 不要。だめなら前の版に戻す、§18.5）
+  service update-key init|show 入れ替えの署名の鍵を作る / 公開鍵を出す（管理者ユーザーで、sudo なし）
+  service trust-update-key <公開鍵>
+                               その公開鍵を入れ替えの署名に信じる（root、1回だけ）
+  service update-status        最後の入れ替えの結果
+  version                      版を表示
+  help                         この説明
 
 --dir を省くと: root は /Library/Application Support/nmesh（Linux は /var/lib/nmesh）、
-それ以外は ~/.nmesh。ただし status・ping・serve は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
-  join <招待文字列>              admin add が出した招待で参加する
-  up [--mode userspace|tun]    起動（userspace は root 不要、tun は root 必要）
-  status                       接続状態（全部のネットワーク。--net で1つに絞る）
-  ping <端末名[.ドメイン]|IP>     メッシュ内へ ping（userspace のとき）
-  forward add <127.0.0.1:ポート> <端末名|メッシュIP>:<ポート>
-                               手元のポートからメッシュ内へ転送する（userspace、再起動で反映）
-  forward rm <127.0.0.1:ポート> / forward list
+それ以外は ~/.nmesh。ただし status・ping・serve・admin・networks は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
 `
 
 func defaultDir() string {
@@ -144,7 +152,7 @@ func run(dir, netSel string, args []string) error {
 		upWatch = startUpdateWatch(dir, upExit)
 	}
 	// 前の形の状態ディレクトリは、どのコマンドでも最初に1回だけ移す（DESIGN §21.6）。常駐の状態は root でないと書けない
-	if args[0] != "service" && args[0] != "version" && (os.Geteuid() == 0 || dir != systemStateDir) {
+	if args[0] != "service" && args[0] != "version" && args[0] != "help" && (os.Geteuid() == 0 || dir != systemStateDir) {
 		if _, err := core.Migrate(dir); err != nil && !os.IsPermission(err) {
 			return err
 		}
@@ -234,6 +242,9 @@ func run(dir, netSel string, args []string) error {
 		return serveCmd(dir, netSel, args[1:])
 	case "service":
 		return serviceCmd(args[1:])
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
 	case "version":
 		fmt.Println(versionString())
 		return nil

@@ -79,7 +79,7 @@ struct AdminView: View {
                     } header: {
                         Text("Admin devices")
                     } footer: {
-                        Text("Adding, replacing and revoking admin devices with the owner key (§17) comes in a later version.")
+                        Text("The admin devices sign the member list.")
                     }
                     Section {
                         ForEach(r.memberList.filter { !r.admins.contains($0.pubkey) }) { m in
