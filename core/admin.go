@@ -205,6 +205,14 @@ func AdminRemove(dir, name string) (*AdminResult, error) {
 		}
 	}
 	r.Members = keep
+	// その端末を通す経路も外す（§22）。users に残った名前は消さない（空になると「全員」に変わるため、§20 の reach と同じ）
+	var routes []Route
+	for _, x := range r.Routes {
+		if !strings.EqualFold(x.Via, mem.Name) {
+			routes = append(routes, x)
+		}
+	}
+	r.Routes = routes
 	return adminCommit(st, r)
 }
 
@@ -350,6 +358,8 @@ func AdminRun(dir string, args []string) (*AdminResult, error) {
 		return AdminRemove(dir, args[1])
 	case "show":
 		return AdminRoster(dir)
+	case "route":
+		return adminRouteRun(dir, args[1:])
 	}
 	return nil, fmt.Errorf("不明: admin %s", args[0])
 }
@@ -369,6 +379,17 @@ func PrintAdminResult(sub string, res *AdminResult) {
 				reach = strings.Join(x.Reach, ",")
 			}
 			fmt.Printf("  %-16s %-14s %s  届く先: %s\n", x.Name, x.IP, Npub(x.Pubkey), reach)
+		}
+		for _, rt := range r.Routes {
+			users := "reach が全員の端末"
+			if len(rt.Users) > 0 {
+				users = strings.Join(rt.Users, ",")
+			}
+			dns := "-"
+			if len(rt.DNS) > 0 {
+				dns = strings.Join(rt.DNS, ",")
+			}
+			fmt.Printf("経路: %s を通して %s  名前: %s  使える端末: %s\n", rt.Via, strings.Join(rt.CIDRs, ","), dns, users)
 		}
 		if r.CA != "" {
 			if info, err := DescribeCA([]byte(r.CA), &r); err == nil {
