@@ -72,6 +72,9 @@ type Mesh struct {
 	kr     *keyring
 	guard  *relayGuard // リレーに送りすぎない（relayguard.go）
 
+	// lastRelayReconnectQuery は、リレーにつなぎ直して問い合わせを送った時刻（relayReconnected、m.mu で守る）
+	lastRelayReconnectQuery time.Time
+
 	mu           sync.Mutex
 	roster       *Roster
 	rosterEv     *nostr.Event
@@ -217,6 +220,7 @@ func newMesh(st *State) *Mesh {
 		return ev.Event.Sign(authSK)
 	}))
 	m.subs = newRelaySubs(m.pool, func(ev *nostr.Event) error { return ev.Sign(authSK) }, m.logf)
+	m.subs.onReconnect = m.relayReconnected
 	return m
 }
 
@@ -410,8 +414,12 @@ collect:
 				return // 止めるところ
 			}
 			for u := range waiting {
-				errs = append(errs, u+": "+cctx.Err().Error())
-				m.pauseRelay(u, cctx.Err(), epoch)
+				err := cctx.Err()
+				if !m.relayConnected(u) {
+					err = fmt.Errorf("%w: %w", errRelayNotConnected, err) // つなぐところで時間切れ：控えない
+				}
+				errs = append(errs, u+": "+err.Error())
+				m.pauseRelay(u, err, epoch)
 				m.dropRelay(u)
 			}
 			break collect
@@ -420,6 +428,33 @@ collect:
 	if ok2 == 0 && ctx.Err() == nil {
 		m.logf(T("送信に失敗（%s）: %s"), env.Type, strings.Join(errs, "; "))
 	}
+}
+
+// relayReconnected は、切れていたリレーに購読し直せたとき（relaySubs.onReconnect）。
+// つながっていない相手がいれば問い合わせを送る（切れているあいだの問い合わせと答えは届いていないかもしれない）。
+// 続けて何本もつなぎ直したときは、relayReconnectQueryGap に1回だけ。
+func (m *Mesh) relayReconnected(string) {
+	if m.staleCount() == 0 {
+		return
+	}
+	now := time.Now()
+	m.mu.Lock()
+	if now.Sub(m.lastRelayReconnectQuery) < relayReconnectQueryGap {
+		m.mu.Unlock()
+		return
+	}
+	m.lastRelayReconnectQuery = now
+	m.mu.Unlock()
+	select {
+	case m.reqCh <- T("リレーにつなぎ直した"):
+	default:
+	}
+}
+
+// relayConnected は、プールに url のつながっている接続があるか。
+func (m *Mesh) relayConnected(url string) bool {
+	r, ok := m.pool.Relays.Load(nostr.NormalizeURL(url))
+	return ok && r != nil && r.IsConnected()
 }
 
 // pauseRelay は、リレーが控えてと言った・時間切れのとき、そのリレーへ relayPausePeriod 送らない（ログは1回）。
