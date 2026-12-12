@@ -26,6 +26,9 @@ const netDebounce = 1500 * time.Millisecond
 // relayPublishTimeout は、1回の送信で、リレーごとに待つ長さ（つなぐところも含む）。
 const relayPublishTimeout = 10 * time.Second
 
+// relayReconnectQueryGap は、リレーにつなぎ直したときの問い合わせの最短の間（何本も続けてつなぎ直したとき）。
+const relayReconnectQueryGap = 10 * time.Second
+
 // debouncer は、続けて来た知らせを、最後の知らせから wait たったときの1回にまとめる。
 type debouncer struct {
 	wait time.Duration

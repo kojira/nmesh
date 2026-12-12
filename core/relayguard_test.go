@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 )
@@ -109,5 +110,28 @@ func TestRelayGuardReset(t *testing.T) {
 	}
 	if g.failed(relays[0], context.DeadlineExceeded, ep) {
 		t.Fatal("stale epoch should not pause")
+	}
+}
+
+// TestRelayGuardConnectFailureNoPause：つなげなかった（名前が引けない・つながらない・つなぐところで時間切れ）のは
+// リレーの答えではないので止めない（起動直後、ネットワークと DNS が整う前の失敗）。
+func TestRelayGuardConnectFailureNoPause(t *testing.T) {
+	g := newRelayGuard(newFakeClock().now)
+	relays := []string{"wss://a.example"}
+	_, ep := g.usable(relays)
+	dnsErr := &net.DNSError{Err: "no such host", Name: "a.example", IsNotFound: true}
+	for _, e := range []error{
+		fmt.Errorf("failed to connect: error opening websocket to 'wss://a.example': failed to WebSocket dial: %w", dnsErr),
+		dnsErr,
+		&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")},
+		errors.New("failed to connect: error opening websocket to 'wss://a.example': connection took too long"),
+		fmt.Errorf("%w: %w", errRelayNotConnected, context.DeadlineExceeded),
+	} {
+		if g.failed(relays[0], e, ep) {
+			t.Fatalf("%v should not pause", e)
+		}
+	}
+	if got, _ := g.usable(relays); len(got) != 1 {
+		t.Fatalf("usable = %v", got)
 	}
 }

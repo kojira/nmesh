@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -104,8 +105,10 @@ func (g *relayGuard) reset() {
 }
 
 // relayBackpressure は、リレーが「控えて」と言った（OK false の rate-limited: / blocked:）か、送信が時間切れか。
+// つなげなかった（名前が引けない・つながらない・つなぐところで時間切れ）のは、リレーの答えではないので含めない
+// （起動直後でネットワークが整う前の失敗で、整ったあとも5分止めないため）。
 func relayBackpressure(err error) bool {
-	if err == nil {
+	if err == nil || relayConnectFailed(err) {
 		return false
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -117,4 +120,22 @@ func relayBackpressure(err error) bool {
 	}
 	s = strings.TrimPrefix(s, "msg: ")
 	return strings.HasPrefix(s, "rate-limited:") || strings.HasPrefix(s, "blocked:")
+}
+
+// errRelayNotConnected は、送信の時間切れのときに、そのリレーにまだつながっていなかったこと。
+var errRelayNotConnected = errors.New("relay not connected yet")
+
+// relayConnectFailed は、送信の失敗が、リレーにつなげなかったため（リレーの答えではない）か。
+func relayConnectFailed(err error) bool {
+	if errors.Is(err, errRelayNotConnected) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	var opErr *net.OpError
+	if errors.As(err, &dnsErr) || errors.As(err, &opErr) {
+		return true
+	}
+	// go-nostr の SimplePool.EnsureRelay と Relay.Connect の失敗
+	s := err.Error()
+	return strings.HasPrefix(s, "failed to connect") || strings.HasPrefix(s, "error opening websocket")
 }

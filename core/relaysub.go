@@ -37,6 +37,11 @@ type relaySubs struct {
 	sign func(*nostr.Event) error // AUTH のイベントに署名する
 	logf func(string, ...any)
 	out  chan *nostr.Event // 全リレーからの受信。閉じない
+	// onReconnect は、失敗していたリレーに購読し直せたときに呼ぶ（nil なら呼ばない）
+	onReconnect func(url string)
+
+	failMu  sync.Mutex
+	failing map[string]bool // 購読が切れたままのリレー。stop / resume をまたいで覚える（起動直後の失敗のあとの成功もログに出す）
 
 	mu      sync.Mutex
 	parent  context.Context // start に渡された ctx。restart もこの下で始める
@@ -56,7 +61,7 @@ type relaySubGen struct {
 }
 
 func newRelaySubs(pool *nostr.SimplePool, sign func(*nostr.Event) error, logf func(string, ...any)) *relaySubs {
-	return &relaySubs{pool: pool, sign: sign, logf: logf, out: make(chan *nostr.Event, 64), changed: make(chan struct{}), seen: map[string]time.Time{}}
+	return &relaySubs{pool: pool, sign: sign, logf: logf, out: make(chan *nostr.Event, 64), changed: make(chan struct{}), seen: map[string]time.Time{}, failing: map[string]bool{}}
 }
 
 // setFilter は購読の条件を変える。動いている購読は、同じ接続のまま張り直す。
@@ -156,22 +161,18 @@ func (s *relaySubs) dup(id, _ string) bool {
 // relayLoop は1つのリレーについて、ctx が終わるまで購読を続ける。
 func (s *relaySubs) relayLoop(ctx context.Context, url string) {
 	backoff := relayBackoffMin
-	failing := false
 	for ctx.Err() == nil {
 		subscribed, err := s.relayOnce(ctx, url)
 		if ctx.Err() != nil {
 			return
 		}
 		if subscribed {
-			if failing {
-				s.logf(T("リレー %s につなぎ直しました"), url)
-			}
-			failing = false
 			backoff = relayBackoffMin
 		}
-		if err != nil && !failing {
-			s.logf(T("リレー %s の購読が切れました（%v）。つなぎ直します"), url, err)
-			failing = true
+		if err != nil {
+			if s.setFailing(url, true) {
+				s.logf(T("リレー %s の購読が切れました（%v）。つなぎ直します"), url, err)
+			}
 		}
 		d := backoff/2 + time.Duration(mrand.Int63n(int64(backoff/2)+1))
 		select {
@@ -180,6 +181,32 @@ func (s *relaySubs) relayLoop(ctx context.Context, url string) {
 		case <-time.After(d):
 		}
 		backoff = min(backoff*2, relayBackoffMax)
+	}
+}
+
+// setFailing は url の購読が切れている（failing）かどうかを覚え、変わったら true。
+func (s *relaySubs) setFailing(url string, failing bool) bool {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	if s.failing[url] == failing {
+		return false
+	}
+	if failing {
+		s.failing[url] = true
+	} else {
+		delete(s.failing, url)
+	}
+	return true
+}
+
+// subscribedOK は購読を張れたときに呼ぶ。切れていたリレーなら、1回だけログに出して onReconnect を呼ぶ。
+func (s *relaySubs) subscribedOK(url string) {
+	if !s.setFailing(url, false) {
+		return
+	}
+	s.logf(T("リレー %s につなぎ直しました"), url)
+	if s.onReconnect != nil {
+		s.onReconnect(url)
 	}
 }
 
@@ -211,7 +238,10 @@ func (s *relaySubs) relayOnce(ctx context.Context, url string) (subscribed bool,
 			cancel()
 			return subscribed, err
 		}
-		subscribed = true
+		if !subscribed {
+			subscribed = true
+			s.subscribedOK(url)
+		}
 		again, err := s.pump(ctx, r, sub, changed, &authed)
 		cancel()
 		if !again {
