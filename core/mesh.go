@@ -741,7 +741,9 @@ func (m *Mesh) learnPeer(pub, wg string, cs []string, punchKey []byte) {
 	changed := !first && len(p.cands) > 0 && !sameCands(p.cands, ranked)
 	p.cands = ranked
 	p.lastAnn = time.Now()
-	p.punchUntil = time.Now().Add(20 * time.Second)
+	if until := time.Now().Add(20 * time.Second); until.After(p.punchUntil) {
+		p.punchUntil = until // ネットワークの変化のあとの長めの期限（resetPeersLocked）は縮めない
+	}
 	setEP := false
 	if changed {
 		// 相手の住所が変わった（相手のネットワークが変わった）。前に確かめた住所は当てにならないので忘れ、
@@ -1459,14 +1461,20 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	lastCands := strings.Join(m.candidates(), ",")
 
 	// 問い合わせ：起動時・ネットワーク変化・途絶・合図・鍵更新のときだけ
-	var retry []time.Duration
+	// 起動・ネットワークの変化のあとは、つながらない相手がいるあいだ10分まで1分ごとに送り直す（queryschedule.go）
+	var sched querySchedule
 	var nextReq time.Time
-	trigger := func(why string) {
+	trigger := func(why string, net bool) {
 		m.logf(T("問い合わせを送ります（%s）"), why)
-		retry = []time.Duration{5 * time.Second, 15 * time.Second, 60 * time.Second}
-		nextReq = time.Now()
+		now := time.Now()
+		if !net && sched.inNetWindow(now) {
+			// ネットワークの変化のあとの送り直しの途中：その予定と期限は保つ
+		} else {
+			sched = newQuerySchedule(now, net)
+		}
+		nextReq = now
 	}
-	trigger(T("起動"))
+	trigger(T("起動"), true)
 
 	// checkNet は手元の住所と経路を確かめ、変わっていればつなぎ直す（netchange.go）。
 	// hint（NetworkChanged の知らせ）のときは、手元が同じでも外から見えた住所を確かめる。
@@ -1505,7 +1513,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		}
 		m.mu.Unlock()
 		lastCands = strings.Join(m.candidates(), ",")
-		trigger(T("ネットワークの変化"))
+		trigger(T("ネットワークの変化"), true)
 	}
 
 	tick := time.NewTicker(time.Second)
@@ -1519,7 +1527,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		case <-m.rosterCh:
 			lastCert = time.Time{} // 名前や IP、CA が変わったかもしれない
 		case why := <-m.reqCh:
-			trigger(why)
+			trigger(why, false)
 		case <-m.netCh:
 			// 続けて来る知らせをまとめ、落ち着いてから1回だけ確かめる
 			netDeb.poke(time.Now())
@@ -1538,13 +1546,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 		now = time.Now()
 		if !nextReq.IsZero() && now.After(nextReq) {
 			go m.sendReq(ctx, m.curGen())
-			switch {
-			case len(retry) > 0:
-				nextReq = now.Add(retry[0])
-				retry = retry[1:]
-			default:
-				nextReq = time.Time{}
-			}
+			nextReq = now.Add(sched.next(now))
 		}
 		if now.Sub(lastStatus) >= 5*time.Second {
 			lastStatus = now
@@ -1556,10 +1558,10 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			}
 			// 全員とつながっていれば、残りの送り直しはやめる
 			if m.staleCount() == 0 {
-				retry, nextReq = nil, time.Time{}
+				nextReq, sched.idle = time.Time{}, true
 			} else if nextReq.IsZero() && len(m.peers) > 0 {
 				// 途絶えた相手がいる：5分ごとに問い合わせる
-				nextReq = now.Add(5 * time.Minute)
+				nextReq = now.Add(queryIdleEvery)
 			}
 		}
 		if now.Sub(lastCert) >= time.Hour {
@@ -1571,7 +1573,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 			refreshExternal()
 			if c := strings.Join(m.candidates(), ","); c != lastCands {
 				lastCands = c
-				trigger(T("外側の住所の変化"))
+				trigger(T("外側の住所の変化"), true)
 			}
 		}
 	}
