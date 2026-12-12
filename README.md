@@ -79,7 +79,7 @@ nmesh ca show
 # On an iPhone, install the CA from "Open devices in a browser" on the app's Devices screen.
 # Without the app, export a configuration profile and hand it over (after installing it, turn it on in Certificate Trust Settings)
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
-# Server certificates for other members (copy them by hand into that device's state directory)
+# Other members' server certificates renew automatically (members with serve ask the admin device over the mesh). For manual use:
 sudo nmesh admin cert linux1
 # Stop (the state is kept; --purge also deletes the keys)
 sudo nmesh service uninstall

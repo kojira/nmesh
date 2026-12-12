@@ -98,6 +98,7 @@ type Mesh struct {
 	serve        *serveServer
 	serveList    []Serve // serveApply で変えた serve の一覧（serveListSet のときだけ使う）
 	serveListSet bool
+	certIssuerOn bool // 証明書の依頼を受けている（CA の鍵を持つ端末、certreq.go）
 	stats        struct{ outer, req, resp, fin, poke, sent int }
 	allowedIPs   atomic.Pointer[map[netip.Addr]bool] // つながってよい相手のメッシュ IP（reachTun が受信を絞る、§20）
 	selfIP       atomic.Pointer[netip.Addr]          // このネットワークでの自分の IP（reachTun が出入りを絞る、§21.2）
@@ -1474,6 +1475,9 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	if err := m.startServe(&me); err != nil {
 		// メッシュは止めない（常駐のとき、設定の誤りで再起動を繰り返さないように）
 		m.logf(T("serve を起動できません: %v"), err)
+	}
+	if cfg.Mode != "packetflow" {
+		go m.certRenewLoop(ctx)
 	}
 	close(m.ready)
 	go m.punchLoop(ctx)

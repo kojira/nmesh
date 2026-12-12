@@ -157,6 +157,19 @@ func issueServerCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsName 
 	if err != nil {
 		return nil, nil, err
 	}
+	certPEM, err = signServerCert(caCert, caKey, &key.PublicKey, dnsName, ip, now, validity)
+	if err != nil {
+		return nil, nil, err
+	}
+	kp, err := ecKeyPEM(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return certPEM, kp, nil
+}
+
+// signServerCert は CA で、公開鍵 pub に dnsName と ip を SAN に入れたサーバー証明書を出す（鍵は持ち主の端末が作る）。
+func signServerCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, pub *ecdsa.PublicKey, dnsName string, ip netip.Addr, now time.Time, validity time.Duration) ([]byte, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber:          randSerial(),
 		Subject:               pkix.Name{CommonName: dnsName},
@@ -170,15 +183,11 @@ func issueServerCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsName 
 	if ip.IsValid() {
 		tmpl.IPAddresses = []net.IP{ip.AsSlice()}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, pub, caKey)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	kp, err := ecKeyPEM(key)
-	if err != nil {
-		return nil, nil, err
-	}
-	return pemBlock("CERTIFICATE", der), kp, nil
+	return pemBlock("CERTIFICATE", der), nil
 }
 
 // verifyServerCert は certPEM が caPEM の CA から出た、host（名前か IP）向けの、now の時点で有効なサーバー証明書か確かめる。
@@ -227,28 +236,43 @@ func memberFQDN(r *Roster, mem *Member) string {
 
 // issueMemberCert は名簿のメンバー mem のサーバー証明書を、dir の CA で出し、検査してから返す。
 func issueMemberCert(dir string, r *Roster, mem *Member, now time.Time) (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	if certPEM, err = issueMemberCertFor(dir, r, mem, &key.PublicKey, now); err != nil {
+		return nil, nil, err
+	}
+	if keyPEM, err = ecKeyPEM(key); err != nil {
+		return nil, nil, err
+	}
+	return certPEM, keyPEM, nil
+}
+
+// issueMemberCertFor は、メンバー mem が作った鍵の公開鍵 pub に、mem の名前と IP のサーバー証明書を dir の CA で出し、検査してから返す。
+func issueMemberCertFor(dir string, r *Roster, mem *Member, pub *ecdsa.PublicKey, now time.Time) ([]byte, error) {
 	ca, key, caPEM, err := loadCA(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf(T("CA がありません（nmesh ca init を先に）: %w"), err)
+		return nil, fmt.Errorf(T("CA がありません（nmesh ca init を先に）: %w"), err)
 	}
 	if strings.TrimSpace(r.CA) != strings.TrimSpace(string(caPEM)) {
-		return nil, nil, errors.New(T("名簿の ca と、この端末の CA が違います"))
+		return nil, errors.New(T("名簿の ca と、この端末の CA が違います"))
 	}
 	ip, err := netip.ParseAddr(mem.IP)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	fqdn := memberFQDN(r, mem)
-	certPEM, keyPEM, err = issueServerCert(ca, key, fqdn, ip, now, serverCertValidity)
+	certPEM, err := signServerCert(ca, key, pub, fqdn, ip, now, serverCertValidity)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, h := range []string{fqdn, ip.String()} {
 		if err := verifyServerCert(caPEM, certPEM, h, now); err != nil {
-			return nil, nil, fmt.Errorf(T("出した証明書を確かめられません（%s）: %w"), h, err)
+			return nil, fmt.Errorf(T("出した証明書を確かめられません（%s）: %w"), h, err)
 		}
 	}
-	return certPEM, keyPEM, nil
+	return certPEM, nil
 }
 
 // certNeedsRenew は dir の tls-cert.pem が、名簿の CA から出た mem 向け（名前と IP）で、残りが serverCertRenew 以上あるか見る。
@@ -351,7 +375,7 @@ func CAInit(dir string) (*AdminResult, error) {
 }
 
 // AdminCert は管理者の端末で、メンバー name のサーバー証明書と鍵を outDir に書く（tls-cert.pem、tls-key.pem）。
-// そのメンバーの状態ディレクトリへ、安全な方法で手で写す（Nostr での自動の配布は、まだない）。
+// そのメンバーの状態ディレクトリへ、安全な方法で手で写す（ふだんは、serve のあるメンバーが自分で頼んで更新する。certreq.go）。
 func AdminCert(dir, name, outDir string) (string, error) {
 	dir, err := netDir(dir)
 	if err != nil {

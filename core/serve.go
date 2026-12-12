@@ -313,7 +313,7 @@ func (m *Mesh) startServe(me *Member) error {
 	}
 	if n > 0 {
 		if _, err := os.Stat(filepath.Join(m.st.Dir, tlsCertFile)); err != nil {
-			m.logf(T("serve: サーバー証明書がまだありません（%s）。管理者が ca init するか、nmesh admin cert で出したものを置いてください"), filepath.Join(m.st.Dir, tlsCertFile))
+			m.logf(T("serve: サーバー証明書がまだありません（%s）。管理者の端末に頼みます（名簿に CA がなければ、管理者が ca init する）"), filepath.Join(m.st.Dir, tlsCertFile))
 		}
 	}
 	srv := &serveServer{meIP: me.IP, tlsCfg: serveTLSConfig(&certLoader{dir: m.st.Dir}), running: map[int]*serveRunning{}}
@@ -447,8 +447,9 @@ func (m *Mesh) pruneServe() {
 	}
 }
 
-// maintainCert は、CA の鍵を持つ管理者の端末で、自分のサーバー証明書を出す・出し直す。
+// maintainCert は、CA の鍵を持つ管理者の端末で、自分のサーバー証明書を出す・出し直し、メンバーからの依頼を受け始める。
 func (m *Mesh) maintainCert() {
+	m.startCertIssuer()
 	m.mu.Lock()
 	r, me := m.roster, m.me
 	m.mu.Unlock()
