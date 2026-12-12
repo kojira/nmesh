@@ -79,7 +79,7 @@ nmesh ca show
 # iPhone は、アプリの「端末」の画面の「ブラウザで端末を開く」から CA を入れる。
 # アプリを使わないときは、構成プロファイルを書き出して渡す（入れたあと「証明書信頼設定」でオンにする）
 sudo nmesh ca export --format mobileconfig --out nmesh-ca.mobileconfig
-# ほかのメンバーのサーバー証明書（その端末の状態ディレクトリへ手で写す）
+# ほかのメンバーのサーバー証明書は自動で更新される（serve のあるメンバーがメッシュの中で管理者の端末に頼む）。手で出すときは：
 sudo nmesh admin cert linux1
 # やめる（状態は残す。--purge で鍵も消す）
 sudo nmesh service uninstall
