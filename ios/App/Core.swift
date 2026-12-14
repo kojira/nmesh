@@ -126,6 +126,8 @@ struct JoinResult: Codable {
 
 /// core.SignerClient：つないだ頼む側。
 struct SignerClient: Codable, Hashable, Identifiable {
+    /// 結ばれた本人の公開鍵（hex）。
+    let owner: String
     let client: String
     let device: String
     let kind: String
@@ -137,7 +139,7 @@ struct SignerClient: Codable, Hashable, Identifiable {
     let policy: String?
     let last_used: Int64?
     let count: Int64?
-    var id: String { client }
+    var id: String { owner + "/" + client }
 }
 
 /// core.SignerApprovalRequest：承認の画面に出す中身（App Group の待ちのファイルの request）。
@@ -147,6 +149,8 @@ struct SignerApprovalRequest: Codable, Hashable {
     let device_pubkey: String
     let client_pubkey: String
     let client_kind: String
+    /// この頼む側が結ばれた本人の公開鍵（hex）。承認すると、この鍵で行う。
+    let owner: String?
     let perms: [String]?
     let event_kind: Int?
     let event: SignerEvent?
@@ -304,7 +308,8 @@ enum Core {
 
     /// この iPhone の中の署名役につなぐ bunker://（10 分、1 回限り）。tls なら wss://127.0.0.1:4870（Safari の web アプリ、
     /// この iPhone だけの CA）、でなければ ws://127.0.0.1:4869（アプリ、証明書はいらない）。
-    static func localSignerBunker(tls: Bool) throws -> String { try call { NmeshLocalSignerBunker(dir, tls, $0) } }
+    /// owner は、つないだアプリを結ぶ本人の公開鍵（hex）。
+    static func localSignerBunker(owner: String, tls: Bool) throws -> String { try call { NmeshLocalSignerBunker(dir, owner, tls, $0) } }
 
     static var localSignerPort: Int { Int(NmeshLocalSignerPort) }
     static var localSignerTLSPort: Int { Int(NmeshLocalSignerTLSPort) }
@@ -312,16 +317,16 @@ enum Core {
     static func stopLocalSigner() { NmeshStopLocalSigner() }
 
     /// 頼む側の決まり（"auto" か "ask"）。同じ Origin の頼む側もまとめて変わる。
-    static func signerSetPolicy(_ client: String, policy: String) throws {
+    static func signerSetPolicy(_ c: SignerClient, policy: String) throws {
         var err: NSError?
-        NmeshSignerSetPolicy(dir, client, policy, &err)
+        NmeshSignerSetPolicy(dir, c.owner, c.client, policy, &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
     }
 
     /// 頼む側の許す perms（"sign_event:1,nip44_encrypt" の形）。
-    static func signerSetPerms(_ client: String, perms: String) throws {
+    static func signerSetPerms(_ c: SignerClient, perms: String) throws {
         var err: NSError?
-        NmeshSignerSetPerms(dir, client, perms, &err)
+        NmeshSignerSetPerms(dir, c.owner, c.client, perms, &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
     }
 
@@ -329,9 +334,16 @@ enum Core {
         try decode([SignerClient].self, call { NmeshSignerClients(dir, $0) })
     }
 
-    static func signerRevoke(_ client: String) throws {
+    static func signerRevoke(_ c: SignerClient) throws {
         var err: NSError?
-        NmeshSignerRevoke(dir, client, &err)
+        NmeshSignerRevoke(dir, c.owner, c.client, &err)
+        if let err { throw CoreError(detail: err.localizedDescription) }
+    }
+
+    /// 本人の鍵 owner（hex）を消したとき：その鍵に結ばれたアプリを外す。
+    static func signerRemoveOwner(_ owner: String) throws {
+        var err: NSError?
+        NmeshSignerRemoveOwner(dir, owner, &err)
         if let err { throw CoreError(detail: err.localizedDescription) }
     }
 

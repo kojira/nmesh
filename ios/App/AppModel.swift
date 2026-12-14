@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
             Demo.prepare(name, model: self)
             return
         }
+        resetOwnerKeysForTestIfRequested()
         debugRun.onChange = { [weak self] in self?.reloadInfo() }
         forward.append(debugRun.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() })
         // -nmeshAuto 1 では Debug タブを開く。-nmeshTab devices で端末の一覧を開く（スクリーンショット用）
@@ -179,12 +180,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 本人の鍵を読み直す。ownerNpub（ネットワークを作るときの既定のドメイン、§17）は最初に取り込んだ鍵。
     func reloadOwnerKey() {
         signer.reloadOwner()
-        switch signer.ownerState {
-        case .none: ownerNpub = nil
-        case .ready(let npub): ownerNpub = npub
-        }
+        ownerNpub = signer.keys.first?.npub
     }
 
     // ---- 状態（VPN の拡張か、Debug のアプリ内の実行から）----
@@ -367,7 +366,7 @@ final class AppModel: ObservableObject {
         if selected == net { selected = nil }
         pingMs = [:]
         reloadInfo()
-        if networks.isEmpty, tunnel.isOn, signer.ownerState == .none { tunnel.setOn(false) }
+        if networks.isEmpty, tunnel.isOn, !signer.hasKeys { tunnel.setOn(false) }
     }
 
     // ---- 管理 ----
@@ -433,10 +432,14 @@ final class AppModel: ObservableObject {
         return npub
     }
 
-    /// 消す（画面で確かめてから）。この iPhone の中の署名役も止める。
-    func removeOwnerKey() async {
-        signer.removeOwner()
+    /// 消す（画面で確かめてから）。その鍵に結ばれたアプリも外す。鍵がなくなったら、この iPhone の中の署名役も止める。
+    func removeOwnerKey(_ pubkey: String) async {
+        #if DEBUG
+        if demo { return }
+        #endif
+        signer.removeOwner(pubkey)
         reloadOwnerKey()
+        guard !signer.hasKeys else { return }
         #if DEBUG
         if debugRun.running { Core.stopLocalSigner(); return }
         #endif
@@ -446,6 +449,7 @@ final class AppModel: ObservableObject {
     /// 本人の鍵を取り込んだあと、動いている core で署名役を始める（拡張か、Debug のアプリ内の実行）。
     func startSigner() async {
         #if DEBUG
+        if demo { return }
         if debugRun.running {
             debugRun.startSigner()
             return
@@ -455,15 +459,38 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// 試験用（sim-test.sh）：状態ディレクトリの owner-import.txt（試験の中で作った使い捨ての nsec）を取り込み、消す。
+    /// 試験用（sim-test.sh、sim-local-signer-test.sh）：状態ディレクトリの owner-import.txt（試験の中で作った使い捨ての鍵、1 行に 1 つ）を
+    /// 取り込み、消す。owner-legacy.txt（hex の秘密鍵）は、前の版の形の Keychain の項目として置き、今の形へ移させる。
+    /// 試験用：owner-reset.txt があれば、Keychain の本人の鍵を全部消す（シミュレータの Keychain はアプリを消しても残る）。
+    /// 起動のいちばん初め（前の鍵の項目を移す前）に呼ぶ。
+    private func resetOwnerKeysForTestIfRequested() {
+        let reset = StateDirectory.url.appendingPathComponent("owner-reset.txt")
+        guard FileManager.default.fileExists(atPath: reset.path) else { return }
+        try? FileManager.default.removeItem(at: reset)
+        OwnerKeyStore.removeAllForTest()
+    }
+
     private func importOwnerForTestIfRequested() {
+        let legacy = StateDirectory.url.appendingPathComponent("owner-legacy.txt")
+        if let s = try? String(contentsOf: legacy, encoding: .utf8) {
+            try? FileManager.default.removeItem(at: legacy)
+            let sk = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let k = try? Core.parseOwnerSecret(sk, passphrase: "") {
+                OwnerKeyStore.saveLegacyForTest(secretHex: k.sk, pubkey: k.pubkey)
+                reloadOwnerKey() // ここで移す
+                log.append("test: legacy owner key placed (\(signer.keys.count) key(s) after migration)")
+            }
+        }
         let f = StateDirectory.url.appendingPathComponent("owner-import.txt")
         guard let s = try? String(contentsOf: f, encoding: .utf8) else { return }
         try? FileManager.default.removeItem(at: f)
         do {
-            let npub = try signer.importOwner(secret: s, passphrase: "")
+            var out: [String] = []
+            for line in s.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append(try signer.importOwner(secret: String(line), passphrase: ""))
+            }
             reloadOwnerKey()
-            try? "ok \(npub)\n".write(to: StateDirectory.url.appendingPathComponent("owner-import.result"), atomically: true, encoding: .utf8)
+            try? "ok \(out.joined(separator: " "))\n".write(to: StateDirectory.url.appendingPathComponent("owner-import.result"), atomically: true, encoding: .utf8)
         } catch {
             log.append("test owner import: \(error.localizedDescription)")
             try? "error: \(error.localizedDescription)\n".write(to: StateDirectory.url.appendingPathComponent("owner-import.result"), atomically: true, encoding: .utf8)

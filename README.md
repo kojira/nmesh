@@ -137,6 +137,7 @@ To build with your own IDs (including forks): `cp ios/Local.xcconfig.example ios
 The iOS version is also a NIP-46 signer. Import your Nostr key (`nsec` or `ncryptsec`) into nmesh (nmesh does not create or export keys), and apps and web apps in a browser on the same iPhone can ask it to sign just by pasting the bunker string on their login screen. Apps use `ws://127.0.0.1:4869` (no certificate needed).
 Web apps in a browser (Safari, Chrome, etc.) use `wss://127.0.0.1:4870`, and first install, once, a certificate nmesh made on this iPhone (valid only for 127.0.0.1 and localhost; follow the guide on the Connections screen). The VPN extension keeps running in the background, so it answers without nmesh being in the foreground. For each app (each website by its Origin), you tap "Allow" once at first and choose "Sign automatically" or "Ask every time". Face ID is not used (protecting the device is the OS's job). No mesh membership is needed. The signer is on 127.0.0.1 only and can't be used from other devices in the mesh.
 Large requests (such as a big follow list) work with clients that support the extended NIP-44 length prefix.
+You can import several Nostr keys; each bunker string is for the key you choose on the Connections screen, and apps connected with it sign with that key.
 
 For details, see [DESIGN.md](DESIGN.md) (in Japanese). Status: prototype (the CLI on Mac and Linux, the Mac service, and the iOS app are in real use; things may still change).
 

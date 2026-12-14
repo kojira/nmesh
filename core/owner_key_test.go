@@ -88,10 +88,10 @@ func TestSignerClientsAndRevoke(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Client != c.pub || list[0].Kind != SignerClientApp || strings.Join(list[0].Perms, ",") != "sign_event:1" {
 		t.Fatal(list, err)
 	}
-	if err := SignerRevoke(f.dir, c.pub); err != nil {
+	if err := SignerRevoke(f.dir, f.owner, c.pub); err != nil {
 		t.Fatal(err)
 	}
-	if err := SignerRevoke(f.dir, c.pub); err == nil {
+	if err := SignerRevoke(f.dir, f.owner, c.pub); err == nil {
 		t.Fatal("2 回外せた")
 	}
 	if list, _ := SignerClients(f.dir); len(list) != 0 {

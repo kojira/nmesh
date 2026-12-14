@@ -89,6 +89,7 @@ func OwnerDecrypt(sk, scheme, peer, ciphertext string) (string, error) {
 
 // SignerClient はつないだ頼む側（signer.json の clients）。
 type SignerClient struct {
+	Owner    string   `json:"owner"` // 結ばれた本人の公開鍵（hex）
 	Client   string   `json:"client"`
 	Device   string   `json:"device"` // いつも "local"（この iPhone の中）
 	Kind     string   `json:"kind"`
@@ -108,7 +109,10 @@ func SignerClients(dir string) ([]SignerClient, error) {
 	}
 	out := []SignerClient{}
 	for _, c := range sf.Clients {
-		sc := SignerClient{Client: c.Client, Device: c.Device, Kind: c.Kind, Perms: c.Perms, Added: c.Added, Origin: c.Origin, Policy: c.Policy, LastUsed: c.LastUsed, Count: c.Count}
+		if c.Owner == "" {
+			continue // 前の版の記録で、まだどの本人の鍵にも結んでいない（SignerAdoptLegacy の前）
+		}
+		sc := SignerClient{Owner: c.Owner, Client: c.Client, Device: c.Device, Kind: c.Kind, Perms: c.Perms, Added: c.Added, Origin: c.Origin, Policy: c.Policy, LastUsed: c.LastUsed, Count: c.Count}
 		if sc.Policy == "" {
 			sc.Policy = SignerPolicyAsk
 		}
@@ -117,11 +121,12 @@ func SignerClients(dir string) ([]SignerClient, error) {
 	return out, nil
 }
 
-// SignerRevoke は頼む側 client を外す。起動中のNIP-46 署名は依頼のたびに signer.json を読むので、次の依頼から断る。
-func SignerRevoke(dir, client string) error {
+// SignerRevoke は、本人の鍵 owner に結ばれた頼む側 client を外す。起動中のNIP-46 署名は依頼のたびに signer.json を読むので、
+// 次の依頼から断る。
+func SignerRevoke(dir, owner, client string) error {
 	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
 		n := len(sf.Clients)
-		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Client == client })
+		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Owner == owner && x.Client == client })
 		if len(sf.Clients) == n {
 			return errors.New(T("その頼む側はつながっていません"))
 		}

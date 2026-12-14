@@ -23,6 +23,13 @@ struct SignerApprovalView: View {
                 } header: {
                     Text("Who is asking")
                 }
+                if let owner = req.owner {
+                    Section {
+                        AccountRow(pubkey: owner)
+                    } header: {
+                        Text("Account")
+                    }
+                }
                 Section {
                     LabeledRow(title: "Method", value: req.method)
                     if let k = req.event_kind { LabeledRow(title: "Kind", value: "\(k) · \(Self.kindName(k))") }
@@ -67,9 +74,10 @@ struct SignerApprovalView: View {
         .interactiveDismissDisabled()
     }
 
+    /// その依頼の鍵が、まだこの iPhone にあるか（消したあとの依頼は承認できない）。
     private var ownerReady: Bool {
-        if case .ready = model.signer.ownerState { return true }
-        return false
+        guard let owner = req.owner else { return model.signer.hasKeys }
+        return model.signer.keys.contains { $0.pubkey == owner }
     }
 
     private var expiry: String {
@@ -151,12 +159,31 @@ struct SignerApprovalView: View {
     }
 }
 
+/// 本人の鍵の 1 行（承認の画面、つなぎ先）：名前（なければ短い npub）と、名前があれば短い npub。
+struct AccountRow: View {
+    let pubkey: String
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack {
+            Image(systemName: "person.crop.circle").foregroundColor(.secondary)
+            Text(verbatim: model.signer.label(for: pubkey))
+            Spacer()
+            if model.signer.keys.first(where: { $0.pubkey == pubkey })?.label != nil {
+                Text(verbatim: shortKey(Core.npub(hex: pubkey))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
 /// つなぎ先：この iPhone の中の署名役につなぐ bunker://（コピーと QR、10 分・1 回限り）を 2 つから選ぶ。
 /// アプリ向けは ws://127.0.0.1:4869（証明書はいらない）、Safari の web アプリ向けは wss://127.0.0.1:4870（この iPhone だけの
 /// CA。まだ信頼していなければ、その案内のカード）。
 /// 許したアプリ（web アプリは Origin ごと）の決まり・最後に使った時刻・回数、外す・種類を絞る。
+/// 本人の鍵が 2 つ以上なら、bunker はどの鍵のためのものかを選ぶ（つないだアプリはその鍵で署名する）。1 つなら選ばない。
 struct ConnectionsView: View {
     @EnvironmentObject var model: AppModel
+    @State private var owner: String?
     @State private var bunker: String?
     @State private var bunkerTLS = false
     @State private var bunkerExpires = Date()
@@ -164,11 +191,11 @@ struct ConnectionsView: View {
     @State private var revoking: ClientGroup?
     @State private var error: String?
 
-    /// 1 行：web アプリは Origin ごと（ログインし直した頼む側の鍵はまとめる）、ほかは頼む側の鍵ごと。
+    /// 1 行：本人の鍵ごとに、web アプリは Origin ごと（ログインし直した頼む側の鍵はまとめる）、ほかは頼む側の鍵ごと。
     struct ClientGroup: Identifiable, Hashable {
         let clients: [SignerClient]
         var first: SignerClient { clients[0] }
-        var id: String { first.origin ?? first.client }
+        var id: String { first.owner + "/" + (first.origin ?? first.client) }
         var lastUsed: Int64 { clients.compactMap(\.last_used).max() ?? 0 }
         var count: Int64 { clients.compactMap(\.count).reduce(0, +) }
     }
@@ -177,23 +204,40 @@ struct ConnectionsView: View {
         var order: [String] = []
         var by: [String: [SignerClient]] = [:]
         for c in clients {
-            let k = c.origin.map { "o:" + $0 } ?? "c:" + c.client
+            let k = c.owner + (c.origin.map { "/o:" + $0 } ?? "/c:" + c.client)
             if by[k] == nil { order.append(k) }
             by[k, default: []].append(c)
         }
         return order.map { ClientGroup(clients: by[$0]!) }
     }
 
+    /// bunker を出す鍵：選んだもの、なければ最初の鍵。
+    private var selectedOwner: String? {
+        if let owner, model.signer.keys.contains(where: { $0.pubkey == owner }) { return owner }
+        return model.signer.keys.first?.pubkey
+    }
+
     var body: some View {
         Form {
-            if model.signer.ownerState == .none {
+            if !model.signer.hasKeys {
                 Section {
                     Text("Import your Nostr key first.").foregroundColor(.secondary)
                 }
             }
+            if model.signer.keys.count > 1 {
+                Section {
+                    Picker("Account", selection: Binding(get: { selectedOwner ?? "" }, set: { owner = $0; bunker = nil })) {
+                        ForEach(model.signer.keys) { k in
+                            Text(verbatim: model.signer.label(for: k.pubkey)).tag(k.pubkey)
+                        }
+                    }
+                } footer: {
+                    Text("Apps you connect next sign with this key.")
+                }
+            }
             Section {
                 Button { makeBunker(tls: false) } label: { Label("Use from an app", systemImage: "app.badge") }
-                    .disabled(model.signer.ownerState == .none)
+                    .disabled(!model.signer.hasKeys)
                 if !bunkerTLS { bunkerRows }
             } header: {
                 Text("Add a connection")
@@ -202,7 +246,7 @@ struct ConnectionsView: View {
             }
             Section {
                 Button { makeBunker(tls: true) } label: { Label("Use from a web app in a browser", systemImage: "safari") }
-                    .disabled(model.signer.ownerState == .none)
+                    .disabled(!model.signer.hasKeys)
                 if bunkerTLS { bunkerRows }
                 if model.localCATrust == .trusted {
                     Label { Text("Certificate trusted") } icon: { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
@@ -216,7 +260,9 @@ struct ConnectionsView: View {
                     Text("No connections yet.").foregroundColor(.secondary)
                 }
                 ForEach(groups) { g in
-                    NavigationLink(destination: ClientDetailView(group: g, onChange: load)) { ClientRow(group: g) }
+                    NavigationLink(destination: ClientDetailView(group: g, onChange: load)) {
+                        ClientRow(group: g, account: model.signer.keys.count > 1 ? model.signer.label(for: g.first.owner) : nil)
+                    }
                 }
             } header: {
                 Text("Allowed apps")
@@ -227,6 +273,9 @@ struct ConnectionsView: View {
         .onAppear {
             load()
             model.refreshLocalCATrust()
+            #if DEBUG
+            if model.demo, bunker == nil { makeBunker(tls: false) } // 見本（スクリーンショット）：QR を出しておく
+            #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in model.refreshLocalCATrust() }
         .refreshable { load() }
@@ -251,8 +300,9 @@ struct ConnectionsView: View {
     }
 
     private func makeBunker(tls: Bool) {
+        guard let owner = selectedOwner else { return }
         do {
-            bunker = try Core.localSignerBunker(tls: tls)
+            bunker = try Core.localSignerBunker(owner: owner, tls: tls)
             bunkerTLS = tls
             bunkerExpires = Date().addingTimeInterval(600)
             error = nil
@@ -266,6 +316,8 @@ struct ConnectionsView: View {
 /// 許したアプリの 1 行：Origin（なければ自己申告の名前はないので「この iPhone のアプリ」と鍵）、決まり、最後に使った時刻と回数。
 struct ClientRow: View {
     let group: ConnectionsView.ClientGroup
+    /// どの鍵のためのものか（鍵が 2 つ以上のとき）。
+    var account: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -278,6 +330,10 @@ struct ClientRow: View {
             }
             if group.first.origin == nil {
                 Text(verbatim: shortKey(Core.npub(hex: group.first.client))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+            }
+            if let account {
+                Label { Text(verbatim: account) } icon: { Image(systemName: "person.crop.circle") }
+                    .font(.caption).foregroundColor(.secondary)
             }
             Text(ClientRow.usage(group)).font(.caption).foregroundColor(.secondary)
         }
@@ -318,6 +374,7 @@ struct ClientDetailView: View {
                 ForEach(group.clients) { c in
                     LabeledRow(title: "Client key", value: shortKey(Core.npub(hex: c.client)))
                 }
+                AccountRow(pubkey: group.first.owner)
                 Text(ClientRow.usage(group)).font(.footnote).foregroundColor(.secondary)
             } footer: {
                 if group.first.origin == nil {
@@ -333,7 +390,7 @@ struct ClientDetailView: View {
                 .labelsHidden()
                 .onChange(of: policy) { p in
                     guard p != (group.first.policy ?? "ask") else { return }
-                    run { try Core.signerSetPolicy(group.first.client, policy: p) }
+                    run { try Core.signerSetPolicy(group.first, policy: p) }
                 }
             } header: {
                 Text("Policy")
@@ -374,7 +431,7 @@ struct ClientDetailView: View {
         }
         .confirmationDialog(Text("Disconnect this app?"), isPresented: $confirmRevoke, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) {
-                for c in group.clients { try? Core.signerRevoke(c.client) }
+                for c in group.clients { try? Core.signerRevoke(c) }
                 onChange()
                 presentation.wrappedValue.dismiss()
             }
@@ -384,7 +441,7 @@ struct ClientDetailView: View {
     }
 
     private func setPerms(_ next: [String]) {
-        run { try Core.signerSetPerms(group.first.client, perms: next.joined(separator: ",")) }
+        run { try Core.signerSetPerms(group.first, perms: next.joined(separator: ",")) }
         if error == nil { perms = next }
     }
 

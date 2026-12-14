@@ -5,20 +5,20 @@ import SwiftUI
 ///
 ///   xcrun simctl launch booted <NMESH_BUNDLE_ID> -nmeshDemo home -AppleLanguages "(ja)"
 ///
-/// 画面：welcome join confirm create home detail admin add keys settings logs caguide
+/// 画面：welcome join confirm create home detail admin add keys connections settings logs caguide
 /// 見本の状態は別のディレクトリ（Application Support/nmesh-demo、StateDirectory）に、毎回作り直す。
 /// 名簿・招待・鍵は Go の API で本当に作る（鍵はその場で作る使い捨て）。接続の状態と ping だけ見本の値。
 /// 本人の鍵は Keychain に入れない。
 @MainActor
 enum Demo {
     enum Screen: String {
-        case welcome, join, confirm, create, home, detail, admin, add, keys, settings, logs, caguide
+        case welcome, join, confirm, create, home, detail, admin, add, keys, connections, settings, logs, caguide
 
         var tab: AppModel.Tab? {
             switch self {
             case .home, .detail, .caguide: return .devices
             case .admin, .add: return .admin
-            case .keys: return .keys
+            case .keys, .connections: return .keys
             case .settings, .logs: return .settings
             case .welcome, .join, .confirm, .create: return nil
             }
@@ -82,6 +82,7 @@ enum Demo {
                 }
             }
             model.setDemo(device: device, status: status, owner: ownerShown, ping: ping)
+            if screen == .keys || screen == .connections { try demoOwnerKeys(model: model) }
             if let t = screen.tab { model.tab = t }
             model.demoScreen = screen
         } catch {
@@ -93,6 +94,33 @@ enum Demo {
     static func randomNpub() throws -> String {
         let hex = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
         return Core.npub(hex: try Core.parseOwnerSecret(hex, passphrase: "").pubkey)
+    }
+
+    /// 見本の本人の鍵 2 つ（その場の乱数。Keychain には入れない）と、それぞれの鍵でつないだ見本のアプリ（signer.json）。
+    private static func demoOwnerKeys(model: AppModel) throws {
+        let ja = CoreLanguage.current == "ja"
+        let pubs = try (0..<2).map { _ in try Core.parseOwnerSecret(randomHex(), passphrase: "").pubkey }
+        model.signer.setDemoKeys([
+            OwnerKeyStore.Key(pubkey: pubs[0], label: ja ? "メイン" : "Main", added: Date(timeIntervalSinceNow: -86400 * 30)),
+            OwnerKeyStore.Key(pubkey: pubs[1], label: nil, added: Date()),
+        ])
+        let now = Int(Date().timeIntervalSince1970)
+        func client(_ owner: String, _ origin: String?, _ policy: String, _ used: Int, _ count: Int) -> [String: Any] {
+            var c: [String: Any] = ["owner": owner, "client": (try? Core.parseOwnerSecret(randomHex(), passphrase: "").pubkey) ?? "",
+                                    "device": "local", "kind": "app", "perms": ["sign_event", "nip44_encrypt", "nip44_decrypt"],
+                                    "added": now - 86400, "policy": policy, "last_used": now - used, "count": count]
+            if let origin { c["origin"] = origin }
+            return c
+        }
+        let clients = [client(pubs[0], "https://chat.example.com", "auto", 300, 128),
+                       client(pubs[1], "https://chat.example.com", "ask", 3600, 4),
+                       client(pubs[0], nil, "auto", 86400, 37)]
+        let data = try JSONSerialization.data(withJSONObject: ["clients": clients, "secrets": [Any]()])
+        try data.write(to: StateDirectory.url.appendingPathComponent("signer.json"))
+    }
+
+    private static func randomHex() -> String {
+        (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     }
 
     private static var inviteForConfirm = ""
@@ -119,6 +147,7 @@ enum Demo {
             return AnyView(NavigationView { AddDeviceView(deviceID: addDeviceID, name: "tablet", addOnAppear: true) }.navigationViewStyle(.stack))
         case .logs: return AnyView(NavigationView { LogsView() }.navigationViewStyle(.stack))
         case .caguide: return AnyView(NavigationView { CAGuideView() }.navigationViewStyle(.stack))
+        case .connections: return AnyView(NavigationView { ConnectionsView() }.navigationViewStyle(.stack))
         default: return nil
         }
     }

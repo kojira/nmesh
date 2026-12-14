@@ -32,21 +32,23 @@ final class SignerBridge: NSObject, NmeshApproverProtocol, @unchecked Sendable {
     }
 
     /// この iPhone の中の署名役（ws://127.0.0.1:4869 と wss://127.0.0.1:4870、メッシュはいらない）を始める。本人の鍵がなければ始めない。
-    /// 決まりが「自動で署名」の頼む側には、Keychain の本人の鍵（KeychainOwnerKey）を承認なしで使う。
+    /// 決まりが「自動で署名」の頼む側には、その頼む側の Keychain の本人の鍵（KeychainOwnerKeyring）を承認なしで使う。
+    /// 鍵を足したり消したりしても止めなくてよい（core が依頼のたびに signer.json を読む）。
     @discardableResult
     func startLocal() -> Bool {
         if NmeshLocalSignerRunning() { return true }
-        guard let owner = OwnerKeyStore.pubkey else {
+        let keys = OwnerKeyStore.keys() // 前の版の鍵の項目は、ここで移す
+        guard !keys.isEmpty else {
             log("signer: no owner key imported; local signer not started")
             return false
         }
         var err: NSError?
-        let pub = NmeshStartLocalSigner(StateDirectory.path, owner, self, KeychainOwnerKey(), &err)
+        NmeshStartLocalSigner(StateDirectory.path, self, KeychainOwnerKeyring(), &err)
         if let err {
             log("signer: local start failed: \(err.localizedDescription)")
             return false
         }
-        log("signer: local signer on ws://127.0.0.1:\(NmeshLocalSignerPort) and wss://127.0.0.1:\(NmeshLocalSignerTLSPort) (signer key \(pub.prefix(12)))")
+        log("signer: local signer on ws://127.0.0.1:\(NmeshLocalSignerPort) and wss://127.0.0.1:\(NmeshLocalSignerTLSPort) (\(keys.count) key(s))")
         return true
     }
 
@@ -69,8 +71,8 @@ final class SignerBridge: NSObject, NmeshApproverProtocol, @unchecked Sendable {
                 // connect：result は頼む側の決まり（auto か ask）
                 NmeshSignerApproveConnect(id, r.result ?? "ask", &err)
             } else if let r, r.approved {
-                // 毎回確認：アプリで「承認」を押したら、Keychain の本人の鍵で行う
-                NmeshSignerApprove(id, KeychainOwnerKey(), &err)
+                // 毎回確認：アプリで「承認」を押したら、Keychain の本人の鍵で行う（core が、その依頼の鍵だけを使う）
+                NmeshSignerApprove(id, KeychainOwnerKeyring(), &err)
             } else {
                 NmeshSignerDeny(id, &err) // 拒否・時間切れ（core も 120 秒で切る）
             }
@@ -101,26 +103,26 @@ final class SignerBridge: NSObject, NmeshApproverProtocol, @unchecked Sendable {
     }
 }
 
-/// Keychain の本人の鍵で操作する OwnerKey（決まりが「自動で署名」の頼む側に、拡張が承認なしで使う）。
-/// 秘密鍵は 1 回の操作の間だけ読む。
-final class KeychainOwnerKey: NSObject, NmeshOwnerKeyProtocol {
-    private func withKey(_ out: NSErrorPointer, _ f: (String, NSErrorPointer) -> String) -> String {
-        guard let sk = try? OwnerKeyStore.secret() else {
+/// Keychain の本人の鍵（いくつでも）で操作する OwnerKeyring。owner はその依頼の頼む側が結ばれた本人の公開鍵（core が決める）。
+/// 決まりが「自動で署名」の頼む側に拡張が承認なしで、毎回確認の「承認」のあとにも使う。秘密鍵は 1 回の操作の間だけ読む。
+final class KeychainOwnerKeyring: NSObject, NmeshOwnerKeyringProtocol {
+    private func withKey(_ owner: String?, _ out: NSErrorPointer, _ f: (String, NSErrorPointer) -> String) -> String {
+        guard let owner, let sk = try? OwnerKeyStore.secret(for: owner) else {
             out?.pointee = NSError(domain: "nmesh", code: 1, userInfo: [NSLocalizedDescriptionKey: "owner key unavailable"])
             return ""
         }
         return f(sk, out)
     }
 
-    func signEvent(_ eventJSON: String?, error: NSErrorPointer) -> String {
-        withKey(error) { NmeshOwnerSignEvent($0, eventJSON, $1) }
+    func signEvent(_ owner: String?, eventJSON: String?, error: NSErrorPointer) -> String {
+        withKey(owner, error) { NmeshOwnerSignEvent($0, eventJSON, $1) }
     }
 
-    func encrypt(_ scheme: String?, peerPubkey: String?, plaintext: String?, error: NSErrorPointer) -> String {
-        withKey(error) { NmeshOwnerEncrypt($0, scheme, peerPubkey, plaintext, $1) }
+    func encrypt(_ owner: String?, scheme: String?, peerPubkey: String?, plaintext: String?, error: NSErrorPointer) -> String {
+        withKey(owner, error) { NmeshOwnerEncrypt($0, scheme, peerPubkey, plaintext, $1) }
     }
 
-    func decrypt(_ scheme: String?, peerPubkey: String?, ciphertext: String?, error: NSErrorPointer) -> String {
-        withKey(error) { NmeshOwnerDecrypt($0, scheme, peerPubkey, ciphertext, $1) }
+    func decrypt(_ owner: String?, scheme: String?, peerPubkey: String?, ciphertext: String?, error: NSErrorPointer) -> String {
+        withKey(owner, error) { NmeshOwnerDecrypt($0, scheme, peerPubkey, ciphertext, $1) }
     }
 }

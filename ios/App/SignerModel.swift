@@ -15,7 +15,9 @@ final class SignerModel: NSObject, ObservableObject {
 
     @Published private(set) var items: [Item] = []
     @Published var error: String?
-    @Published private(set) var ownerState: OwnerKeyStore.State = .none
+    /// 取り込んだ本人の鍵（いくつでも、取り込んだ順）。
+    @Published private(set) var keys: [OwnerKeyStore.Key] = []
+    var hasKeys: Bool { !keys.isEmpty }
 
     let store = SignerRequestStore(directory: StateDirectory.url)
     private var timer: Timer?
@@ -52,7 +54,28 @@ final class SignerModel: NSObject, ObservableObject {
         reload()
     }
 
-    func reloadOwner() { ownerState = OwnerKeyStore.state() }
+    func reloadOwner() {
+        #if DEBUG
+        if let demoKeys { if keys != demoKeys { keys = demoKeys }; return }
+        #endif
+        let next = OwnerKeyStore.keys()
+        if next != keys { keys = next }
+    }
+
+    /// 本人の鍵の見せ方：この iPhone の中の名前、なければ短い npub。知らない鍵（消したあと）は短い npub。
+    func label(for pubkey: String) -> String {
+        if let l = keys.first(where: { $0.pubkey == pubkey })?.label { return l }
+        return shortKey(Core.npub(hex: pubkey))
+    }
+
+    #if DEBUG
+    /// 見本（スクリーンショット）：Keychain の代わりの鍵。
+    private var demoKeys: [OwnerKeyStore.Key]?
+    func setDemoKeys(_ k: [OwnerKeyStore.Key]) {
+        demoKeys = k
+        keys = k
+    }
+    #endif
 
     func reload() {
         let next = store.pending().compactMap { r -> Item? in
@@ -103,7 +126,7 @@ final class SignerModel: NSObject, ObservableObject {
 
     // ---- 本人の鍵 ----
 
-    /// 取り込む：nsec か ncryptsec（パスフレーズ）。npub を返す。前の鍵は置き換える。
+    /// 取り込む：nsec か ncryptsec（パスフレーズ）。npub を返す。ほかの鍵はそのまま（同じ鍵なら置き直すだけ）。
     func importOwner(secret: String, passphrase: String) throws -> String {
         let k = try Core.parseOwnerSecret(secret, passphrase: passphrase)
         try OwnerKeyStore.save(secretHex: k.sk, pubkey: k.pubkey)
@@ -117,9 +140,17 @@ final class SignerModel: NSObject, ObservableObject {
         return Core.npub(hex: k.pubkey)
     }
 
-    func removeOwner() {
-        OwnerKeyStore.remove()
+    /// 消す（画面で確かめてから）：Keychain の項目と、その鍵に結ばれたアプリ。
+    func removeOwner(_ pubkey: String) {
+        OwnerKeyStore.remove(pubkey: pubkey)
+        do { try Core.signerRemoveOwner(pubkey) } catch { log.append("signer: remove clients: \(error.localizedDescription)") }
         log.append("owner key removed from the Keychain")
+        reloadOwner()
+    }
+
+    /// この iPhone の中だけの名前を変える（空なら短い npub を見せる）。
+    func renameOwner(_ pubkey: String, label: String) throws {
+        try OwnerKeyStore.rename(pubkey: pubkey, label: label.trimmingCharacters(in: .whitespacesAndNewlines))
         reloadOwner()
     }
 }
