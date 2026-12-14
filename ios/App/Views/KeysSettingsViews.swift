@@ -1,14 +1,12 @@
 import SwiftUI
 import UserNotifications
 
-/// ⑧ 鍵：本人の鍵（§17・§19、ネットワークの持ち主）と、この端末の鍵を分けて見せる。
-/// 本人の鍵は取り込むだけ（nsec か ncryptsec）。nmesh は作らない・書き出さない。
+/// ⑧ 鍵：本人の鍵（§17・§19、いくつでも）と、この端末の鍵を分けて見せる。
+/// 本人の鍵は取り込むだけ（nsec か ncryptsec）。nmesh は作らない・書き出さない。名前はこの iPhone の中だけ。
 struct KeysView: View {
     var embedded = false
     @EnvironmentObject var model: AppModel
     @State private var importing = false
-    @State private var confirmRemove = false
-    @State private var error: String?
 
     var body: some View {
         if embedded {
@@ -21,16 +19,14 @@ struct KeysView: View {
     private var content: some View {
         Form {
             Section {
-                switch model.signer.ownerState {
-                case .ready(let npub):
-                    CopyRow(title: "npub", value: npub, display: shortKey(npub))
-                    Button("Remove the key", role: .destructive) { confirmRemove = true }
-                case .none:
-                    Button { importing = true } label: { Label("Import nsec or ncryptsec", systemImage: "square.and.arrow.down") }
+                ForEach(model.signer.keys) { k in
+                    NavigationLink(destination: OwnerKeyDetailView(key: k)) { OwnerKeyRow(key: k) }
                 }
-                if let error { ErrorText(title: "Couldn't change the owner key", detail: error) }
+                Button { importing = true } label: {
+                    Label(model.signer.hasKeys ? "Add a key" : "Import nsec or ncryptsec", systemImage: "square.and.arrow.down")
+                }
             } header: {
-                Text("Nostr key")
+                Text(model.signer.keys.count > 1 ? "Nostr keys" : "Nostr key")
             } footer: {
                 Text("Kept only on this iPhone. Keep your own backup.")
             }
@@ -40,7 +36,7 @@ struct KeysView: View {
                     Toggle(isOn: Binding(get: { model.tunnel.isOn }, set: { model.tunnel.setOn($0) })) {
                         Text("NIP-46 signer on")
                     }
-                    .disabled(model.signer.ownerState == .none)
+                    .disabled(!model.signer.hasKeys)
                     if let p = model.tunnel.problem { ErrorText(title: p, detail: model.tunnel.problemDetail) }
                 }
                 NavigationLink(destination: ConnectionsView()) {
@@ -60,11 +56,81 @@ struct KeysView: View {
         }
         .navigationTitle(Text("Keys"))
         .sheet(isPresented: $importing) { OwnerImportView(done: { importing = false }) }
-        .confirmationDialog(Text("Remove the key?"), isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await model.removeOwnerKey() } }
-        } message: {
-            Text("Apps can no longer sign with it.")
+    }
+}
+
+/// 本人の鍵の 1 行：名前（なければ短い npub）と、名前があれば短い npub。
+struct OwnerKeyRow: View {
+    let key: OwnerKeyStore.Key
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let l = key.label {
+                Text(verbatim: l)
+                Text(verbatim: shortKey(key.npub)).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+            } else {
+                Text(verbatim: shortKey(key.npub)).font(.system(.body, design: .monospaced))
+            }
         }
+    }
+}
+
+/// 本人の鍵の詳細：名前を変える、npub、消す（その鍵でつないだアプリも外れる）。
+struct OwnerKeyDetailView: View {
+    let key: OwnerKeyStore.Key
+    @EnvironmentObject var model: AppModel
+    @Environment(\.presentationMode) private var presentation
+    @State private var label = ""
+    @State private var confirmRemove = false
+    @State private var error: String?
+
+    private var clientCount: Int { ((try? Core.signerClients()) ?? []).filter { $0.owner == key.pubkey }.count }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(shortKey(key.npub), text: $label)
+                    .onSubmit(save)
+            } header: {
+                Text("Name")
+            } footer: {
+                Text("Only shown on this iPhone.")
+            }
+            Section {
+                CopyRow(title: "npub", value: key.npub, display: shortKey(key.npub))
+            }
+            if let error { Section { ErrorText(title: "Couldn't change the owner key", detail: error) } }
+            Section {
+                Button("Remove the key", role: .destructive) { confirmRemove = true }
+            }
+        }
+        .navigationTitle(Text(verbatim: model.signer.label(for: key.pubkey)))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { label = key.label ?? "" }
+        .onDisappear(perform: save)
+        .confirmationDialog(Text("Remove the key?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                Task {
+                    await model.removeOwnerKey(key.pubkey)
+                    presentation.wrappedValue.dismiss()
+                }
+            }
+        } message: {
+            if clientCount > 0 {
+                Text("Apps can no longer sign with it. Apps connected with this key are disconnected.")
+            } else {
+                Text("Apps can no longer sign with it.")
+            }
+        }
+    }
+
+    private func save() {
+        let l = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard l != (key.label ?? ""), model.signer.keys.contains(where: { $0.pubkey == key.pubkey }) else { return }
+        #if DEBUG
+        if model.demo { return }
+        #endif
+        do { try model.signer.renameOwner(key.pubkey, label: l); error = nil } catch { self.error = error.localizedDescription }
     }
 }
 

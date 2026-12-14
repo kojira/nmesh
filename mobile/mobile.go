@@ -489,18 +489,20 @@ func DefaultDomain(netName, ownerNpub string) (string, error) {
 
 // ---- この iPhone の中の NIP-46 のNIP-46 署名（同じ iPhone のアプリと web アプリから。DESIGN.md §19）----
 // 拡張が StartLocalSigner で始める。決まりが ask の頼む側の依頼は Approver.RequestApproval で知らせ、アプリが
-// SignerApprove で、その 1 つの依頼にだけ使う OwnerKey を渡す。拒否は SignerDeny。
+// SignerApprove で、その 1 つの依頼にだけ使う OwnerKeyring を渡す（依頼の本人の鍵だけを使う）。拒否は SignerDeny。
+// 本人の鍵はいくつでも（DESIGN.md §19「複数の鍵」）：bunker は本人の鍵ごと（LocalSignerBunker の owner）、
+// 頼む側はその鍵に結ばれる。
 
 // Approver は承認の依頼を受け取る（Swift 側で実装する）。すぐ戻ること。requestJSON は画面に出す中身。
 type Approver interface {
 	RequestApproval(id string, requestJSON string)
 }
 
-// OwnerKey は本人の鍵の操作（Swift 側で実装する）。scheme は "nip04" か "nip44"。
-type OwnerKey interface {
-	SignEvent(eventJSON string) (string, error)
-	Encrypt(scheme, peerPubkey, plaintext string) (string, error)
-	Decrypt(scheme, peerPubkey, ciphertext string) (string, error)
+// OwnerKeyring は本人の鍵の操作（Swift 側で実装する）。owner は本人の公開鍵（hex）、scheme は "nip04" か "nip44"。
+type OwnerKeyring interface {
+	SignEvent(owner, eventJSON string) (string, error)
+	Encrypt(owner, scheme, peerPubkey, plaintext string) (string, error)
+	Decrypt(owner, scheme, peerPubkey, ciphertext string) (string, error)
 }
 
 // runningLocalSigner は動いているNIP-46 署名（なければ nil）。
@@ -513,16 +515,17 @@ func runningLocalSigner() (*core.LocalSigner, error) {
 	return localSigner, nil
 }
 
-// SignerApprove は承認の依頼 id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil）。
-func SignerApprove(id string, key OwnerKey) error {
+// SignerApprove は承認の依頼 id を承認する。ring は本人の鍵の操作（その依頼の本人の鍵だけを使う。
+// connect のように鍵の要らない依頼では nil）。
+func SignerApprove(id string, ring OwnerKeyring) error {
 	ls, err := runningLocalSigner()
 	if err != nil {
 		return err
 	}
-	if key == nil {
+	if ring == nil {
 		return ls.Approve(id, nil)
 	}
-	return ls.Approve(id, key)
+	return ls.Approve(id, ring)
 }
 
 // SignerApproveConnect は connect の依頼 id を、頼む側の決まり policy（"auto" か "ask"）で許す。
@@ -552,24 +555,25 @@ const (
 
 var localSigner *core.LocalSigner
 
-// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ でNIP-46 署名を始める（メッシュはいらない）。key は本人の鍵の
-// 操作（決まりが auto の頼む側に、承認なしで使う）。NIP-46 署名の公開鍵を返す。もう動いていれば何もしない。
-func StartLocalSigner(stateDir, ownerPubkey string, a Approver, key OwnerKey) (string, error) {
+// StartLocalSigner は、ws://127.0.0.1:LocalSignerPort/ と wss://127.0.0.1:LocalSignerTLSPort/ でNIP-46 署名を始める（メッシュはいらない）。
+// ring は本人の鍵の操作（決まりが auto の頼む側に、その頼む側の本人の鍵で承認なしで使う）。もう動いていれば何もしない。
+// 本人の鍵を足したり消したりしても、止めなくてよい（依頼のたびに signer.json を読む）。
+func StartLocalSigner(stateDir string, a Approver, ring OwnerKeyring) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if localSigner != nil {
-		return localSigner.Pubkey(), nil
+		return nil
 	}
 	var logf func(string, ...any)
 	if l := logger; l != nil {
 		logf = func(f string, args ...any) { l.Log(fmt.Sprintf(f, args...)) }
 	}
-	ls, err := core.StartLocalSigner(stateDir, ownerPubkey, LocalSignerPort, LocalSignerTLSPort, a, key, logf)
+	ls, err := core.StartLocalSigner(stateDir, LocalSignerPort, LocalSignerTLSPort, a, ring, logf)
 	if err != nil {
-		return "", err
+		return err
 	}
 	localSigner = ls
-	return ls.Pubkey(), nil
+	return nil
 }
 
 // StopLocalSigner は、この iPhone の中のNIP-46 署名を止める（本人の鍵を消したとき・VPN を止めたとき）。
@@ -590,31 +594,39 @@ func LocalSignerRunning() bool {
 	return localSigner != nil
 }
 
-// LocalSignerBunker は、この iPhone の中のNIP-46 署名につなぐ bunker://（10 分、1 回限り）。useTLS なら
-// wss://127.0.0.1:LocalSignerTLSPort（Safari の web アプリ）、でなければ ws://127.0.0.1:LocalSignerPort（アプリ）。
-func LocalSignerBunker(stateDir string, useTLS bool) (string, error) {
+// LocalSignerBunker は、この iPhone の中のNIP-46 署名につなぐ bunker://（10 分、1 回限り）を、本人の鍵 owner（hex）のために出す。
+// useTLS なら wss://127.0.0.1:LocalSignerTLSPort（Safari の web アプリ）、でなければ ws://127.0.0.1:LocalSignerPort（アプリ）。
+func LocalSignerBunker(stateDir, owner string, useTLS bool) (string, error) {
 	port := LocalSignerPort
 	if useTLS {
 		port = LocalSignerTLSPort
 	}
-	return core.LocalSignerBunker(stateDir, port, useTLS, time.Now())
+	return core.LocalSignerBunker(stateDir, owner, port, useTLS, time.Now())
 }
 
-// SignerSetPolicy は頼む側 client の決まり（"auto" か "ask"）を変える（同じ Origin の頼む側もまとめて）。
-func SignerSetPolicy(stateDir, client, policy string) error {
-	return core.SignerSetPolicy(stateDir, client, policy)
+// SignerAdoptLegacy は、前の版の signer.json（本人の鍵は 1 つ）のNIP-46 署名の鍵・頼む側・secret を本人の鍵 owner（hex）に結ぶ。
+// アプリと拡張が、前の版の Keychain の項目を移すときに呼ぶ。前の版のものがなければ何もしない。
+func SignerAdoptLegacy(stateDir, owner string) error { return core.SignerAdoptLegacy(stateDir, owner) }
+
+// SignerRemoveOwner は、本人の鍵 owner（hex）を消したとき、その鍵に結ばれた頼む側と secret を消す。
+func SignerRemoveOwner(stateDir, owner string) error { return core.SignerRemoveOwner(stateDir, owner) }
+
+// SignerSetPolicy は、本人の鍵 owner の頼む側 client の決まり（"auto" か "ask"）を変える（同じ鍵・同じ Origin の頼む側もまとめて）。
+func SignerSetPolicy(stateDir, owner, client, policy string) error {
+	return core.SignerSetPolicy(stateDir, owner, client, policy)
 }
 
-// SignerSetPerms は頼む側 client の許す perms（"sign_event:1,nip44_encrypt" の形）を変える（同じ Origin もまとめて）。
-func SignerSetPerms(stateDir, client, perms string) error {
-	return core.SignerSetPerms(stateDir, client, perms)
+// SignerSetPerms は、本人の鍵 owner の頼む側 client の許す perms（"sign_event:1,nip44_encrypt" の形）を変える
+// （同じ鍵・同じ Origin もまとめて）。
+func SignerSetPerms(stateDir, owner, client, perms string) error {
+	return core.SignerSetPerms(stateDir, owner, client, perms)
 }
 
-// SignerClients はつないだ頼む側の一覧（core.SignerClient の JSON 配列）。
+// SignerClients はつないだ頼む側の一覧（core.SignerClient の JSON 配列。owner はその頼む側の本人の鍵）。
 func SignerClients(stateDir string) (string, error) { return toJSON(core.SignerClients(stateDir)) }
 
-// SignerRevoke は頼む側 client（hex）を外す。
-func SignerRevoke(stateDir, client string) error { return core.SignerRevoke(stateDir, client) }
+// SignerRevoke は、本人の鍵 owner（hex）の頼む側 client（hex）を外す。
+func SignerRevoke(stateDir, owner, client string) error { return core.SignerRevoke(stateDir, owner, client) }
 
 // CAProfile は名簿の CA の構成プロファイル（.mobileconfig）。
 func CAProfile(stateDir string) ([]byte, error) {

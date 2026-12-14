@@ -26,6 +26,7 @@ type localFixture struct {
 	t              *testing.T
 	dir            string
 	ownerSK, owner string
+	keys           testKeyring // 本人の鍵（いくつでも。Keychain の代わり）
 	ap             *connectApprover
 	ls             *LocalSigner
 }
@@ -42,12 +43,12 @@ func (a *connectApprover) RequestApproval(id, body string) {
 	json.Unmarshal([]byte(body), &r)
 	a.mu.Lock()
 	a.reqs = append(a.reqs, r)
-	ls, key, policy := a.ls, a.key, a.policy
+	ls, ring, policy := a.ls, a.ring, a.policy
 	a.mu.Unlock()
 	if r.Method == "connect" {
 		go ls.ApproveConnect(id, policy)
 	} else {
-		go ls.Approve(id, key)
+		go ls.Approve(id, ring)
 	}
 }
 
@@ -64,10 +65,10 @@ func (a *connectApprover) methods() []string {
 func newLocalFixture(t *testing.T, policy string) *localFixture {
 	f := &localFixture{t: t, dir: t.TempDir(), ownerSK: nostr.GeneratePrivateKey()}
 	f.owner, _ = nostr.GetPublicKey(f.ownerSK)
-	key := localOwnerKey{sk: f.ownerSK}
+	f.keys = testKeyring{f.owner: f.ownerSK}
 	f.ap = &connectApprover{policy: policy}
-	f.ap.key = key
-	ls, err := StartLocalSigner(f.dir, f.owner, 0, 0, f.ap, key, t.Logf)
+	f.ap.ring = f.keys
+	ls, err := StartLocalSigner(f.dir, 0, 0, f.ap, f.keys, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +78,23 @@ func newLocalFixture(t *testing.T, policy string) *localFixture {
 	return f
 }
 
-// bunker は、ws://（useTLS なら wss://）の口の bunker://。
+// bunker は、本人の鍵 f.owner の、ws://（useTLS なら wss://）の口の bunker://。
 func (f *localFixture) bunker(useTLS bool) string {
-	uri, err := LocalSignerBunker(f.dir, 0, useTLS, time.Now())
+	return f.bunkerFor(f.owner, useTLS)
+}
+
+// signerPub は、本人の鍵 owner のNIP-46 署名の公開鍵。
+func (f *localFixture) signerPub(owner string) string {
+	pub, err := SignerOwnerPubkey(f.dir, owner)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return pub
+}
+
+// bunkerFor は、本人の鍵 owner の bunker://。
+func (f *localFixture) bunkerFor(owner string, useTLS bool) string {
+	uri, err := LocalSignerBunker(f.dir, owner, 0, useTLS, time.Now())
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -150,7 +165,7 @@ func TestLocalSignerAutoPolicy(t *testing.T) {
 func testLocalSignerAutoPolicy(t *testing.T, useTLS bool) {
 	f := newLocalFixture(t, SignerPolicyAuto)
 	want := map[bool]string{false: "?relay=ws://127.0.0.1:", true: "?relay=wss://127.0.0.1:"}[useTLS]
-	if b, _ := LocalSignerBunker(f.dir, 4869, useTLS, time.Now()); !strings.HasPrefix(b, "bunker://"+f.ls.Pubkey()+want+"4869&secret=") {
+	if b, _ := LocalSignerBunker(f.dir, f.owner, 4869, useTLS, time.Now()); !strings.HasPrefix(b, "bunker://"+f.signerPub(f.owner)+want+"4869&secret=") {
 		t.Fatal(b)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -203,7 +218,7 @@ func TestLocalSignerAskPolicy(t *testing.T) {
 	if len(cl) != 1 || cl[0].Origin != "" || cl[0].Policy != SignerPolicyAsk {
 		t.Fatalf("%+v", cl)
 	}
-	if err := SignerSetPolicy(f.dir, cl[0].Client, SignerPolicyAuto); err != nil {
+	if err := SignerSetPolicy(f.dir, f.owner, cl[0].Client, SignerPolicyAuto); err != nil {
 		t.Fatal(err)
 	}
 	ev2 := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "y"}
@@ -214,7 +229,7 @@ func TestLocalSignerAskPolicy(t *testing.T) {
 		t.Fatal("auto に変えたのに承認を頼んだ", f.ap.methods())
 	}
 	// 種類ごとの制限：kind 7 だけにすると、kind 1 は断る
-	if err := SignerSetPerms(f.dir, cl[0].Client, "sign_event:7"); err != nil {
+	if err := SignerSetPerms(f.dir, f.owner, cl[0].Client, "sign_event:7"); err != nil {
 		t.Fatal(err)
 	}
 	ev3 := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "z"}
@@ -333,7 +348,7 @@ func TestLocalSignerSecretOnceAcrossListeners(t *testing.T) {
 		defer cancel()
 		uri := f.bunker(firstTLS)
 		_, secret, _ := strings.Cut(uri, "&secret=")
-		pub := f.ls.Pubkey()
+		pub := f.signerPub(f.owner)
 		other := map[bool]string{
 			false: "bunker://" + pub + "?relay=ws://" + f.ls.Addr() + "&secret=" + secret,
 			true:  "bunker://" + pub + "?relay=wss://" + f.ls.TLSAddr() + "&secret=" + secret,
@@ -372,7 +387,8 @@ func TestLocalSignerRejectsNonLoopback(t *testing.T) {
 }
 
 // ios/sim-local-signer-test.sh から：シミュレータのアプリの署名役に bunker でつなぎ（wss:// なら、アプリの状態ディレクトリの
-// local-ca.pem を信頼して。ws:// なら証明書なし）、kind 1 と 27333 に署名させる（本人の鍵 NMESH_LOCAL_OWNER のものか確かめる）。
+// local-ca.pem を信頼して。ws:// なら証明書なし）、get_public_key と、kind 1 と 27333 に署名させる（本人の鍵 NMESH_LOCAL_OWNER の
+// ものか確かめる）。
 // 環境変数がなければ飛ばす。
 func TestLocalSignerExternal(t *testing.T) {
 	bunker, caFile, owner := os.Getenv("NMESH_LOCAL_BUNKER"), os.Getenv("NMESH_LOCAL_CA"), os.Getenv("NMESH_LOCAL_OWNER")
@@ -395,9 +411,17 @@ func TestLocalSignerExternal(t *testing.T) {
 		}
 		pool.Relays.Store(nostr.NormalizeURL(url), rl)
 	}
-	bc, err := nip46.ConnectBunker(ctx, nostr.GeneratePrivateKey(), bunker, pool, nil)
+	// NMESH_LOCAL_CLIENT_SK：もうつないである頼む側の鍵（前の版の signer.json の頼む側。connect は承認なしで ack）
+	clientSK := os.Getenv("NMESH_LOCAL_CLIENT_SK")
+	if clientSK == "" {
+		clientSK = nostr.GeneratePrivateKey()
+	}
+	bc, err := nip46.ConnectBunker(ctx, clientSK, bunker, pool, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if pk, err := bc.GetPublicKey(ctx); err != nil || pk != owner {
+		t.Fatal("get_public_key", err)
 	}
 	for _, k := range []int{1, 27333} {
 		ev := &nostr.Event{Kind: k, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "hello from the simulator"}
@@ -408,5 +432,40 @@ func TestLocalSignerExternal(t *testing.T) {
 			t.Fatal("署名が不正", k)
 		}
 		t.Logf("kind %d: 本人の鍵で署名されました", k)
+	}
+}
+
+// 2 つの本人の鍵：go-nostr の nip46 のクライアントが、それぞれの鍵の bunker で（同じ口・同じ Origin で）つなぎ、
+// get_public_key と sign_event はその鍵で答える。同じ Origin でも、ほかの鍵では新しく許す。
+func TestLocalSignerTwoOwners(t *testing.T) {
+	f := newLocalFixture(t, SignerPolicyAuto)
+	sk2 := nostr.GeneratePrivateKey()
+	owner2, _ := nostr.GetPublicKey(sk2)
+	f.keys[owner2] = sk2
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	const origin = "https://chat.example.com"
+	for _, owner := range []string{f.owner, owner2} {
+		bc, done, err := f.connectURI(ctx, origin, f.bunkerFor(owner, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(done)
+		if pk, err := bc.GetPublicKey(ctx); err != nil || pk != owner {
+			t.Fatal("get_public_key", pk, err)
+		}
+		ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Tags: nostr.Tags{}, Content: "x"}
+		if err := bc.SignEvent(ctx, ev); err != nil || ev.PubKey != owner {
+			t.Fatal("sign_event", err)
+		}
+		if ok, _ := ev.CheckSignature(); !ok {
+			t.Fatal("署名が不正")
+		}
+	}
+	if m := f.ap.methods(); strings.Join(m, ",") != "connect,connect" {
+		t.Fatal("鍵ごとに 1 回だけ connect を許すはず", m)
+	}
+	if f.signerPub(f.owner) == f.signerPub(owner2) {
+		t.Fatal("bunker の公開鍵が鍵ごとにちがわない")
 	}
 }

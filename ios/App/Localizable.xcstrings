@@ -2578,6 +2578,66 @@
           }
         }
       }
+    },
+    "Add a key": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鍵を追加"
+          }
+        }
+      }
+    },
+    "Nostr keys": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nostr の鍵"
+          }
+        }
+      }
+    },
+    "Only shown on this iPhone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone の中だけで使う名前です。"
+          }
+        }
+      }
+    },
+    "Apps can no longer sign with it. Apps connected with this key are disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリはこの鍵で署名できなくなります。この鍵で接続したアプリは外れます。"
+          }
+        }
+      }
+    },
+    "Account": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウント"
+          }
+        }
+      }
+    },
+    "Apps you connect next sign with this key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これから接続するアプリは、この鍵で署名します。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

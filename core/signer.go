@@ -53,33 +53,58 @@ var signerKeyMethods = []string{"sign_event", "nip04_encrypt", "nip04_decrypt", 
 func isNmeshKind(k int) bool { return k >= KindAnnounce && k <= KindRoster }
 
 // Approver は承認を頼む先（iOS ではアプリの画面、テストでは自動）。
-// RequestApproval はすぐ戻る。結果はあとで Signer.Approve(id, key) か Signer.Deny(id) で返す。
+// RequestApproval はすぐ戻る。結果はあとで Signer.Approve(id, keyring) か Signer.Deny(id) で返す。
 // 120 秒のうちに返らなければ時間切れ。requestJSON は画面に出す中身（SignerApprovalRequest）。
 type Approver interface {
 	RequestApproval(id string, requestJSON string)
 }
 
-// OwnerKey は本人の鍵の操作。承認（Signer.Approve）のときに渡され、その 1 つの依頼にだけ使う
-// （決まりが auto の頼む側には Signer.key を使う）。
-// scheme は "nip04" か "nip44"。
+// OwnerKey は 1 つの本人の鍵の操作。scheme は "nip04" か "nip44"。
 type OwnerKey interface {
 	SignEvent(eventJSON string) (string, error)
 	Encrypt(scheme, peerPubkey, plaintext string) (string, error)
 	Decrypt(scheme, peerPubkey, ciphertext string) (string, error)
 }
 
+// OwnerKeyring は、いくつもの本人の鍵の操作（owner は本人の公開鍵の hex。iOS では Keychain の、その鍵の項目）。
+// 決まりが auto の頼む側には、その頼む側の本人の鍵で承認なしで使う。承認（Signer.Approve）のときにも渡され、
+// その 1 つの依頼に、その依頼の本人の鍵（SignerApprovalRequest.Owner）でだけ使う。
+type OwnerKeyring interface {
+	SignEvent(owner, eventJSON string) (string, error)
+	Encrypt(owner, scheme, peerPubkey, plaintext string) (string, error)
+	Decrypt(owner, scheme, peerPubkey, ciphertext string) (string, error)
+}
+
+// keyringKey は、OwnerKeyring の 1 つの本人の鍵を OwnerKey にしたもの。
+type keyringKey struct {
+	ring  OwnerKeyring
+	owner string
+}
+
+func (k keyringKey) SignEvent(eventJSON string) (string, error) {
+	return k.ring.SignEvent(k.owner, eventJSON)
+}
+func (k keyringKey) Encrypt(scheme, peer, text string) (string, error) {
+	return k.ring.Encrypt(k.owner, scheme, peer, text)
+}
+func (k keyringKey) Decrypt(scheme, peer, text string) (string, error) {
+	return k.ring.Decrypt(k.owner, scheme, peer, text)
+}
+
 // SignerApprovalRequest は承認の画面に出す中身（Approver に JSON で渡す）。
 type SignerApprovalRequest struct {
-	ID           string          `json:"id"`
-	Method       string          `json:"method"`
-	DevicePubkey string          `json:"device_pubkey"` // いつも signerLocalDevice
-	ClientPubkey string          `json:"client_pubkey"`
-	ClientKind   string          `json:"client_kind"`
-	Perms        []string        `json:"perms,omitempty"` // connect：許す perms
-	EventKind    int             `json:"event_kind,omitempty"`
-	Event        json.RawMessage `json:"event,omitempty"`   // sign_event：署名する中身
-	Peer         string          `json:"peer,omitempty"`    // 暗号化・復号の相手
-	Preview      string          `json:"preview,omitempty"` // 暗号化する本文の先頭
+	ID           string `json:"id"`
+	Method       string `json:"method"`
+	DevicePubkey string `json:"device_pubkey"` // いつも signerLocalDevice
+	ClientPubkey string `json:"client_pubkey"`
+	ClientKind   string `json:"client_kind"`
+	// Owner は、この頼む側が結ばれた本人の公開鍵（hex）。承認の画面に「どの鍵で」を出し、その鍵で行う。
+	Owner     string          `json:"owner"`
+	Perms     []string        `json:"perms,omitempty"` // connect：許す perms
+	EventKind int             `json:"event_kind,omitempty"`
+	Event     json.RawMessage `json:"event,omitempty"`   // sign_event：署名する中身
+	Peer      string          `json:"peer,omitempty"`    // 暗号化・復号の相手
+	Preview   string          `json:"preview,omitempty"` // 暗号化する本文の先頭
 	// Input は暗号化・復号の本文そのもの。iOS では承認のあとアプリが本人の鍵で操作するので、全部を渡す
 	// （App Group の待ちのファイルに入り、答えたら消す。画面には Preview だけを出す）。
 	Input string `json:"input,omitempty"`
@@ -88,12 +113,24 @@ type SignerApprovalRequest struct {
 }
 
 // ---- 手元のファイル（signer.json、0600）----
-// NIP-46 署名の鍵、つないだ頼む側と許可、まだ使っていない secret。アプリが secret を足し（LocalSignerBunker）、
+// 本人の鍵ごとのNIP-46 署名の鍵、つないだ頼む側と許可、まだ使っていない secret。アプリが secret を足し（LocalSignerBunker）、
 // 拡張の中のNIP-46 署名は依頼のたびに読み直す。
+//
+// 本人の鍵がいくつもあるとき（DESIGN.md §19「複数の鍵」）：NIP-46 署名の鍵（やりとりの鍵、bunker の公開鍵）は本人の鍵ごとに 1 つ。
+// 頼む側・secret はどれも、どれか 1 つの本人の鍵に結ばれる（owner）。依頼は宛先（p タグ）のNIP-46 署名の鍵で、本人の鍵が決まる。
+// 前の版（本人の鍵は 1 つ）の signer.json は sk だけ：それは、そのときの本人の鍵のNIP-46 署名の鍵になる（signerAdoptLegacy）。
+
+// signerOwnerRec は、本人の鍵 1 つぶんのNIP-46 署名の鍵。
+type signerOwnerRec struct {
+	Owner string `json:"owner"` // 本人の公開鍵（hex）
+	SK    string `json:"sk"`    // NIP-46 署名の鍵（本人の鍵ではない）
+	Pub   string `json:"pub"`   // その公開鍵（bunker の remote-signer-pubkey）
+}
 
 type signerClientRec struct {
-	Client string   `json:"client"` // 頼む側の公開鍵
-	Device string   `json:"device"` // いつも signerLocalDevice（この iPhone の中）
+	Owner  string   `json:"owner,omitempty"` // 結ばれた本人の公開鍵（前の版の記録は、取り込みのときに付ける）
+	Client string   `json:"client"`          // 頼む側の公開鍵
+	Device string   `json:"device"`          // いつも signerLocalDevice（この iPhone の中）
 	Kind   string   `json:"kind"`
 	Perms  []string `json:"perms"`
 	Added  int64    `json:"added"`
@@ -112,28 +149,138 @@ const (
 )
 
 type signerSecretRec struct {
-	Hash string `json:"hash"` // sha256(secret) の hex
-	Kind string `json:"kind"`
-	Exp  int64  `json:"exp"`
+	Owner string `json:"owner,omitempty"` // この secret で結ぶ本人の公開鍵
+	Hash  string `json:"hash"`            // sha256(secret) の hex
+	Kind  string `json:"kind"`
+	Exp   int64  `json:"exp"`
 }
 
 type signerFile struct {
-	SK      string            `json:"sk"`
+	// SK は前の版（本人の鍵は 1 つ）のNIP-46 署名の鍵。まだどの本人の鍵にも結んでいないときだけある（signerAdoptLegacy）。
+	SK      string            `json:"sk,omitempty"`
+	Owners  []signerOwnerRec  `json:"owners,omitempty"`
 	Clients []signerClientRec `json:"clients"`
 	Secrets []signerSecretRec `json:"secrets"`
 }
 
 func signerPath(dir string) string { return filepath.Join(dir, "signer.json") }
 
-// updateSignerFile はロックを取って signer.json を読み、f で変え、保存する。なければNIP-46 署名の鍵を作る。
+// ownerByPub は、NIP-46 署名の公開鍵 pub の本人の鍵の記録（なければ nil）。
+func (sf *signerFile) ownerByPub(pub string) *signerOwnerRec {
+	for i := range sf.Owners {
+		if sf.Owners[i].Pub == pub {
+			return &sf.Owners[i]
+		}
+	}
+	return nil
+}
+
+// ownerRec は、本人の公開鍵 owner の記録（なければ nil）。
+func (sf *signerFile) ownerRec(owner string) *signerOwnerRec {
+	for i := range sf.Owners {
+		if sf.Owners[i].Owner == owner {
+			return &sf.Owners[i]
+		}
+	}
+	return nil
+}
+
+// clientRec は、本人の鍵 owner に結ばれた頼む側 client の記録（なければ nil）。
+func (sf *signerFile) clientRec(owner, client string) *signerClientRec {
+	for i := range sf.Clients {
+		if c := &sf.Clients[i]; c.Owner == owner && c.Client == client {
+			return c
+		}
+	}
+	return nil
+}
+
+// signerAdoptLegacy は、前の版の signer.json（sk だけ、本人の鍵は 1 つ）を本人の鍵 owner のものにする：
+// sk をその本人の鍵のNIP-46 署名の鍵に（bunker の公開鍵が変わらないので、つないだ頼む側はそのまま使える）、owner のない
+// 頼む側と secret を owner に結ぶ。前の版のものがなければ何もしない。
+func signerAdoptLegacy(sf *signerFile, owner string) error {
+	if sf.SK == "" {
+		return nil
+	}
+	if sf.ownerRec(owner) == nil {
+		pub, err := nostr.GetPublicKey(sf.SK)
+		if err != nil {
+			return err
+		}
+		sf.Owners = append(sf.Owners, signerOwnerRec{Owner: owner, SK: sf.SK, Pub: pub})
+	}
+	for i := range sf.Clients {
+		if sf.Clients[i].Owner == "" {
+			sf.Clients[i].Owner = owner
+		}
+	}
+	for i := range sf.Secrets {
+		if sf.Secrets[i].Owner == "" {
+			sf.Secrets[i].Owner = owner
+		}
+	}
+	sf.SK = ""
+	return nil
+}
+
+// ensureOwner は、本人の鍵 owner のNIP-46 署名の鍵を返す（なければ新しく作る）。前の版の鍵は、ここでは使わない
+// （どの本人の鍵のものかは、アプリが Keychain を移すときに SignerAdoptLegacy で決める）。
+func ensureOwner(sf *signerFile, owner string) (*signerOwnerRec, error) {
+	if !nostr.IsValidPublicKey(owner) {
+		return nil, errors.New(T("NIP-46 署名: 本人の公開鍵が不正です"))
+	}
+	if sf.ownerRec(owner) == nil {
+		sk := nostr.GeneratePrivateKey()
+		pub, err := nostr.GetPublicKey(sk)
+		if err != nil {
+			return nil, err
+		}
+		sf.Owners = append(sf.Owners, signerOwnerRec{Owner: owner, SK: sk, Pub: pub})
+	}
+	return sf.ownerRec(owner), nil
+}
+
+// SignerAdoptLegacy は、前の版の signer.json（本人の鍵は 1 つ）を本人の鍵 owner のものにする（signerAdoptLegacy）。
+// アプリが、前の版の Keychain の項目（本人の鍵 1 つ）を移すときに呼ぶ。前の版のものがなければ何もしない。
+func SignerAdoptLegacy(dir, owner string) error {
+	if !nostr.IsValidPublicKey(owner) {
+		return errors.New(T("NIP-46 署名: 本人の公開鍵が不正です"))
+	}
+	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error { return signerAdoptLegacy(sf, owner) })
+	return err
+}
+
+// SignerOwnerPubkey は、本人の鍵 owner のNIP-46 署名の公開鍵（bunker の remote-signer-pubkey。なければ作る）。
+func SignerOwnerPubkey(dir, owner string) (string, error) {
+	var pub string
+	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
+		o, err := ensureOwner(sf, owner)
+		if err != nil {
+			return err
+		}
+		pub = o.Pub
+		return nil
+	})
+	return pub, err
+}
+
+// SignerRemoveOwner は、本人の鍵 owner を消したとき：そのNIP-46 署名の鍵、結ばれた頼む側、secret を消す。
+func SignerRemoveOwner(dir, owner string) error {
+	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
+		sf.Owners = slices.DeleteFunc(sf.Owners, func(x signerOwnerRec) bool { return x.Owner == owner })
+		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Owner == owner })
+		sf.Secrets = slices.DeleteFunc(sf.Secrets, func(x signerSecretRec) bool { return x.Owner == owner })
+		return nil
+	})
+	return err
+}
+
+// updateSignerFile はロックを取って signer.json を読み、f で変え、保存する。
 func updateSignerFile(dir string, now time.Time, f func(sf *signerFile) error) (*signerFile, error) {
 	var out signerFile
 	err := withFileLock(dir, func() error {
 		var sf signerFile
 		_ = loadJSON(signerPath(dir), &sf)
-		if sf.SK == "" {
-			sf.SK = nostr.GeneratePrivateKey()
-		}
 		sf.Secrets = slices.DeleteFunc(sf.Secrets, func(x signerSecretRec) bool { return x.Exp <= now.Unix() })
 		if f != nil {
 			if err := f(&sf); err != nil {
@@ -214,13 +361,12 @@ func permAllows(perms []string, method string, kind int) bool {
 
 // ---- NIP-46 署名 ----
 
-// Signer は NIP-46 のNIP-46 署名（鍵の要らない部分と、承認の待ち）。
+// Signer は NIP-46 のNIP-46 署名（鍵の要らない部分と、承認の待ち）。本人の鍵とNIP-46 署名の鍵は signer.json の owners
+// （依頼のたびに読む。アプリが鍵を足したり消したりしても、止めずにそのまま使える）。
 type Signer struct {
 	dir      string
-	owner    string // 本人の公開鍵（get_public_key に答える。鍵は持たない）
-	sk, pub  string // NIP-46 署名の鍵（やりとりの暗号化）
 	approver Approver
-	key      OwnerKey // 本人の鍵（決まりが auto の頼む側に、承認なしで使う）。nil なら、いつもアプリに頼む
+	keyring  OwnerKeyring // 本人の鍵（決まりが auto の頼む側に、承認なしで使う）。nil なら、いつもアプリに頼む
 	// ratePerMin は頼む側ごとの 1 分の依頼の数（0 なら signerRatePerMin）。
 	ratePerMin int
 	now        func() time.Time
@@ -235,14 +381,16 @@ type Signer struct {
 }
 
 type signerPending struct {
-	client string
+	client string // 本人の鍵 + 頼む側（clientKey）
+	owner  string // 依頼の本人の鍵（承認で渡された OwnerKeyring の、この鍵だけを使う）
 	done   chan signerDecision
 }
 
 type signerDecision struct {
 	ok     bool
-	key    OwnerKey
-	policy string // connect：頼む側の決まり（SignerPolicyAuto か SignerPolicyAsk）
+	ring   OwnerKeyring
+	key    OwnerKey // ring の、依頼の本人の鍵（decide が作る）
+	policy string   // connect：頼む側の決まり（SignerPolicyAuto か SignerPolicyAsk）
 }
 
 type signerFails struct {
@@ -250,32 +398,38 @@ type signerFails struct {
 	until time.Time
 }
 
-// newSigner は dir の signer.json（なければ作る）の鍵でNIP-46 署名を作る。
-func newSigner(dir, owner string, approver Approver) (*Signer, error) {
-	if !nostr.IsValidPublicKey(owner) {
-		return nil, errors.New(T("NIP-46 署名: 本人の公開鍵が不正です"))
-	}
+// newSigner は dir の signer.json（なければ作る）でNIP-46 署名を作る。
+func newSigner(dir string, approver Approver) (*Signer, error) {
 	if approver == nil {
 		return nil, errors.New(T("NIP-46 署名: 承認役がありません"))
 	}
-	sf, err := updateSignerFile(dir, time.Now(), nil)
-	if err != nil {
+	if _, err := updateSignerFile(dir, time.Now(), nil); err != nil {
 		return nil, err
 	}
-	pub, err := nostr.GetPublicKey(sf.SK)
-	if err != nil {
-		return nil, err
-	}
-	return &Signer{dir: dir, owner: owner, sk: sf.SK, pub: pub, approver: approver, now: time.Now, logf: func(string, ...any) {},
+	return &Signer{dir: dir, approver: approver, now: time.Now, logf: func(string, ...any) {},
 		pending: map[string]*signerPending{}, seenReq: map[string]time.Time{}, rate: map[string][]time.Time{}, fails: map[string]*signerFails{}}, nil
 }
 
-// Pubkey はNIP-46 署名の公開鍵（bunker の文字列の、remote-signer-pubkey）。
-func (s *Signer) Pubkey() string { return s.pub }
+// clientKey は、本人の鍵 owner に結ばれた頼む側 client の、待ち・回数の制限・同じ依頼の目印（本人の鍵ごとに分ける）。
+func clientKey(owner, client string) string { return owner + "/" + client }
 
-// Approve は承認の待ち id を承認する。key は本人の鍵の操作（connect のように鍵の要らない依頼では nil でよい）。
-func (s *Signer) Approve(id string, key OwnerKey) error {
-	return s.decide(id, signerDecision{ok: true, key: key})
+// ownerFor は、依頼のイベントの宛先（p タグ）のNIP-46 署名の鍵の、本人の鍵の記録（なければ nil）。
+func (s *Signer) ownerFor(ev *nostr.Event) *signerOwnerRec {
+	p := ev.Tags.GetFirst([]string{"p", ""})
+	if p == nil {
+		return nil
+	}
+	var sf signerFile
+	if loadJSON(signerPath(s.dir), &sf) != nil {
+		return nil
+	}
+	return sf.ownerByPub((*p)[1])
+}
+
+// Approve は承認の待ち id を承認する。ring は本人の鍵の操作で、その依頼の本人の鍵だけを使う
+// （connect のように鍵の要らない依頼では nil でよい）。
+func (s *Signer) Approve(id string, ring OwnerKeyring) error {
+	return s.decide(id, signerDecision{ok: true, ring: ring})
 }
 
 // ApproveConnect は connect の承認の待ち id を、頼む側の決まり policy（auto か ask）で許す。
@@ -297,6 +451,9 @@ func (s *Signer) decide(id string, d signerDecision) error {
 	if p == nil {
 		return errors.New(T("NIP-46 署名: その承認の待ちはありません（時間切れか、もう答えた）"))
 	}
+	if d.ring != nil {
+		d.key = keyringKey{ring: d.ring, owner: p.owner}
+	}
 	p.done <- d
 	return nil
 }
@@ -306,7 +463,7 @@ func (s *Signer) checkRequestEvent(ev *nostr.Event) error {
 	if ev.Kind != KindNIP46 {
 		return errors.New("blocked: only kind 24133")
 	}
-	if p := ev.Tags.GetFirst([]string{"p", ""}); p == nil || (*p)[1] != s.pub {
+	if s.ownerFor(ev) == nil {
 		return errors.New("blocked: not for this signer")
 	}
 	now := s.now()
@@ -340,7 +497,11 @@ func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nost
 	if s.checkRequestEvent(ev) != nil {
 		return nil
 	}
-	ck, err := nip44x.GenerateConversationKey(ev.PubKey, s.sk)
+	o := s.ownerFor(ev)
+	if o == nil {
+		return nil
+	}
+	ck, err := nip44x.GenerateConversationKey(ev.PubKey, o.SK)
 	if err != nil {
 		return nil
 	}
@@ -352,30 +513,30 @@ func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nost
 	if err := json.Unmarshal([]byte(plain), &req); err != nil || req.ID == "" {
 		return nil
 	}
-	if !s.markRequest("event", ev.ID) || !s.markRequest(ev.PubKey, req.ID) {
+	if !s.markRequest("event", ev.ID) || !s.markRequest(clientKey(o.Owner, ev.PubKey), req.ID) {
 		return nil // 同じ依頼をもう一度（答えない）
 	}
-	result, err := s.dispatch(ctx, device, origin, ev.PubKey, req)
+	result, err := s.dispatch(ctx, device, origin, o, ev.PubKey, req)
 	resp := nip46Response{ID: req.ID, Result: result}
 	if err != nil {
 		resp = nip46Response{ID: req.ID, Error: err.Error()}
 	}
-	out, err := s.wrap(ev.PubKey, ck, resp)
+	out, err := s.wrap(o.SK, ev.PubKey, ck, resp)
 	if err != nil {
 		return nil
 	}
 	return out
 }
 
-// wrap は答えを NIP-44 で包み、NIP-46 署名の鍵で署名する。
-func (s *Signer) wrap(client string, ck [32]byte, resp nip46Response) (*nostr.Event, error) {
+// wrap は答えを NIP-44 で包み、NIP-46 署名の鍵 sk で署名する。
+func (s *Signer) wrap(sk, client string, ck [32]byte, resp nip46Response) (*nostr.Event, error) {
 	b, _ := json.Marshal(resp)
 	ct, err := nip44x.Encrypt(string(b), ck)
 	if err != nil {
 		return nil, err
 	}
 	out := &nostr.Event{Kind: KindNIP46, CreatedAt: nostr.Timestamp(s.now().Unix()), Tags: nostr.Tags{{"p", client}}, Content: ct}
-	return out, out.Sign(s.sk)
+	return out, out.Sign(sk)
 }
 
 // markRequest は頼む側の依頼の id を 10 分覚える。もう見たものなら false。
@@ -414,27 +575,23 @@ func (s *Signer) allowRate(client string) bool {
 	return true
 }
 
-func (s *Signer) client(client string) *signerClientRec {
+// client は、本人の鍵 owner に結ばれた頼む側 client の記録（なければ nil）。
+func (s *Signer) client(owner, client string) *signerClientRec {
 	var sf signerFile
 	if loadJSON(signerPath(s.dir), &sf) != nil {
 		return nil
 	}
-	for i := range sf.Clients {
-		if sf.Clients[i].Client == client {
-			return &sf.Clients[i]
-		}
-	}
-	return nil
+	return sf.clientRec(owner, client)
 }
 
-func (s *Signer) dispatch(ctx context.Context, device, origin, client string, req nip46Request) (string, error) {
-	if !s.allowRate(client) {
+func (s *Signer) dispatch(ctx context.Context, device, origin string, o *signerOwnerRec, client string, req nip46Request) (string, error) {
+	if !s.allowRate(clientKey(o.Owner, client)) {
 		return "", errors.New("rate limited")
 	}
 	if req.Method == "connect" {
-		return s.connect(ctx, device, origin, client, req.Params)
+		return s.connect(ctx, device, origin, o, client, req.Params)
 	}
-	c := s.client(client)
+	c := s.client(o.Owner, client)
 	if c == nil || c.Device == "" {
 		return "", errors.New("not connected")
 	}
@@ -446,18 +603,18 @@ func (s *Signer) dispatch(ctx context.Context, device, origin, client string, re
 	}
 	switch req.Method {
 	case "get_public_key", "sign_event", "nip04_encrypt", "nip04_decrypt", "nip44_encrypt", "nip44_decrypt":
-		s.markUsed(client)
+		s.markUsed(o.Owner, client)
 	}
 	switch req.Method {
 	case "ping":
 		return "pong", nil
 	case "get_public_key":
-		return s.owner, nil
+		return c.Owner, nil
 	case "switch_relays":
 		return "null", nil // 変えない（このリレーだけ）
 	case "logout":
 		_, err := updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
-			sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Client == client })
+			sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Owner == o.Owner && x.Client == client })
 			return nil
 		})
 		if err != nil {
@@ -474,11 +631,12 @@ func (s *Signer) dispatch(ctx context.Context, device, origin, client string, re
 }
 
 // connect は bunker の secret で頼む側を結ぶ。画面で 1 回だけ確かめ、決まり（auto か ask）を選んでもらう（Face ID はいらない）。
-func (s *Signer) connect(ctx context.Context, device, origin, client string, params []string) (string, error) {
-	if len(params) < 1 || params[0] != s.pub {
+// 頼む側は、依頼の宛先のNIP-46 署名の鍵の本人の鍵 o に結ばれる（secret も o のものだけ）。
+func (s *Signer) connect(ctx context.Context, device, origin string, o *signerOwnerRec, client string, params []string) (string, error) {
+	if len(params) < 1 || params[0] != o.Pub {
 		return "", errors.New("connect: wrong remote-signer-pubkey")
 	}
-	if c := s.client(client); c != nil && c.Device != "" {
+	if c := s.client(o.Owner, client); c != nil && c.Device != "" {
 		if c.Device != device {
 			return "", errors.New("this client is connected from another device")
 		}
@@ -504,7 +662,7 @@ func (s *Signer) connect(ctx context.Context, device, origin, client string, par
 		h := secretHash(secret)
 		_, err := updateSignerFile(s.dir, now, func(sf *signerFile) error {
 			for i, x := range sf.Secrets {
-				if x.Hash == h {
+				if x.Hash == h && x.Owner == o.Owner {
 					kind = x.Kind
 					sf.Secrets = slices.Delete(sf.Secrets, i, i+1) // 1 回限り
 					return nil
@@ -541,10 +699,11 @@ func (s *Signer) connect(ctx context.Context, device, origin, client string, par
 	var policy string
 	// 同じ Origin（同じ web アプリ）をもう許していれば、その許可と決まりを使う（ログインし直しで、もう一度は聞かない）。
 	// secret はそれでも要る（Origin を偽れるのはブラウザの外のアプリだけだが、secret がその門）。
-	if prev := s.originRec(device, origin, kind); prev != nil {
+	// 本人の鍵ごと（ほかの鍵で許した Origin は、この鍵では新しく許す）。
+	if prev := s.originRec(o.Owner, device, origin, kind); prev != nil {
 		perms, policy = prev.Perms, prev.Policy
 	} else {
-		d, err := s.approveDecision(ctx, client, SignerApprovalRequest{Method: "connect", DevicePubkey: device, ClientPubkey: client, ClientKind: kind, Perms: perms, Origin: origin})
+		d, err := s.approveDecision(ctx, clientKey(o.Owner, client), SignerApprovalRequest{Method: "connect", DevicePubkey: device, ClientPubkey: client, ClientKind: kind, Owner: o.Owner, Perms: perms, Origin: origin})
 		if err != nil {
 			return "", err
 		}
@@ -554,19 +713,22 @@ func (s *Signer) connect(ctx context.Context, device, origin, client string, par
 		policy = SignerPolicyAsk
 	}
 	_, err := updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
-		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Client == client })
-		sf.Clients = append(sf.Clients, signerClientRec{Client: client, Device: device, Kind: kind, Perms: perms, Added: s.now().Unix(), Origin: origin, Policy: policy})
+		if sf.ownerRec(o.Owner) == nil {
+			return errors.New("owner removed")
+		}
+		sf.Clients = slices.DeleteFunc(sf.Clients, func(x signerClientRec) bool { return x.Owner == o.Owner && x.Client == client })
+		sf.Clients = append(sf.Clients, signerClientRec{Owner: o.Owner, Client: client, Device: device, Kind: kind, Perms: perms, Added: s.now().Unix(), Origin: origin, Policy: policy})
 		return nil
 	})
 	if err != nil {
 		return "", errors.New("internal error")
 	}
-	s.logf(T("NIP-46 署名: 頼む側 %s をつなぎました（%s、%s、%s %s）"), shortKey(client), kind, strings.Join(perms, ","), policy, origin)
+	s.logf(T("NIP-46 署名: 頼む側 %s をつなぎました（%s、%s、%s %s、本人の鍵 %s）"), shortKey(client), kind, strings.Join(perms, ","), policy, origin, shortKey(o.Owner))
 	return "ack", nil
 }
 
-// originRec は、同じ端末・同じ Origin・同じ種類で、もう許した頼む側の記録（Origin が空なら nil）。
-func (s *Signer) originRec(device, origin, kind string) *signerClientRec {
+// originRec は、同じ本人の鍵・同じ端末・同じ Origin・同じ種類で、もう許した頼む側の記録（Origin が空なら nil）。
+func (s *Signer) originRec(owner, device, origin, kind string) *signerClientRec {
 	if origin == "" {
 		return nil
 	}
@@ -575,7 +737,7 @@ func (s *Signer) originRec(device, origin, kind string) *signerClientRec {
 		return nil
 	}
 	for i := range sf.Clients {
-		if c := &sf.Clients[i]; c.Origin == origin && c.Device == device && c.Kind == kind {
+		if c := &sf.Clients[i]; c.Owner == owner && c.Origin == origin && c.Device == device && c.Kind == kind {
 			return c
 		}
 	}
@@ -583,26 +745,25 @@ func (s *Signer) originRec(device, origin, kind string) *signerClientRec {
 }
 
 // markUsed は、頼む側の最後に使った時刻と数を記録する（つなぎ先の画面に出す）。
-func (s *Signer) markUsed(client string) {
+func (s *Signer) markUsed(owner, client string) {
 	updateSignerFile(s.dir, s.now(), func(sf *signerFile) error {
-		for i := range sf.Clients {
-			if sf.Clients[i].Client == client {
-				sf.Clients[i].LastUsed = s.now().Unix()
-				sf.Clients[i].Count++
-			}
+		if c := sf.clientRec(owner, client); c != nil {
+			c.LastUsed = s.now().Unix()
+			c.Count++
 		}
 		return nil
 	})
 }
 
-// ownerKeyFor は、頼む側 c の依頼 req に使う本人の鍵。決まりが auto で本人の鍵を持っていれば承認なしで、
+// ownerKeyFor は、頼む側 c の依頼 req に使う本人の鍵（c が結ばれた鍵）。決まりが auto で本人の鍵を持っていれば承認なしで、
 // そうでなければ Approver に頼む。
 func (s *Signer) ownerKeyFor(ctx context.Context, c *signerClientRec, req SignerApprovalRequest) (OwnerKey, error) {
-	if c.Policy == SignerPolicyAuto && s.key != nil {
-		return s.key, nil
+	if c.Policy == SignerPolicyAuto && s.keyring != nil {
+		return keyringKey{ring: s.keyring, owner: c.Owner}, nil
 	}
 	req.Origin = c.Origin
-	return s.approve(ctx, c.Client, req)
+	req.Owner = c.Owner
+	return s.approve(ctx, clientKey(c.Owner, c.Client), req)
 }
 
 func shortKey(k string) string {
@@ -630,7 +791,7 @@ func (s *Signer) signEvent(ctx context.Context, c *signerClientRec, params []str
 	if t := ev.CreatedAt.Time(); t.Before(now.Add(-signerSignSkew)) || t.After(now.Add(signerSignSkew)) {
 		return "", errors.New("sign_event: created_at out of range")
 	}
-	ev.PubKey, ev.ID, ev.Sig = s.owner, "", ""
+	ev.PubKey, ev.ID, ev.Sig = c.Owner, "", ""
 	if ev.Tags == nil {
 		ev.Tags = nostr.Tags{}
 	}
@@ -648,7 +809,7 @@ func (s *Signer) signEvent(ctx context.Context, c *signerClientRec, params []str
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		return "", errors.New("sign_event: owner key returned a bad event")
 	}
-	if got.PubKey != s.owner || got.Kind != ev.Kind || got.Content != ev.Content || got.CreatedAt != ev.CreatedAt || !slices.EqualFunc(got.Tags, ev.Tags, func(a, b nostr.Tag) bool { return slices.Equal(a, b) }) {
+	if got.PubKey != c.Owner || got.Kind != ev.Kind || got.Content != ev.Content || got.CreatedAt != ev.CreatedAt || !slices.EqualFunc(got.Tags, ev.Tags, func(a, b nostr.Tag) bool { return slices.Equal(a, b) }) {
 		return "", errors.New("sign_event: owner key changed the event")
 	}
 	if !got.CheckID() {
@@ -720,7 +881,7 @@ func (s *Signer) approveDecision(ctx context.Context, client string, req SignerA
 	}
 	s.approvals = append(s.approvals, now)
 	id := randHex(16)
-	p := &signerPending{client: client, done: make(chan signerDecision, 1)}
+	p := &signerPending{client: client, owner: req.Owner, done: make(chan signerDecision, 1)}
 	s.pending[id] = p
 	s.mu.Unlock()
 

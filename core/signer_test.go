@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +18,7 @@ import (
 type scriptedApprover struct {
 	mu     sync.Mutex
 	s      *Signer
-	key    OwnerKey
+	ring   OwnerKeyring
 	mode   string // "approve" | "deny" | "hold"
 	reqs   []SignerApprovalRequest
 	holdCh chan string
@@ -28,11 +29,11 @@ func (a *scriptedApprover) RequestApproval(id, body string) {
 	json.Unmarshal([]byte(body), &r)
 	a.mu.Lock()
 	a.reqs = append(a.reqs, r)
-	mode, s, key := a.mode, a.s, a.key
+	mode, s, ring := a.mode, a.s, a.ring
 	a.mu.Unlock()
 	switch mode {
 	case "approve":
-		go s.Approve(id, key)
+		go s.Approve(id, ring)
 	case "deny":
 		go s.Deny(id)
 	default:
@@ -40,6 +41,45 @@ func (a *scriptedApprover) RequestApproval(id, body string) {
 			a.holdCh <- id
 		}
 	}
+}
+
+// oneKey は、どの本人の鍵にも同じ OwnerKey を使う OwnerKeyring（テスト用。答えを変える鍵や、ちがう鍵を試す）。
+type oneKey struct{ k OwnerKey }
+
+func (o oneKey) SignEvent(_, ev string) (string, error)     { return o.k.SignEvent(ev) }
+func (o oneKey) Encrypt(_, sc, p, t string) (string, error) { return o.k.Encrypt(sc, p, t) }
+func (o oneKey) Decrypt(_, sc, p, t string) (string, error) { return o.k.Decrypt(sc, p, t) }
+
+// testKeyring は、本人の公開鍵ごとの手元の鍵（iOS の Keychain の代わり）。知らない鍵はエラー。
+type testKeyring map[string]string // 本人の公開鍵 → 秘密鍵
+
+func (r testKeyring) key(owner string) (localOwnerKey, error) {
+	sk, ok := r[owner]
+	if !ok {
+		return localOwnerKey{}, errors.New("no such owner key")
+	}
+	return localOwnerKey{sk: sk}, nil
+}
+func (r testKeyring) SignEvent(owner, ev string) (string, error) {
+	k, err := r.key(owner)
+	if err != nil {
+		return "", err
+	}
+	return k.SignEvent(ev)
+}
+func (r testKeyring) Encrypt(owner, sc, p, t string) (string, error) {
+	k, err := r.key(owner)
+	if err != nil {
+		return "", err
+	}
+	return k.Encrypt(sc, p, t)
+}
+func (r testKeyring) Decrypt(owner, sc, p, t string) (string, error) {
+	k, err := r.key(owner)
+	if err != nil {
+		return "", err
+	}
+	return k.Decrypt(sc, p, t)
 }
 
 func (a *scriptedApprover) set(mode string) {
@@ -61,6 +101,7 @@ type signerFixture struct {
 	ap      *scriptedApprover
 	ownerSK string
 	owner   string
+	pub     string // owner のNIP-46 署名の公開鍵（bunker の remote-signer-pubkey）
 	clock   time.Time
 	device  string
 }
@@ -68,9 +109,12 @@ type signerFixture struct {
 func newSignerFixture(t *testing.T) *signerFixture {
 	f := &signerFixture{t: t, dir: t.TempDir(), ownerSK: nostr.GeneratePrivateKey(), clock: time.Now(), device: signerLocalDevice}
 	f.owner, _ = nostr.GetPublicKey(f.ownerSK)
-	f.ap = &scriptedApprover{mode: "approve", key: localOwnerKey{sk: f.ownerSK}}
-	s, err := newSigner(f.dir, f.owner, f.ap)
+	f.ap = &scriptedApprover{mode: "approve", ring: testKeyring{f.owner: f.ownerSK}}
+	s, err := newSigner(f.dir, f.ap)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if f.pub, err = SignerOwnerPubkey(f.dir, f.owner); err != nil {
 		t.Fatal(err)
 	}
 	s.now = func() time.Time { return f.clock }
@@ -79,11 +123,15 @@ func newSignerFixture(t *testing.T) *signerFixture {
 	return f
 }
 
-// secret は bunker の secret を足す（LocalSignerBunker の中身と同じ）。
+// secret は本人の鍵 f.owner の bunker の secret を足す（LocalSignerBunker の中身と同じ）。
 func (f *signerFixture) secret(kind string) string {
+	return f.secretFor(f.owner, kind)
+}
+
+func (f *signerFixture) secretFor(owner, kind string) string {
 	sec := randHex(16)
 	if _, err := updateSignerFile(f.dir, f.clock, func(sf *signerFile) error {
-		sf.Secrets = append(sf.Secrets, signerSecretRec{Hash: secretHash(sec), Kind: kind, Exp: f.clock.Add(signerSecretTTL).Unix()})
+		sf.Secrets = append(sf.Secrets, signerSecretRec{Owner: owner, Hash: secretHash(sec), Kind: kind, Exp: f.clock.Add(signerSecretTTL).Unix()})
 		return nil
 	}); err != nil {
 		f.t.Fatal(err)
@@ -93,15 +141,20 @@ func (f *signerFixture) secret(kind string) string {
 
 type testClient struct {
 	sk, pub string
+	signer  string // 宛てるNIP-46 署名の公開鍵
 	ck      [32]byte
 	n       int
 }
 
 func (f *signerFixture) client() *testClient {
-	sk := nostr.GeneratePrivateKey()
+	return f.clientFor(f.pub, nostr.GeneratePrivateKey())
+}
+
+// clientFor は、NIP-46 署名の公開鍵 signer に宛てる頼む側（秘密鍵 sk）。
+func (f *signerFixture) clientFor(signer, sk string) *testClient {
 	pub, _ := nostr.GetPublicKey(sk)
-	ck, _ := nip44.GenerateConversationKey(f.s.pub, sk)
-	return &testClient{sk: sk, pub: pub, ck: ck}
+	ck, _ := nip44.GenerateConversationKey(signer, sk)
+	return &testClient{sk: sk, pub: pub, ck: ck, signer: signer}
 }
 
 // request は頼む側 c の依頼のイベント（id は毎回変える）。
@@ -116,7 +169,7 @@ func (f *signerFixture) requestID(c *testClient, id, method string, params ...st
 	}
 	b, _ := json.Marshal(nip46Request{ID: id, Method: method, Params: params})
 	ct, _ := nip44.Encrypt(string(b), c.ck)
-	ev := &nostr.Event{Kind: KindNIP46, CreatedAt: nostr.Timestamp(f.clock.Unix()), Tags: nostr.Tags{{"p", f.s.pub}}, Content: ct}
+	ev := &nostr.Event{Kind: KindNIP46, CreatedAt: nostr.Timestamp(f.clock.Unix()), Tags: nostr.Tags{{"p", c.signer}}, Content: ct}
 	ev.Sign(c.sk)
 	return ev
 }
@@ -128,7 +181,7 @@ func (f *signerFixture) call(c *testClient, device string, ev *nostr.Event) *nip
 	if out == nil {
 		return nil
 	}
-	if out.PubKey != f.s.pub || out.Kind != KindNIP46 {
+	if out.PubKey != c.signer || out.Kind != KindNIP46 {
 		f.t.Fatal("答えの形が違う")
 	}
 	if ok, _ := out.CheckSignature(); !ok {
@@ -154,7 +207,7 @@ func (f *signerFixture) do(c *testClient, method string, params ...string) *nip4
 
 func (f *signerFixture) connect(c *testClient, kind, perms string) {
 	f.t.Helper()
-	if r := f.do(c, "connect", f.s.pub, f.secret(kind), perms); r.Error != "" || r.Result != "ack" {
+	if r := f.do(c, "connect", c.signer, f.secret(kind), perms); r.Error != "" || r.Result != "ack" {
 		f.t.Fatal("connect", r.Error)
 	}
 }
@@ -244,7 +297,7 @@ func TestSignerPermissions(t *testing.T) {
 	// sign_event:1 と nip44_encrypt だけ。nmesh の kind は perms にあっても外す
 	app := f.client()
 	f.connect(app, SignerClientApp, "sign_event:1,nip44_encrypt,sign_event:21779,bogus,get_public_key")
-	rec := f.s.client(app.pub)
+	rec := f.s.client(f.owner, app.pub)
 	if strings.Join(rec.Perms, ",") != "sign_event:1,nip44_encrypt" {
 		t.Fatal("perms", rec.Perms)
 	}
@@ -262,8 +315,8 @@ func TestSignerPermissions(t *testing.T) {
 	// perms のない頼む側：既定（どの kind の sign_event も、暗号化と復号も）。nmesh の kind は断る
 	app2 := f.client()
 	f.connect(app2, SignerClientApp, "")
-	if strings.Join(f.s.client(app2.pub).Perms, ",") != strings.Join(signerDefaultPerms, ",") {
-		t.Fatal(f.s.client(app2.pub).Perms)
+	if strings.Join(f.s.client(f.owner, app2.pub).Perms, ",") != strings.Join(signerDefaultPerms, ",") {
+		t.Fatal(f.s.client(f.owner, app2.pub).Perms)
 	}
 	wantOK(t, f.do(app2, "sign_event", tmpl(22242, "")))
 	wantErr(t, f.do(app2, "sign_event", tmpl(KindAnnounce, "")), "nmesh kinds")
@@ -276,7 +329,7 @@ func TestSignerPermissions(t *testing.T) {
 	f.ap.set("deny")
 	wantErr(t, f.do(app2, "sign_event", tmpl(1, "x")), "denied")
 	f.ap.set("approve")
-	f.ap.key = nil
+	f.ap.ring = nil
 	wantErr(t, f.do(app2, "sign_event", tmpl(1, "y")), "denied")
 }
 
@@ -294,13 +347,13 @@ func (k badOwnerKey) SignEvent(eventJSON string) (string, error) {
 
 func TestSignerChecksOwnerKeyAnswer(t *testing.T) {
 	f := newSignerFixture(t)
-	f.ap.key = badOwnerKey{localOwnerKey{sk: f.ownerSK}}
+	f.ap.ring = oneKey{badOwnerKey{localOwnerKey{sk: f.ownerSK}}}
 	c := f.client()
 	f.connect(c, SignerClientApp, "sign_event:1")
 	b, _ := json.Marshal(nostr.Event{Kind: 1, CreatedAt: nostr.Timestamp(f.clock.Unix()), Tags: nostr.Tags{}, Content: "x"})
 	wantErr(t, f.do(c, "sign_event", string(b)), "changed the event")
 	// 別の鍵で署名した答え
-	f.ap.key = localOwnerKey{sk: nostr.GeneratePrivateKey()}
+	f.ap.ring = oneKey{localOwnerKey{sk: nostr.GeneratePrivateKey()}}
 	wantErr(t, f.do(c, "sign_event", string(b)), "changed the event")
 }
 
@@ -313,25 +366,25 @@ func TestSignerConnectSecret(t *testing.T) {
 	wantErr(t, f.do(c, "connect", strings.Repeat("0", 64), sec), "wrong remote-signer-pubkey")
 	// 切れた secret
 	f.clock = f.clock.Add(signerSecretTTL + time.Second)
-	wantErr(t, f.do(c, "connect", f.s.pub, sec), "invalid or expired secret")
+	wantErr(t, f.do(c, "connect", f.pub, sec), "invalid or expired secret")
 	// 新しい secret は 1 回だけ
 	sec2 := f.secret(SignerClientApp)
-	wantOK(t, f.do(c, "connect", f.s.pub, sec2))
+	wantOK(t, f.do(c, "connect", f.pub, sec2))
 	c2 := f.client()
-	wantErr(t, f.do(c2, "connect", f.s.pub, sec2), "invalid or expired secret")
+	wantErr(t, f.do(c2, "connect", f.pub, sec2), "invalid or expired secret")
 	// アプリ以外の種類の secret は使えない
-	wantErr(t, f.do(f.client(), "connect", f.s.pub, f.secret("nmesh")), "only app clients")
+	wantErr(t, f.do(f.client(), "connect", f.pub, f.secret("nmesh")), "only app clients")
 	// まちがい（切れた secret と、使った secret で 2 回）：あと 3 回で 1 時間断る（正しい secret でも）
 	for i := 0; i < 3; i++ {
-		wantErr(t, f.do(f.client(), "connect", f.s.pub, "wrong"), "invalid or expired secret")
+		wantErr(t, f.do(f.client(), "connect", f.pub, "wrong"), "invalid or expired secret")
 	}
 	good := f.secret(SignerClientApp)
-	wantErr(t, f.do(f.client(), "connect", f.s.pub, good), "too many wrong secrets")
+	wantErr(t, f.do(f.client(), "connect", f.pub, good), "too many wrong secrets")
 	f.clock = f.clock.Add(signerSecretBlock + time.Second)
-	wantOK(t, f.do(f.client(), "connect", f.s.pub, f.secret(SignerClientApp)))
+	wantOK(t, f.do(f.client(), "connect", f.pub, f.secret(SignerClientApp)))
 	// connect を画面で断った
 	f.ap.set("deny")
-	wantErr(t, f.do(f.client(), "connect", f.s.pub, f.secret(SignerClientApp)), "denied")
+	wantErr(t, f.do(f.client(), "connect", f.pub, f.secret(SignerClientApp)), "denied")
 }
 
 // 同じ依頼をもう一度（同じイベント・同じ依頼の id）、時刻の外、宛先の違う依頼には答えない。
@@ -397,7 +450,7 @@ func TestSignerRateLimits(t *testing.T) {
 	go func() { done <- f.call(c, f.device, f.request(c, "sign_event", string(b))) }()
 	id := <-f.ap.holdCh
 	wantErr(t, f.do(c, "sign_event", string(b)), "busy")
-	f.s.Approve(id, localOwnerKey{sk: f.ownerSK})
+	f.s.Approve(id, testKeyring{f.owner: f.ownerSK})
 	wantOK(t, <-done)
 	if err := f.s.Approve(id, nil); err == nil {
 		t.Fatal("答えたあとの承認を受け付けた")

@@ -885,6 +885,16 @@ kojira の決定：
 - Go（`core/signer_local_norace_test.go`）：go-nostr の nip46 のクライアントが `ws://127.0.0.1` に、また CA を信頼して `wss://127.0.0.1` に bunker でつなぎ、`get_public_key`・`sign_event`（kind 27333・9734・1）・`nip44_encrypt`。「自動で署名」なら connect のあと承認役は呼ばれない。「毎回確認」は sign_event のたびに呼ばれ、決まりを変えると呼ばれない。kind の制限。同じ Origin の 2 つ目の頼む側は承認なしで同じ決まり、ちがう Origin は新しく承認。Origin の `null` などは 403。どちらの口も 127.0.0.1 だけで待つ。wss:// の口に平文の ws:// と、CA を信頼していないクライアントはつながらない。1 つの secret はどちらの口でも 1 回だけ。loopback でない送り元は（どちらの口でも）403。
 - シミュレータ（`ios/sim-local-signer-test.sh`）：拡張は動かないので、Debug のアプリの中で同じ署名役を動かす。アプリが作った `local-ca.pem` で 127.0.0.1:4870 の証明書を検証し（openssl）、Go の nip46 のクライアントが ws:// の bunker で、またその CA だけを信頼して wss:// の bunker でつなぎ（シミュレータの 127.0.0.1 は Mac と同じ。Mac の信頼の設定は変えない）、kind 1 と 27333 に署名させる。アプリの承認は connect の 2 回だけ。
 
+**複数の鍵（2026-12-15）**
+- 本人の鍵はいくつでも取り込める（取り込むだけ、作らない・書き出さないは同じ）。Keychain は鍵ごとに 1 つの項目（service `nmesh.owner-key`、account は本人の公開鍵の hex、同じ共有のアクセスグループと `AfterFirstUnlockThisDeviceOnly`）。名前（`kSecAttrLabel`）はこの iPhone の中だけ、なければ短い npub を見せる。ネットワークからは何も取りに行かない。
+- **署名役の鍵（bunker の公開鍵）は本人の鍵ごとに 1 つ**にした。1 つにすると、同じアプリ（同じ頼む側の公開鍵のまま bunker を貼り直すもの）が 2 つのアカウントを見分けられず、依頼がどの鍵のものか決まらない。宛先（p タグ）の署名役の鍵で、依頼の本人の鍵が決まる。signer.json は `owners`（本人の公開鍵・署名役の鍵）、頼む側と secret は `owner` つき。頼む側の記録・待ち・回数の制限・同じ依頼の目印は（本人の鍵、頼む側の公開鍵）ごと。
+- bunker は選んだ鍵のために出す（`LocalSignerBunker(dir, owner, …)`）。secret もその鍵のものだけ使える。`get_public_key`・`sign_event`・`nip04/44_*` と「自動で署名」は、その頼む側の鍵。承認の依頼には `owner` が入り、承認の画面に「アカウント」（名前と短い npub）を出す。拡張は `OwnerKeyring`（本人の公開鍵で Keychain の項目を選ぶ）で、その依頼の鍵だけを使う。
+- 「同じ Origin をもう許していれば聞かない」も、決まりと kind の変更も、同じ本人の鍵の中だけ。ほかの鍵では新しく許す。
+- 前の版から：Keychain の前の項目（account `owner`）を、アプリか拡張が最初に読むときに本人の公開鍵の項目へ写し、signer.json の前の署名役の鍵・頼む側・secret をその鍵に結んでから（`SignerAdoptLegacy`）、前の項目を消す。bunker の公開鍵は変わらないので、許したアプリは決まりのまま、取り込み直しも許し直しもいらない。
+- 鍵を消すと、その Keychain の項目と、その鍵の署名役の鍵・頼む側・secret を消す（画面で確かめてから）。
+- 画面：鍵のタブは鍵の一覧（名前と短い npub）、追加、詳細で名前の変更と消す。接続先の画面は、鍵が 2 つ以上なら QR の上で「アカウント」を選ぶ（1 つなら今までどおり）。許したアプリの行に、どの鍵のものかを出す。
+- テスト：Go（`core/signer_multi_test.go`、`TestLocalSignerTwoOwners`）で 2 つの鍵・2 つの頼む側がそれぞれの鍵で答える、同じ頼む側の公開鍵で 2 つの鍵、前の版の signer.json の移し、消すと結ばれた頼む側も消える、Origin の決まりは鍵ごと。シミュレータ（`ios/sim-local-signer-test.sh`）で、前の版の形の Keychain の項目と signer.json を置いて移させ（前の頼む側は承認なしで署名できる）、2 つ目の鍵を取り込み、それぞれの bunker でその鍵の署名。
+
 **守れないこと・確かめること**
 - **Safari の mixed content**：Safari の https のページからは ws:// は使えない（上の「TLS」）。wss:// には、この iPhone だけの CA を 1 回信頼することが要る。
 - 実機（2026-12-12）で確かめた：拡張が `127.0.0.1` の 2 つの口で待ち、ほかのアプリ（ws://）と、CA を信頼したあとの Safari の web アプリ（wss://）が、後ろからでも署名を頼めた。

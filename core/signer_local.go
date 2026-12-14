@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/nbd-wtf/go-nostr"
 )
 
 // ---- この iPhone の中の NIP-46（NIP-46 署名、DESIGN.md §19）----
@@ -89,13 +87,14 @@ func (ls *LocalSigner) TLSAddr() string { return ls.tl.Addr().String() }
 
 // StartLocalSigner は、dir の signer.json のNIP-46 署名を、127.0.0.1:port の ws:// と 127.0.0.1:tlsPort の wss:// で始める。
 // wss:// の証明書は、この iPhone だけの CA（なければ作る）から出したもの。
-// owner は本人の公開鍵（hex）。key は本人の鍵（決まりが auto の頼む側に使う。nil ならいつも approver に頼む）。
-func StartLocalSigner(dir, owner string, port, tlsPort int, approver Approver, key OwnerKey, logf func(string, ...any)) (*LocalSigner, error) {
-	s, err := newSigner(dir, owner, approver)
+// 本人の鍵とNIP-46 署名の鍵は signer.json の owners（依頼のたびに読む）。keyring は本人の鍵（決まりが auto の頼む側に、
+// その頼む側の鍵で使う。nil ならいつも approver に頼む）。
+func StartLocalSigner(dir string, port, tlsPort int, approver Approver, keyring OwnerKeyring, logf func(string, ...any)) (*LocalSigner, error) {
+	s, err := newSigner(dir, approver)
 	if err != nil {
 		return nil, err
 	}
-	s.key = key
+	s.keyring = keyring
 	s.ratePerMin = signerLocalRatePerMin
 	if logf != nil {
 		s.logf = logf
@@ -120,23 +119,26 @@ func StartLocalSigner(dir, owner string, port, tlsPort int, approver Approver, k
 	}
 	go hs.Serve(l)
 	go hs.Serve(tls.NewListener(tl, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
-	s.logf(T("NIP-46 署名: %s と %s（この端末の中だけ、NIP-46 署名の鍵 %s）"), signerLocalRelayURL(port, false), signerLocalRelayURL(tlsPort, true), shortKey(s.pub))
+	s.logf(T("NIP-46 署名: %s と %s（この端末の中だけ）"), signerLocalRelayURL(port, false), signerLocalRelayURL(tlsPort, true))
 	return &LocalSigner{Signer: s, hs: hs, l: l, tl: tl}, nil
 }
 
-// LocalSignerBunker は、この iPhone の中のNIP-46 署名につなぐ bunker://（ほかのアプリ、10 分、1 回限り）。
+// LocalSignerBunker は、この iPhone の中のNIP-46 署名につなぐ bunker://（ほかのアプリ、10 分、1 回限り）。本人の鍵 owner（hex）の
+// ためのもの：bunker の公開鍵はその本人の鍵のNIP-46 署名の鍵（なければ作る）、つないだ頼む側はその本人の鍵に結ばれる。
 // relay は useTLS なら wss://127.0.0.1:port（Safari）、でなければ ws://127.0.0.1:port（アプリ）。secret はどちらの口でも使える。
-// 名簿も参加もいらない（signer.json がなければNIP-46 署名の鍵を作る）。
-func LocalSignerBunker(dir string, port int, useTLS bool, now time.Time) (string, error) {
+// 名簿も参加もいらない。
+func LocalSignerBunker(dir, owner string, port int, useTLS bool, now time.Time) (string, error) {
 	secret := randHex(16)
-	sf, err := updateSignerFile(dir, now, func(sf *signerFile) error {
-		sf.Secrets = append(sf.Secrets, signerSecretRec{Hash: secretHash(secret), Kind: SignerClientApp, Exp: now.Add(signerSecretTTL).Unix()})
+	var pub string
+	_, err := updateSignerFile(dir, now, func(sf *signerFile) error {
+		o, err := ensureOwner(sf, owner)
+		if err != nil {
+			return err
+		}
+		pub = o.Pub
+		sf.Secrets = append(sf.Secrets, signerSecretRec{Owner: owner, Hash: secretHash(secret), Kind: SignerClientApp, Exp: now.Add(signerSecretTTL).Unix()})
 		return nil
 	})
-	if err != nil {
-		return "", err
-	}
-	pub, err := nostr.GetPublicKey(sf.SK)
 	if err != nil {
 		return "", err
 	}
@@ -144,24 +146,25 @@ func LocalSignerBunker(dir string, port int, useTLS bool, now time.Time) (string
 	return "bunker://" + pub + "?relay=" + signerLocalRelayURL(port, useTLS) + "&secret=" + secret, nil
 }
 
-// SignerSetPolicy は頼む側 client の決まり（auto か ask）を変える。同じ Origin の頼む側もまとめて変える。
-func SignerSetPolicy(dir, client, policy string) error {
+// SignerSetPolicy は、本人の鍵 ownerPub に結ばれた頼む側 client の決まり（auto か ask）を変える。
+// 同じ本人の鍵・同じ Origin の頼む側もまとめて変える。
+func SignerSetPolicy(dir, ownerPub, client, policy string) error {
 	if policy != SignerPolicyAuto && policy != SignerPolicyAsk {
 		return errors.New(T("決まりは auto か ask"))
 	}
 	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
-		var origin string
+		var origin, owner string
 		found := false
 		for _, c := range sf.Clients {
-			if c.Client == client {
-				origin, found = c.Origin, true
+			if c.Owner == ownerPub && c.Client == client {
+				origin, owner, found = c.Origin, c.Owner, true
 			}
 		}
 		if !found {
 			return errors.New(T("その頼む側はつながっていません"))
 		}
 		for i := range sf.Clients {
-			if c := &sf.Clients[i]; c.Client == client || (origin != "" && c.Origin == origin) {
+			if c := &sf.Clients[i]; c.Owner == owner && (c.Client == client || (origin != "" && c.Origin == origin)) {
 				c.Policy = policy
 			}
 		}
@@ -170,15 +173,15 @@ func SignerSetPolicy(dir, client, policy string) error {
 	return err
 }
 
-// SignerSetPerms は頼む側 client の許す perms（NIP-46 の形、カンマ区切り）を変える。同じ Origin の頼む側もまとめて。
-// nmesh の kind は、ほかのアプリには許さない。
-func SignerSetPerms(dir, client, perms string) error {
+// SignerSetPerms は、本人の鍵 ownerPub に結ばれた頼む側 client の許す perms（NIP-46 の形、カンマ区切り）を変える。
+// 同じ本人の鍵・同じ Origin の頼む側もまとめて。nmesh の kind は、ほかのアプリには許さない。
+func SignerSetPerms(dir, ownerPub, client, perms string) error {
 	_, err := updateSignerFile(dir, time.Now(), func(sf *signerFile) error {
-		var origin string
+		var origin, owner string
 		found := false
 		for _, c := range sf.Clients {
-			if c.Client == client {
-				origin, found = c.Origin, true
+			if c.Owner == ownerPub && c.Client == client {
+				origin, owner, found = c.Origin, c.Owner, true
 			}
 		}
 		if !found {
@@ -189,7 +192,7 @@ func SignerSetPerms(dir, client, perms string) error {
 			p = []string{} // 何も許さない（get_public_key と ping だけ）
 		}
 		for i := range sf.Clients {
-			if c := &sf.Clients[i]; c.Client == client || (origin != "" && c.Origin == origin) {
+			if c := &sf.Clients[i]; c.Owner == owner && (c.Client == client || (origin != "" && c.Origin == origin)) {
 				c.Perms = p
 			}
 		}

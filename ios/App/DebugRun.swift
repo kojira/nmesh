@@ -65,9 +65,19 @@ final class DebugRunner: ObservableObject {
         let dir = self.dir
         DispatchQueue.global().async {
             guard bridge.startLocal() else { return }
-            for (tls, name) in [(true, "local-bunker-tls.txt"), (false, "local-bunker.txt")] {
+            // 1 つ目の鍵の bunker（wss:// と ws://）。鍵ごとの bunker も local-bunker-<本人の公開鍵>.txt（ws://）と
+            // local-bunker-tls-<本人の公開鍵>.txt（wss://）に
+            let keys = OwnerKeyStore.keys()
+            var jobs: [(String, Bool, String)] = []
+            if let first = keys.first {
+                jobs = [(first.pubkey, true, "local-bunker-tls.txt"), (first.pubkey, false, "local-bunker.txt")]
+            }
+            for k in keys {
+                jobs += [(k.pubkey, false, "local-bunker-\(k.pubkey).txt"), (k.pubkey, true, "local-bunker-tls-\(k.pubkey).txt")]
+            }
+            for (owner, tls, name) in jobs.reversed() { // local-bunker.txt を最後に（試験はそれを待つ）
                 var err: NSError?
-                let uri = NmeshLocalSignerBunker(dir.path, tls, &err)
+                let uri = NmeshLocalSignerBunker(dir.path, owner, tls, &err)
                 if err == nil { try? (uri + "\n").write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
             }
         }

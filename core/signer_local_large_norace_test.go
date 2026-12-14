@@ -33,7 +33,7 @@ func (f *localFixture) rawClient(ctx context.Context) *rawNIP46Client {
 	}
 	f.t.Cleanup(func() { ws.CloseNow() })
 	ws.SetReadLimit(4 << 20)
-	c := &rawNIP46Client{t: f.t, ws: ws, sk: nostr.GeneratePrivateKey(), signer: f.ls.Pubkey()}
+	c := &rawNIP46Client{t: f.t, ws: ws, sk: nostr.GeneratePrivateKey(), signer: f.signerPub(f.owner)}
 	c.pk, _ = nostr.GetPublicKey(c.sk)
 	if c.ck, err = nip44x.GenerateConversationKey(c.signer, c.sk); err != nil {
 		f.t.Fatal(err)
