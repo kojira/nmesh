@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -17,11 +19,16 @@ import (
 //   - 答えは、その依頼を出した接続にだけ返す。その接続が切れていたら 120 秒取っておき、同じ頼む側の公開鍵で
 //     購読し直した接続に 1 回だけ渡す。
 //   - 1 つの接続が使える頼む側の公開鍵は 1 つ（最初の EVENT で決まる）。
-//   - 接続は全体で 16。1 つのメッセージは 64KB まで。
+//   - 接続は全体で 16。1 つのメッセージは 1.5MiB まで（NIP-44 の長い前置きで平文 1MiB、core/nip44x）。
+//     64KB を超えるメッセージは、全体で signerBigMessages 個まで同時に読み・扱う（ほかは順番を待つ）。
+//     取っておく答えは全体で signerHeldMaxBytes まで（超えたら古いものから捨てる）。
 
 const (
 	signerConnsTotal       = 16
-	signerMaxMessage       = 64 << 10
+	signerMaxMessage       = 1536 << 10 // 平文 1MiB の NIP-44 の base64（約 1.37MB）と EVENT の JSON
+	signerSmallMessage     = 64 << 10   // これを超えると大きなメッセージ（signerBigMessages の枠を使う）
+	signerBigMessages      = 2
+	signerHeldMaxBytes     = 4 << 20
 	signerHeldTTL          = 120 * time.Second
 	signerRelayWriteTimout = 10 * time.Second
 )
@@ -29,6 +36,8 @@ const (
 type signerRelay struct {
 	signer *Signer
 	logf   func(string, ...any)
+
+	big chan struct{} // 大きなメッセージの枠（signerBigMessages）
 
 	mu    sync.Mutex
 	conns map[*signerConn]struct{}
@@ -54,7 +63,7 @@ type signerConn struct {
 }
 
 func newSignerRelay(s *Signer, logf func(string, ...any)) *signerRelay {
-	return &signerRelay{signer: s, logf: logf, conns: map[*signerConn]struct{}{}}
+	return &signerRelay{signer: s, logf: logf, big: make(chan struct{}, signerBigMessages), conns: map[*signerConn]struct{}{}}
 }
 
 func (r *signerRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -109,25 +118,57 @@ func (c *signerConn) send(env nostr.Envelope) error {
 	return c.ws.Write(ctx, websocket.MessageText, b)
 }
 
+// read は 1 つのメッセージを読む。signerSmallMessage を超えたら大きなメッセージの枠を取ってから続きを読む。
+// release で枠を返す（小さなメッセージなら何もしない）。
+func (c *signerConn) read() (websocket.MessageType, []byte, func(), error) {
+	typ, r, err := c.ws.Reader(c.ctx)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	var buf bytes.Buffer
+	if _, err := io.CopyN(&buf, r, signerSmallMessage+1); err == io.EOF {
+		return typ, buf.Bytes(), func() {}, nil
+	} else if err != nil {
+		return 0, nil, nil, err
+	}
+	select {
+	case c.r.big <- struct{}{}:
+	case <-c.ctx.Done():
+		return 0, nil, nil, c.ctx.Err()
+	}
+	release := sync.OnceFunc(func() { <-c.r.big })
+	if _, err := io.Copy(&buf, r); err != nil { // signerMaxMessage を超えたら失敗（接続も閉じる）
+		release()
+		return 0, nil, nil, err
+	}
+	return typ, buf.Bytes(), release, nil
+}
+
 func (c *signerConn) loop() {
 	for {
-		typ, b, err := c.ws.Read(c.ctx)
+		typ, b, release, err := c.read()
 		if err != nil {
 			return
 		}
 		if typ != websocket.MessageText {
+			release()
 			continue
 		}
-		switch env := nostr.ParseMessage(string(b)).(type) {
+		env := nostr.ParseMessage(string(b))
+		b = nil
+		switch env := env.(type) {
 		case *nostr.EventEnvelope:
-			c.onEvent(&env.Event)
+			c.onEvent(&env.Event, release)
 		case *nostr.ReqEnvelope:
+			release()
 			c.onReq(env)
 		case *nostr.CloseEnvelope:
+			release()
 			c.mu.Lock()
 			delete(c.subs, string(*env))
 			c.mu.Unlock()
 		default:
+			release()
 			n := nostr.NoticeEnvelope("only EVENT, REQ and CLOSE for kind 24133")
 			c.send(&n)
 		}
@@ -156,7 +197,14 @@ func (c *signerConn) onReq(env *nostr.ReqEnvelope) {
 	}
 }
 
-func (c *signerConn) onEvent(ev *nostr.Event) {
+// onEvent は依頼のイベントを受ける。release（大きなメッセージの枠）は、答えを作り終えたら返す。
+func (c *signerConn) onEvent(ev *nostr.Event, release func()) {
+	handed := false
+	defer func() {
+		if !handed {
+			release()
+		}
+	}()
 	ok := func(accepted bool, reason string) {
 		c.send(&nostr.OKEnvelope{EventID: ev.ID, OK: accepted, Reason: reason})
 	}
@@ -187,9 +235,12 @@ func (c *signerConn) onEvent(ev *nostr.Event) {
 		return
 	}
 	ok(true, "")
+	handed = true
 	go func() {
 		// 承認の待ち（最大 120 秒）は、接続が切れても続ける（答えは取っておく）
-		if out := c.r.signer.handleFrom(context.Background(), signerLocalDevice, c.origin, ev); out != nil {
+		out := c.r.signer.handleFrom(context.Background(), signerLocalDevice, c.origin, ev)
+		release()
+		if out != nil {
 			c.r.reply(c, ev.PubKey, out)
 		}
 	}()
@@ -210,6 +261,15 @@ func (r *signerRelay) reply(c *signerConn, client string, ev *nostr.Event) {
 		}
 	}
 	r.held = append(keep, signerHeld{client: client, ev: ev, exp: now.Add(signerHeldTTL)})
+	// 全体の大きさを signerHeldMaxBytes までに（古いものから捨てる）
+	total := 0
+	for i := len(r.held) - 1; i >= 0; i-- {
+		total += len(r.held[i].ev.Content)
+		if total > signerHeldMaxBytes {
+			r.held = append(r.held[:0], r.held[i+1:]...)
+			break
+		}
+	}
 }
 
 // deliver は、この接続の購読のうち ev に合うものへ送る。

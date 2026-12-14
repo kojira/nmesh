@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kojira/nmesh/core/nip44x"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip04"
-	"github.com/nbd-wtf/go-nostr/nip44"
 )
 
 // ---- NIP-46 のNIP-46 署名（この iPhone の中。DESIGN.md §19）----
@@ -340,11 +340,11 @@ func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nost
 	if s.checkRequestEvent(ev) != nil {
 		return nil
 	}
-	ck, err := nip44.GenerateConversationKey(ev.PubKey, s.sk)
+	ck, err := nip44x.GenerateConversationKey(ev.PubKey, s.sk)
 	if err != nil {
 		return nil
 	}
-	plain, err := nip44.Decrypt(ev.Content, ck)
+	plain, err := nip44x.Decrypt(ev.Content, ck)
 	if err != nil {
 		return nil
 	}
@@ -370,7 +370,7 @@ func (s *Signer) handleFrom(ctx context.Context, device, origin string, ev *nost
 // wrap は答えを NIP-44 で包み、NIP-46 署名の鍵で署名する。
 func (s *Signer) wrap(client string, ck [32]byte, resp nip46Response) (*nostr.Event, error) {
 	b, _ := json.Marshal(resp)
-	ct, err := nip44.Encrypt(string(b), ck)
+	ct, err := nip44x.Encrypt(string(b), ck)
 	if err != nil {
 		return nil, err
 	}
@@ -773,11 +773,11 @@ func (k localOwnerKey) Encrypt(scheme, peer, text string) (string, error) {
 		}
 		return nip04.Encrypt(text, ss)
 	case "nip44":
-		ck, err := nip44.GenerateConversationKey(peer, k.sk)
+		ck, err := nip44x.GenerateConversationKey(peer, k.sk)
 		if err != nil {
 			return "", err
 		}
-		return nip44.Encrypt(text, ck)
+		return nip44x.Encrypt(text, ck)
 	}
 	return "", errors.New("unknown scheme")
 }
@@ -791,11 +791,11 @@ func (k localOwnerKey) Decrypt(scheme, peer, text string) (string, error) {
 		}
 		return nip04.Decrypt(text, ss)
 	case "nip44":
-		ck, err := nip44.GenerateConversationKey(peer, k.sk)
+		ck, err := nip44x.GenerateConversationKey(peer, k.sk)
 		if err != nil {
 			return "", err
 		}
-		return nip44.Decrypt(text, ck)
+		return nip44x.Decrypt(text, ck)
 	}
 	return "", errors.New("unknown scheme")
 }
