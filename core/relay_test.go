@@ -12,9 +12,9 @@ func relayRoster() map[netip.Addr]Member {
 	ms := []Member{
 		{Pubkey: "pub-a", Name: "a", IP: "10.77.0.2"},
 		{Pubkey: "pub-b", Name: "b", IP: "10.77.0.3"},
-		{Pubkey: "pub-zgx", Name: "zgx", IP: "10.77.0.4", Relay: true},
+		{Pubkey: "pub-server", Name: "server", IP: "10.77.0.4", Relay: true},
 		{Pubkey: "pub-mac", Name: "Mac", IP: "10.77.0.5", Relay: true},
-		{Pubkey: "pub-friend", Name: "friend", IP: "10.77.0.6", Reach: []string{"zgx"}},
+		{Pubkey: "pub-friend", Name: "friend", IP: "10.77.0.6", Reach: []string{"server"}},
 		{Pubkey: "pub-off", Name: "off", IP: "10.77.0.7"},
 	}
 	out := map[netip.Addr]Member{}
@@ -37,8 +37,8 @@ func memberNamed(r map[netip.Addr]Member, name string) *Member {
 func TestPickRelay(t *testing.T) {
 	r := relayRoster()
 	a, b := memberNamed(r, "a"), memberNamed(r, "b")
-	zgx, mac, off := netip.MustParseAddr("10.77.0.4"), netip.MustParseAddr("10.77.0.5"), netip.MustParseAddr("10.77.0.7")
-	both := []relayCand{{name: "zgx", ip: zgx, live: true, reaches: true}, {name: "Mac", ip: mac, live: true, reaches: true}}
+	server, mac, off := netip.MustParseAddr("10.77.0.4"), netip.MustParseAddr("10.77.0.5"), netip.MustParseAddr("10.77.0.7")
+	both := []relayCand{{name: "server", ip: server, live: true, reaches: true}, {name: "Mac", ip: mac, live: true, reaches: true}}
 	if c, ok := pickRelay(a, b, both, r); !ok || c.name != "Mac" {
 		t.Fatal("名前の順（大文字小文字を区別しない）で Mac を選ぶはず", c, ok)
 	}
@@ -46,11 +46,11 @@ func TestPickRelay(t *testing.T) {
 	if c, _ := pickRelay(a, b, []relayCand{both[1], both[0]}, r); c.name != "Mac" {
 		t.Fatal("順番で揺れた", c)
 	}
-	// Mac が自分とつながっていない、または宛先へ届かない：zgx
-	if c, _ := pickRelay(a, b, []relayCand{{name: "zgx", ip: zgx, live: true, reaches: true}, {name: "Mac", ip: mac, live: false, reaches: true}}, r); c.name != "zgx" {
+	// Mac が自分とつながっていない、または宛先へ届かない：server
+	if c, _ := pickRelay(a, b, []relayCand{{name: "server", ip: server, live: true, reaches: true}, {name: "Mac", ip: mac, live: false, reaches: true}}, r); c.name != "server" {
 		t.Fatal("つながっていない Mac を選んだ", c)
 	}
-	if c, _ := pickRelay(a, b, []relayCand{{name: "zgx", ip: zgx, live: true, reaches: true}, {name: "Mac", ip: mac, live: true, reaches: false}}, r); c.name != "zgx" {
+	if c, _ := pickRelay(a, b, []relayCand{{name: "server", ip: server, live: true, reaches: true}, {name: "Mac", ip: mac, live: true, reaches: false}}, r); c.name != "server" {
 		t.Fatal("宛先へ届かない Mac を選んだ", c)
 	}
 	// 名簿で relay でない端末は選ばない
@@ -58,10 +58,10 @@ func TestPickRelay(t *testing.T) {
 		t.Fatal("relay でない端末を選んだ")
 	}
 	// 宛先そのもの・自分は中継役にしない
-	if _, ok := pickRelay(memberNamed(r, "Mac"), memberNamed(r, "zgx"), both, r); ok {
+	if _, ok := pickRelay(memberNamed(r, "Mac"), memberNamed(r, "server"), both, r); ok {
 		t.Fatal("宛先か自分を中継役にした")
 	}
-	// reach：friend（[zgx]）と a はつながってよくない。friend→zgx は良いが Mac は friend を通さない
+	// reach：friend（[server]）と a はつながってよくない。friend→server は良いが Mac は friend を通さない
 	friend := memberNamed(r, "friend")
 	if _, ok := pickRelay(friend, a, both, r); ok {
 		t.Fatal("reach が許さない2台を中継した")
@@ -86,8 +86,8 @@ func relayPlanFor(self string, forward bool, live ...string) *relayPlan {
 // TestRelayForwardOK：中継役は、メンバーどうしで reach が許し、自分が宛先と直接つながるときだけ送り直す。
 func TestRelayForwardOK(t *testing.T) {
 	ip := netip.MustParseAddr
-	zgx := relayPlanFor("10.77.0.4", true, "10.77.0.2", "10.77.0.3", "10.77.0.6")
-	if !zgx.forwardOK(ip("10.77.0.2"), ip("10.77.0.2"), ip("10.77.0.3")) {
+	server := relayPlanFor("10.77.0.4", true, "10.77.0.2", "10.77.0.3", "10.77.0.6")
+	if !server.forwardOK(ip("10.77.0.2"), ip("10.77.0.2"), ip("10.77.0.3")) {
 		t.Fatal("a→b を送り直さない")
 	}
 	cases := []struct {
@@ -102,7 +102,7 @@ func TestRelayForwardOK(t *testing.T) {
 		{"つながっていない宛先", "10.77.0.2", "10.77.0.2", "10.77.0.7"},
 	}
 	for _, c := range cases {
-		if zgx.forwardOK(ip(c.outer), ip(c.src), ip(c.dst)) {
+		if server.forwardOK(ip(c.outer), ip(c.src), ip(c.dst)) {
 			t.Fatal("送り直した:", c.name)
 		}
 	}
@@ -132,7 +132,7 @@ func TestRelayTunWrapAndUnwrap(t *testing.T) {
 		copy(b[off:], p)
 		return b[:off+len(p)]
 	}
-	// a：b へは zgx を通す
+	// a：b へは server を通す
 	am := &Mesh{}
 	ap := relayPlanFor("10.77.0.2", false, "10.77.0.4")
 	ap.via[netip.MustParseAddr("10.77.0.3")] = netip.MustParseAddr("10.77.0.4")
@@ -148,13 +148,13 @@ func TestRelayTunWrapAndUnwrap(t *testing.T) {
 	}
 	wrapped := bufs[0][off : off+sizes[0]]
 	if wrapped[9] != ipProtoIPIP || netip.AddrFrom4([4]byte(wrapped[16:20])).String() != "10.77.0.4" || int(binary.BigEndian.Uint16(wrapped[2:4])) != len(wrapped) {
-		t.Fatal("b 宛てを zgx へ包んでいない")
+		t.Fatal("b 宛てを server へ包んでいない")
 	}
 	if bufs[1][off+9] != 17 {
 		t.Fatal("直接の宛先まで包んだ")
 	}
 
-	// zgx（中継役）：書き換えて送り直す
+	// server（中継役）：書き換えて送り直す
 	zm := &Mesh{}
 	zm.relayPlan.Store(relayPlanFor("10.77.0.4", true, "10.77.0.2", "10.77.0.3"))
 	var sent [][]byte
@@ -230,7 +230,7 @@ func TestRelayPlanFallbackAndSwitchBack(t *testing.T) {
 	r := relayRoster()
 	roster := &Roster{CIDR: "10.77.0.0/16", Domain: "mesh", Version: 1}
 	for _, m := range r {
-		if m.Name == "a" || m.Name == "b" || m.Name == "zgx" {
+		if m.Name == "a" || m.Name == "b" || m.Name == "server" {
 			roster.Members = append(roster.Members, m)
 		}
 	}
@@ -240,8 +240,8 @@ func TestRelayPlanFallbackAndSwitchBack(t *testing.T) {
 	now := time.Now()
 	start := now.Add(-time.Minute)
 	m.mu.Lock()
-	z, b := m.peers["pub-zgx"], m.peers["pub-b"]
-	z.handshake, z.rxAt = now, now // zgx とは直接つながっている
+	z, b := m.peers["pub-server"], m.peers["pub-b"]
+	z.handshake, z.rxAt = now, now // server とは直接つながっている
 	b.punchUntil = now.Add(10 * time.Second)
 	m.relayHellos = map[netip.Addr]*relayHello{z.ip: {reach: map[netip.Addr]bool{b.ip: true}, at: now}}
 	m.mu.Unlock()
@@ -251,12 +251,12 @@ func TestRelayPlanFallbackAndSwitchBack(t *testing.T) {
 		t.Fatal("パンチの最中に中継へ切り替えた")
 	}
 	m.updateRelayPlan(now.Add(11*time.Second), start)
-	if n, ok := m.relayPlan.Load().viaOf(b.ip); !ok || n != "zgx" {
+	if n, ok := m.relayPlan.Load().viaOf(b.ip); !ok || n != "server" {
 		t.Fatal("パンチの期限のあとも中継しない")
 	}
 	s := m.snapshot()
 	for _, p := range s.Peers {
-		if p.Name == "b" && (p.StateCode != "relayed" || p.Via != "zgx") {
+		if p.Name == "b" && (p.StateCode != "relayed" || p.Via != "server") {
 			t.Fatal("状態", p.StateCode, p.Via)
 		}
 	}
@@ -279,7 +279,7 @@ func TestRelayPlanFallbackAndSwitchBack(t *testing.T) {
 	if _, ok := m.relayPlan.Load().viaOf(b.ip); ok {
 		t.Fatal("直接つながったのに中継している")
 	}
-	// zgx の知らせが古くなったら使わない
+	// server の知らせが古くなったら使わない
 	m.mu.Lock()
 	b.handshake, b.rxAt = time.Time{}, time.Time{}
 	m.relayHellos[z.ip].at = now.Add(-time.Minute)
