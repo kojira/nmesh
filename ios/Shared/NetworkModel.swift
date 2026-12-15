@@ -33,6 +33,14 @@ struct NodeStatusSnapshot: Codable, Equatable {
         let skipped: [String]?
     }
 
+    /// core.ExitStatus：この iPhone が選んだ出口（§25）。
+    struct Exit: Codable, Equatable {
+        let name: String
+        let active: Bool
+        let connected: Bool
+        var problem: String? = nil
+    }
+
     /// core.Status：1つのネットワーク。
     struct Network: Codable, Equatable {
         let network: String
@@ -49,6 +57,9 @@ struct NodeStatusSnapshot: Codable, Equatable {
         let warning: String?
         let error: String?
         let routes: [Route]?
+        /// この iPhone が選んだ出口と、使える出口（§25）
+        var exit: Exit? = nil
+        var exits: [String]? = nil
 
         var displayName: String { (name?.isEmpty == false ? name : nil) ?? network }
         /// トンネルの設定に入れてよい（名簿に自分が載り、WireGuard まで起動し、ぶつかっていない）。
@@ -103,6 +114,9 @@ struct TunnelPlan: Equatable {
     var dnsIP: String?
     /// 入れたネットワークの ID（ログに出す）。
     var networks: [String] = []
+    /// 出口を使う（§25）：IPv4 の既定の経路（0.0.0.0/0）をトンネルへ、IPv6 は既定の経路をトンネルへ入れて捨てる、
+    /// DNS は全部の名前を 198.18.0.53 へ（メッシュと経路の名前は今までどおり、ほかは出口を通して）。
+    var exit: String?
 
     /// ネットワークが1つもない：署名役だけ（経路も DNS もない）。
     var signerOnly: Bool { addresses.isEmpty }
@@ -131,6 +145,7 @@ struct TunnelPlan: Equatable {
                 for d in r.dns ?? [] where !d.isEmpty && !matchDomains.contains(d) { matchDomains.append(d) }
             }
             networks.append(n.network)
+            if let e = n.exit, e.active, exit == nil { exit = e.name }
         }
         if !addresses.isEmpty {
             routes.append(Route(address: dns, mask: "255.255.255.255"))

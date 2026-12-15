@@ -412,6 +412,39 @@ final class AppModel: ObservableObject {
         await notifyRosterChanged()
     }
 
+    /// 端末を出口にするか（§25）。
+    func setExitNode(_ name: String, on: Bool) async throws {
+        _ = try Core.adminExit(name: name, on: on, net: selected)
+        log.append("changed a device's exit node")
+        await notifyRosterChanged()
+    }
+
+    /// この iPhone が使う出口を選ぶ（name が空ならやめる、§25）。名簿には書かない。
+    func useExit(_ net: String, name: String) async {
+        networkError = nil
+        do {
+            #if DEBUG
+            if debugRun.running {
+                try Core.setExit(net, name: name)
+                await refresh()
+                return
+            }
+            #endif
+            if try await !tunnel.networkCommand("exit \(net)" + (name.isEmpty ? "" : " " + name)) {
+                try Core.setExit(net, name: name)
+            }
+            log.append(name.isEmpty ? "stopped using an exit node" : "using an exit node")
+        } catch {
+            networkError = error.localizedDescription
+        }
+        await refresh()
+    }
+
+    /// 出口を使っているネットワークの出口（VPN の行に「出口：名前」と出す、§25）。
+    var exitInUse: NodeStatusSnapshot.Exit? {
+        (nodeStatus?.networks ?? []).compactMap(\.exit).first { $0.problem == nil || $0.problem?.isEmpty == true }
+    }
+
     /// 端末を管理者にする・戻す（§24）。
     func setAdmin(_ name: String, on: Bool) async throws {
         _ = try Core.adminSetAdmin(name: name, on: on, net: selected)

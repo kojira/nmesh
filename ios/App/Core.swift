@@ -11,6 +11,8 @@ struct Member: Codable, Hashable, Identifiable {
     let reach: [String]?
     /// 管理者が中継を任せたか（DESIGN §23）。Mac・Linux だけが中継する。
     var relay: Bool? = nil
+    /// 管理者が出口にしたか（DESIGN §25）。Mac・Linux だけが出口になる。
+    var exit: Bool? = nil
     var id: String { pubkey }
 }
 
@@ -119,6 +121,9 @@ struct CoreStatus: Codable {
     var conflict: String? = nil
     var warning: String? = nil
     var error: String? = nil
+    /// この iPhone が選んだ出口と、使える出口（§25）
+    var exit: NodeStatusSnapshot.Exit? = nil
+    var exits: [String]? = nil
 }
 
 /// core.NodeStatus：すべてのネットワークの状態（拡張の "status"、mobile.NodeStatus）。
@@ -282,6 +287,14 @@ enum Core {
     }
 
     /// 端末に中継を任せるか（§23）。
+    /// 端末を出口にするか（§25）。
+    static func adminExit(name: String, on: Bool, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminExit(dir(net), name, on, $0) })
+    }
+
+    /// この iPhone が使う出口（VPN がオフのとき。name が空ならやめる、§25）。
+    static func setExit(_ net: String, name: String) throws { try run { NmeshSetExit(dir, net, name, $0) } }
+
     static func adminRelay(name: String, on: Bool, net: String? = nil) throws -> AdminResult {
         try decode(AdminResult.self, call { NmeshAdminRelay(dir(net), name, on, $0) })
     }

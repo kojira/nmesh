@@ -200,6 +200,15 @@ func SetNetworkEnabled(stateDir, id string, on bool) error {
 	return core.SetEnabled(core.NetDir(stateDir, id), on)
 }
 
+// SetExit は、この iPhone が使う出口を決める（name が空ならやめる、DESIGN §25）。id は出口のあるネットワーク。
+// 名簿には書かない（この端末の、そのネットワークの config.json の exit）。動いていれば止めずに反映する。
+func SetExit(stateDir, id, name string) error {
+	if n := liveNode(); n != nil {
+		return n.SetExit(id, name)
+	}
+	return core.SetExit(stateDir, id, name, "packetflow")
+}
+
 // ErrTooManyNetworks は、オンのネットワークが MaxEnabledNetworks を超えるとき。
 var ErrTooManyNetworks error = tooManyNetworks{}
 
@@ -413,6 +422,11 @@ func AdminReach(stateDir, name, reach string) (string, error) {
 // AdminRelay は、端末 name に中継を任せるか（名簿の relay、nmesh admin relay、DESIGN §23）を変える。
 func AdminRelay(stateDir, name string, on bool) (string, error) {
 	return toJSON(core.AdminRelay(stateDir, name, on))
+}
+
+// AdminExit は、端末を出口にするか（DESIGN §25）。Mac・Linux だけが出口になる。
+func AdminExit(stateDir, name string, on bool) (string, error) {
+	return toJSON(core.AdminExit(stateDir, name, on))
 }
 
 func splitNames(s string) []string {

@@ -21,6 +21,7 @@ type reachTun struct {
 	allowed *atomic.Pointer[map[netip.Addr]bool]
 	self    *atomic.Pointer[netip.Addr]
 	routes  *atomic.Pointer[[]netip.Prefix] // 使う側として入れた経路の範囲（§22.2）：送り元がここなら、via から返ってきたもの
+	exit    *atomic.Pointer[netip.Prefix]   // 出口を使っている間の、このネットワークの範囲（§25）：その外の IPv4 の送り元は、出口から返ってきたもの
 	dropped atomic.Uint64                   // 出入口で捨てた数（テストと調べもの用）
 }
 
@@ -68,7 +69,7 @@ func (t *reachTun) Write(bufs [][]byte, offset int) (int, error) {
 	self, haveSelf := t.selfAddr()
 	ok := func(b []byte) bool {
 		src, ok := packetSrc(b[offset:])
-		if !ok || allowed == nil || !(*allowed)[src] && !t.fromRoute(src) {
+		if !ok || allowed == nil || !(*allowed)[src] && !t.fromRoute(src) && !t.fromExit(src) {
 			return false
 		}
 		if haveSelf {
@@ -122,6 +123,15 @@ func packetSrc(p []byte) (netip.Addr, bool) {
 		return netip.AddrFrom16([16]byte(p[8:24])).Unmap(), true
 	}
 	return netip.Addr{}, false
+}
+
+// fromExit は、出口を使っていて、src がこのネットワークの範囲の外の IPv4 か（WireGuard の AllowedIPs の 0.0.0.0/0 は出口の相手だけ、§25）。
+func (t *reachTun) fromExit(src netip.Addr) bool {
+	if t.exit == nil {
+		return false
+	}
+	p := t.exit.Load()
+	return p != nil && src.Is4() && !p.Contains(src)
 }
 
 // fromRoute は、src が使う側として入れた経路の範囲か（WireGuard の AllowedIPs で、via からだけ来る、§22.2）。

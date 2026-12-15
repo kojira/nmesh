@@ -131,6 +131,13 @@ type Mesh struct {
 	routeDial      func(ctx context.Context, network, addr string) (net.Conn, error)         // via: OS でつなぐ（テストで差し替え）
 	viaDeny        func(netip.Addr) bool                                                     // via: つながない宛先（Node：ほかのネットワーク）
 
+	// 出口（§25、exit.go）
+	clientExit *clientExit                  // この端末が使っている出口（m.mu で守る）
+	exitStatus *ExitStatus                  // この端末が選んだ出口の状態
+	exitOffers []string                     // この端末が使える出口の端末の名前
+	exitOn     atomic.Pointer[netip.Prefix] // 出口を使っている間の、このネットワークの範囲（reachTun が、その外の送り元を受ける）
+	onExit     func(bool)                   // 出口を使う・やめる（packetflow：振り分け役が外の宛先をこのネットワークへ）
+
 	// 端末どうしの中継（§23、relay.go）
 	relayPlan   atomic.Pointer[relayPlan]
 	relayHellos map[netip.Addr]*relayHello // 中継役からの知らせ（m.mu で守る）
@@ -841,8 +848,10 @@ func (m *Mesh) reload(ctx context.Context) {
 	}
 	m.kr.update(time.Now(), nil)
 	no := routesOptOut(m.st.Dir)
+	exit := exitChoice(m.st.Dir)
 	m.mu.Lock()
 	m.st.Cfg.NoRoutes = no
+	m.st.Cfg.Exit = exit
 	m.mu.Unlock()
 	m.computeRoutes()
 	m.kickResub()
@@ -1131,6 +1140,9 @@ func (m *Mesh) ipcPeerLocked(p *peer, withEndpoint bool) {
 	for _, rp := range m.routePrefixesLocked(p.pub) {
 		fmt.Fprintf(&b, "allowed_ip=%s\n", rp) // この相手を通す経路（§22.2）
 	}
+	if m.clientExit != nil && m.clientExit.pub == p.pub {
+		b.WriteString("allowed_ip=0.0.0.0/0\n") // 出口（§25）：ほかの相手の /32 と経路の範囲のほうが細かいので、そちらが勝つ
+	}
 	if withEndpoint && p.endpoint.IsValid() {
 		// 住所を変えたら、keepalive を一度止めてまた入れる。WireGuard はそのときすぐ1つ送るので、
 		// 25秒待たずに新しい住所でハンドシェイクが始まる
@@ -1367,6 +1379,8 @@ type Status struct {
 	Warning  string        `json:"warning,omitempty"`  // 動いている間に LAN と重なった、など
 	Error    string        `json:"error,omitempty"`    // 止まった理由
 	Routes   []RouteStatus `json:"routes,omitempty"`   // 経路（§22）
+	Exit     *ExitStatus   `json:"exit,omitempty"`     // この端末が選んだ出口（§25）
+	Exits    []string      `json:"exits,omitempty"`    // この端末が使える出口の端末
 }
 
 // MemStats は Go のメモリの使い方（iOS の拡張は約 50MB までなので見えるようにする）。
@@ -1412,6 +1426,7 @@ func (m *Mesh) snapshot() Status {
 		s.Name = m.roster.Name
 	}
 	s.Routes = m.routeStatus
+	s.Exit, s.Exits = m.exitSnapshotLocked(time.Now()), m.exitOffers
 	for _, e := range m.external {
 		s.External = append(s.External, e.String())
 	}
@@ -1557,7 +1572,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	if err != nil {
 		return err
 	}
-	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP, routes: &m.routeSrc}
+	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP, routes: &m.routeSrc, exit: &m.exitOn}
 	if cfg.Mode != "packetflow" {
 		// 自分が通す経路のパケットを、OS へ渡さずに受ける（§22.3。iOS は通す側にならない）
 		rt := newRouteTun(m, td, cfg.MTU)
@@ -1570,6 +1585,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	m.tunDev = td
 	m.mu.Lock()
 	m.clientRoutes = nil // モードの onClientRoutes に、今の経路を必ず渡す
+	m.clientExit = nil   // 出口も同じ（onExit に必ず渡す）
 	m.mu.Unlock()
 	m.computeRoutes() // モードが用意したもの（tun の名前、名前の問い合わせ）で決め直す
 	if cfg.DNS != "" {

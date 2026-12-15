@@ -64,6 +64,8 @@ func (f *fakeCoreNode) SetEnabled(net string, on bool) error {
 
 func (f *fakeCoreNode) ReloadNetworks() error { f.reloads++; return nil }
 
+func (f *fakeCoreNode) SetExit(net, name string) error { return nil }
+
 // ctl.sock の net：あり・なし・1つだけ・あいまい（DESIGN §21.6）。/networks、/networks/enable、/networks/reload。
 func TestNetworksCtl(t *testing.T) {
 	f := &fakeCoreNode{enabled: map[string]bool{}, nets: []core.NetEntry{

@@ -2728,6 +2728,96 @@
           }
         }
       }
+    },
+    "Can't use this exit node": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出口は使えません"
+          }
+        }
+      }
+    },
+    "Exit node": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口"
+          }
+        }
+      }
+    },
+    "Exit node: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口：%@"
+          }
+        }
+      }
+    },
+    "Exit node: %@ (not connected directly)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口：%@（直接つながっていません）"
+          }
+        }
+      }
+    },
+    "Make exit node": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口にする"
+          }
+        }
+      }
+    },
+    "Members who can reach this device can send their internet traffic (IPv4) through it. Only a Mac or Linux device can be an exit node. It sees where that traffic goes.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末とつながれるメンバーが、インターネットへの通信（IPv4）をこの端末を通して出せます。出口になるのは Mac と Linux だけです。出口の端末は、どこへつないだかを見られます。"
+          }
+        }
+      }
+    },
+    "None": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "なし"
+          }
+        }
+      }
+    },
+    "Not connected directly to %@. Internet traffic is blocked until it connects.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ と直接つながっていません。つながるまで、インターネットへの通信は止めています。"
+          }
+        }
+      }
+    },
+    "Sends this iPhone's internet traffic (IPv4) through that device. IPv6 is blocked while it's on. The exit device sees where your traffic goes.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone のインターネットへの通信（IPv4）を、その端末を通して出します。使っているあいだ IPv6 は止めます。出口の端末は、どこへつないだかを見られます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
