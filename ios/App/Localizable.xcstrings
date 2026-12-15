@@ -666,12 +666,12 @@
         }
       }
     },
-    "Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.": {
+    "Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "既定はオフ。直接つながらない2台が、この端末を通してつながります。中継するのは Mac と Linux だけです。中継する端末は、通る中身を見られます。大事なものは HTTPS で。"
+            "value": "既定はオフ。直接つながらない2台が、この端末を通してつながります。中継するのは Mac と Linux だけです。"
           }
         }
       }
@@ -2779,12 +2779,12 @@
         }
       }
     },
-    "Members who can reach this device can send their internet traffic (IPv4) through it. Only a Mac or Linux device can be an exit node. It sees where that traffic goes.": {
+    "Members who can reach this device can send their internet traffic through it. Only a Mac or Linux device can be an exit node.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この端末とつながれるメンバーが、インターネットへの通信（IPv4）をこの端末を通して出せます。出口になるのは Mac と Linux だけです。出口の端末は、どこへつないだかを見られます。"
+            "value": "この端末とつながれるメンバーが、インターネットへの通信をこの端末を通して出せます。出口になるのは Mac と Linux だけです。"
           }
         }
       }
@@ -2809,12 +2809,12 @@
         }
       }
     },
-    "Sends this iPhone's internet traffic (IPv4) through that device. IPv6 is blocked while it's on. The exit device sees where your traffic goes.": {
+    "Sends this iPhone's internet traffic through that device.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この iPhone のインターネットへの通信（IPv4）を、その端末を通して出します。使っているあいだ IPv6 は止めます。出口の端末は、どこへつないだかを見られます。"
+            "value": "この iPhone のインターネットへの通信を、その端末を通して出します。"
           }
         }
       }

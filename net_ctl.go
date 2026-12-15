@@ -243,7 +243,7 @@ func exitCmd(dir, netSel string, args []string) error {
 	if req.Name == "" {
 		fmt.Println(core.T("出口を使うのをやめました。"))
 	} else {
-		fmt.Printf(core.T("出口 %s を使います（IPv4。出口の端末は、どこへつないだかを見られます）。\n"), req.Name)
+		fmt.Printf(core.T("出口 %s を使います。\n"), req.Name)
 	}
 	return nil
 }

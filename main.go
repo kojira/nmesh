@@ -44,7 +44,7 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   networks routes on|off <ネットワーク>
                                この端末で、そのネットワークの経路（§22、admin route）を使うか
   exit use <端末名> / exit off  この端末の IPv4 の通信を、その出口の端末を通してインターネットへ出す・やめる
-                               （§25、userspace の SOCKS。tun モードでは使えない。出口の端末は、どこへつないだかを見られる）
+                               （§25、userspace の SOCKS。tun モードでは使えない）
   leave                        そのネットワークを抜ける（そのネットワークの鍵も消す）
   admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
                                新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
@@ -54,8 +54,7 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
                                --reach でその端末が話せる相手を絞る（省くと全員）。--admin で管理者としても招待
   admin reach <端末名> <端末名,…|all>
                                その端末が話せる相手を変える
-  admin relay <端末名> on|off   その端末（Mac・Linux）に、直接つながらない2台のあいだを中継させる（既定はオフ、§23）。
-                               中継する端末は、中継する通信の中身を見られる
+  admin relay <端末名> on|off   その端末（Mac・Linux）に、直接つながらない2台のあいだを中継させる（既定はオフ、§23）
   admin exit <端末名> on|off    その端末（Mac・Linux）を出口にする（§25。reach でつながれるメンバーが使える）
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin promote <端末名>        その端末を同じ立場の管理者にする（§24。CA の鍵は渡さない）
@@ -126,7 +125,7 @@ print the list and fail if it is omitted. ping picks the network from the destin
   networks routes on|off <network>
                                whether this device uses that network's routes (§22, admin route)
   exit use <device> / exit off send this device's IPv4 traffic to the internet through that exit device, or stop
-                               (§25, userspace SOCKS; not in tun mode). The exit device sees where your traffic goes
+                               (§25, userspace SOCKS; not in tun mode)
   leave                        leave that network (also deletes this device's key for it)
   admin create <device> [--name network-name] [--cidr range] [--domain mesh]
                                create a new network with new keys, and make yourself admin and member
@@ -137,7 +136,7 @@ print the list and fail if it is omitted. ping picks the network from the destin
   admin reach <device> <device,…|all>
                                change whom that device can talk to
   admin relay <device> on|off  let that device (Mac or Linux) relay between two devices that can't connect directly
-                               (off by default, §23). A relay device can see the traffic it relays
+                               (off by default, §23)
   admin exit <device> on|off   make that device (Mac or Linux) an exit node (§25; members that reach allows can use it)
   admin remove <device>        remove from the member list (rotates the key to a new generation)
   admin promote <device>       make that device an admin with the same rights (§24; the CA key is not shared)

@@ -210,7 +210,7 @@ struct ExitSection: View {
                         .font(.footnote).foregroundColor(.orange)
                 }
             } footer: {
-                Text("Sends this iPhone's internet traffic (IPv4) through that device. IPv6 is blocked while it's on. The exit device sees where your traffic goes.")
+                Text("Sends this iPhone's internet traffic through that device.")
             }
         }
     }

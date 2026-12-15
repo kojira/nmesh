@@ -280,13 +280,13 @@ struct MemberReachView: View {
             Section {
                 Toggle("Relay for other devices", isOn: $relay)
             } footer: {
-                Text("Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.")
+                Text("Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays.")
             }
             // この iPhone は出口にならない（iOS、§25.1）。ほかの iPhone は名簿から分からないので、core が使わない
             if member.pubkey != model.info?.me?.pubkey { Section {
                 Toggle("Make exit node", isOn: $exit)
             } footer: {
-                Text("Members who can reach this device can send their internet traffic (IPv4) through it. Only a Mac or Linux device can be an exit node. It sees where that traffic goes.")
+                Text("Members who can reach this device can send their internet traffic through it. Only a Mac or Linux device can be an exit node.")
             } }
             Section {
                 Toggle("Make admin", isOn: $admin).disabled(lastAdmin)
