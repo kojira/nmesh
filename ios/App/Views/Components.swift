@@ -201,7 +201,7 @@ struct StateDot: View {
     }
     var color: Color {
         switch state {
-        case .direct: return .green
+        case .direct, .relayed: return .green
         case .noDirect: return .orange
         case .trying: return .yellow
         case .offline: return .gray
@@ -213,6 +213,7 @@ extension DeviceRow.State {
     var label: LocalizedStringKey {
         switch self {
         case .direct: return "Direct"
+        case .relayed(let via): return "Relayed (\(via))"
         case .noDirect: return "Can't connect directly"
         case .trying: return "Connecting…"
         case .offline: return "Offline"

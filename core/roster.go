@@ -20,6 +20,8 @@ type Member struct {
 	IP     string `json:"ip"`
 	// Reach は、この端末が話してよい端末の名前（DESIGN §20）。空なら全員。
 	Reach []string `json:"reach,omitempty"`
+	// Relay は、管理者がこの端末に中継を任せたか（DESIGN §23）。iOS（packetflow）の端末では使わない。
+	Relay bool `json:"relay,omitempty"`
 }
 
 // reaches は、この端末の reach が name の端末を許すか（空なら全員）。

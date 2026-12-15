@@ -9,6 +9,8 @@ struct Member: Codable, Hashable, Identifiable {
     let ip: String
     /// 話してよい端末の名前（DESIGN §20）。nil か空なら全員。
     let reach: [String]?
+    /// 管理者が中継を任せたか（DESIGN §23）。Mac・Linux だけが中継する。
+    var relay: Bool? = nil
     var id: String { pubkey }
 }
 
@@ -88,6 +90,8 @@ struct CoreStatus: Codable {
         let pubkey: String
         let state: String
         let state_code: String?
+        /// relayed のとき、中継役の端末の名前（§23）
+        var via: String? = nil
         let endpoint: String?
         let last_handshake: String?
         let rx_bytes: Int64
@@ -257,6 +261,11 @@ enum Core {
 
     static func adminReach(name: String, reach: String, net: String? = nil) throws -> AdminResult {
         try decode(AdminResult.self, call { NmeshAdminReach(dir(net), name, reach, $0) })
+    }
+
+    /// 端末に中継を任せるか（§23）。
+    static func adminRelay(name: String, on: Bool, net: String? = nil) throws -> AdminResult {
+        try decode(AdminResult.self, call { NmeshAdminRelay(dir(net), name, on, $0) })
     }
 
     /// 経路を足す・置き換える（§22）。cidrs・dns・users はカンマ区切り。users が空なら reach が全員の端末。

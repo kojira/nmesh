@@ -7,7 +7,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - 中央サーバーなし。名簿（管理者署名）と接続情報は、エフェメラルの Nostr イベントで、二重に暗号化して受け渡す。
   - 外側の鍵は1分ごとに一方向に進め、内側は使い捨ての鍵どうしで暗号化する。鍵が漏れても、過去のやりとりは読めない。
   - 普段は購読しているだけで、何も送らない。起動したとき、ネットワークが変わったとき、つながらなくなったときだけ問い合わせる。
-- データは WireGuard（wireguard-go）で端末どうし直接。STUN とホールパンチで NAT を越える。中継はしない。
+- データは WireGuard（wireguard-go）で端末どうし直接。STUN とホールパンチで NAT を越える。中継サーバーはない（管理者が選んだメンバーの端末に中継させることはできる、§23）。
 - `nmesh up` の既定は root 不要のユーザー空間モード（SOCKS5、ポート公開、手元のポートからの転送）。`--mode tun` で OS のインターフェースを作る（root が必要）。
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
@@ -125,6 +125,16 @@ nmesh networks routes off home
 ```
 
 経路はネットワークごと。使えない端末のパケットは出入口が捨て、名前の答えも返さない。
+
+### 中継（任意、DESIGN §23）
+
+2台のメンバーが直接つながらないとき（端末どうしを隔てるホテルの Wi-Fi の2台の iPhone など）、管理者が選んだメンバー（Mac・Linux）が、そのあいだを中継できる。既定はオフ。外の中継サーバーは使わない。直接も試し続け、つながればすぐ直接に戻る。
+
+```sh
+nmesh admin relay mac on     # やめるときは off。中継している相手は nmesh status に「中継（mac）」と出る
+```
+
+中継する端末は、中継する通信の中身を見られる。大事なものは TLS（`nmesh serve`）で。
 
 常駐の nmesh は、sudo なしで新しい版に入れ替えられる（DESIGN §18.5）。まず管理者ユーザーで `nmesh service update-key init` を実行して署名の鍵（`~/.config/nmesh/update-key`）を作り、出た公開鍵を root で一度だけ信じさせる（`sudo nmesh service trust-update-key <公開鍵>`、または `sudo nmesh service install --update-key <公開鍵>`）。あとは `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` のあと `nmesh service update ./nmesh-new` で、署名した版を常駐が写し、確かめて入れ替え、起こし直す。90 秒のうちに全部のネットワークが動かない、または新しい版が起動の途中で落ちると、前の版（`/usr/local/bin/nmesh.prev`）に自動で戻す。結果は `nmesh service update-status`。
 

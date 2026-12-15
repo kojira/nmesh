@@ -3,7 +3,16 @@ import SwiftUI
 
 /// 端末の一覧の1行（名簿のメンバーと、core の状態を合わせたもの）。
 struct DeviceRow: Identifiable, Hashable {
-    enum State { case direct, noDirect, trying, offline }
+    enum State: Hashable {
+        case direct, noDirect, trying, offline
+        /// 直接はつながらないが、中継役（名前）を通して届く（§23）
+        case relayed(String)
+        /// 届く（直接か中継）
+        var isUp: Bool {
+            if case .relayed = self { return true }
+            return self == .direct
+        }
+    }
     let member: Member
     let fqdn: String
     let state: State
@@ -223,7 +232,7 @@ final class AppModel: ObservableObject {
     }
 
     private func pingDirectPeers() async {
-        for p in status?.peers ?? [] where p.state_code == "direct" {
+        for p in status?.peers ?? [] where p.state_code == "direct" || p.state_code == "relayed" {
             if let ms = try? await ping(p.ip) { pingMs[p.pubkey] = ms }
         }
     }
@@ -263,6 +272,7 @@ final class AppModel: ObservableObject {
             let state: DeviceRow.State
             switch p?.state_code {
             case "direct": state = .direct
+            case "relayed": state = .relayed(p?.via ?? "")
             case "no_direct": state = .noDirect
             case "trying": state = .trying
             default: state = .offline
@@ -273,7 +283,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var connectedCount: Int { deviceRows.filter { $0.state == .direct }.count }
+    var connectedCount: Int { deviceRows.filter { $0.state.isUp }.count }
 
     // ---- 参加・抜ける ----
 
@@ -392,6 +402,13 @@ final class AppModel: ObservableObject {
     func setReach(_ name: String, reach: String) async throws {
         _ = try Core.adminReach(name: name, reach: reach, net: selected)
         log.append("changed a device's reach")
+        await notifyRosterChanged()
+    }
+
+    /// 端末に中継を任せるか（§23）。
+    func setRelay(_ name: String, on: Bool) async throws {
+        _ = try Core.adminRelay(name: name, on: on, net: selected)
+        log.append("changed a device's relay")
         await notifyRosterChanged()
     }
 

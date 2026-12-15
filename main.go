@@ -52,12 +52,14 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
                                --reach でその端末が話せる相手を絞る（省くと全員）
   admin reach <端末名> <端末名,…|all>
                                その端末が話せる相手を変える
+  admin relay <端末名> on|off   その端末（Mac・Linux）に、直接つながらない2台のあいだを中継させる（既定はオフ、§23）。
+                               中継する端末は、中継する通信の中身を見られる
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
   admin show                   名簿を表示
   admin route add <端末名> <cidr,…> [--dns ts.net,…] [--users 端末名,…]
                                その端末を通して外のネットワーク（tailnet、LAN）へ届く経路を足す（§22）
   admin route rm <端末名>       その端末を通す経路を外す
-                               （add・reach・remove・show・route は、起動中の nmesh があれば ctl.sock で。
+                               （add・reach・relay・remove・show・route は、起動中の nmesh があれば ctl.sock で。
                                 常駐なら admin のユーザーは sudo 不要）
   admin cert <端末名> [--out ディレクトリ]
                                その端末のサーバー証明書と鍵を書き出す（手で写す）
@@ -127,12 +129,14 @@ print the list and fail if it is omitted. ping picks the network from the destin
                                --reach limits whom that device can talk to (omit for everyone)
   admin reach <device> <device,…|all>
                                change whom that device can talk to
+  admin relay <device> on|off  let that device (Mac or Linux) relay between two devices that can't connect directly
+                               (off by default, §23). A relay device can see the traffic it relays
   admin remove <device>        remove from the member list (rotates the key to a new generation)
   admin show                   show the member list
   admin route add <device> <cidr,…> [--dns ts.net,…] [--users device,…]
                                add a route to an outside network (tailnet, LAN) through that device (§22)
   admin route rm <device>      remove the route through that device
-                               (add, reach, remove, show, and route go through ctl.sock if nmesh is running.
+                               (add, reach, relay, remove, show, and route go through ctl.sock if nmesh is running.
                                 For the service, admin users need no sudo)
   admin cert <device> [--out directory]
                                write that device's server certificate and key (copy them by hand)

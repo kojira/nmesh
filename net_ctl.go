@@ -250,6 +250,9 @@ func statusCmd(dir, netSel string) error {
 		me := "-"
 		if x.Me != nil {
 			me = x.Me.Name + " " + x.Me.IP
+			if x.Me.Relay {
+				me += core.T("（中継役）")
+			}
 		}
 		state := core.T("動いています")
 		switch {
@@ -280,7 +283,11 @@ func statusCmd(dir, netSel string) error {
 			}
 		}
 		for _, p := range x.Peers {
-			fmt.Printf("%-16s %-12s %-18s %-30s rx %d / tx %d\n", p.Name, p.IP, core.PeerStateText(p.State), p.Endpoint, p.Rx, p.Tx)
+			state := core.PeerStateText(p.State)
+			if p.StateCode == "relayed" && p.Via != "" {
+				state = fmt.Sprintf(core.T("中継（%s）"), p.Via)
+			}
+			fmt.Printf("%-16s %-12s %-18s %-30s rx %d / tx %d\n", p.Name, p.IP, state, p.Endpoint, p.Rx, p.Tx)
 		}
 	}
 	return nil

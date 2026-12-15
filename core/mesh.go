@@ -128,6 +128,12 @@ type Mesh struct {
 	routeResolve   func(ctx context.Context, name string) ([]netip.Addr, error)              // via: 名前を引く（テストで差し替え）
 	routeDial      func(ctx context.Context, network, addr string) (net.Conn, error)         // via: OS でつなぐ（テストで差し替え）
 	viaDeny        func(netip.Addr) bool                                                     // via: つながない宛先（Node：ほかのネットワーク）
+
+	// 端末どうしの中継（§23、relay.go）
+	relayPlan   atomic.Pointer[relayPlan]
+	relayHellos map[netip.Addr]*relayHello // 中継役からの知らせ（m.mu で守る）
+	relayOut    func([]byte)               // WireGuard へパケットを入れる（中継役が送り直す。packetflow では nil）
+	relayTun    *relayTun
 }
 
 const punchMagic = "NMSHPNCH"
@@ -1207,7 +1213,8 @@ type PeerStatus struct {
 	IP        string `json:"ip"`
 	Pubkey    string `json:"pubkey"`
 	State     string `json:"state"`
-	StateCode string `json:"state_code"` // 画面向け：direct / no_direct / trying / waiting（State の訳語に左右されない）
+	StateCode string `json:"state_code"`    // 画面向け：direct / relayed / no_direct / trying / waiting（State の訳語に左右されない）
+	Via       string `json:"via,omitempty"` // relayed のとき、中継役の端末の名前（§23）
 	Endpoint  string `json:"endpoint,omitempty"`
 	Handshake string `json:"last_handshake,omitempty"`
 	PunchRx   int    `json:"punch_rx"`
@@ -1285,14 +1292,18 @@ func (m *Mesh) snapshot() Status {
 	for _, e := range m.external {
 		s.External = append(s.External, e.String())
 	}
+	plan := m.relayPlan.Load()
 	for _, p := range m.peers {
 		ps := PeerStatus{Name: p.name, IP: p.ip.String(), Pubkey: p.pub, Rx: p.rx, Tx: p.tx, PunchRx: p.punchRx, Cands: len(p.cands)}
 		now := time.Now()
 		switch {
-		case p.wgPub == "":
-			ps.State, ps.StateCode = T("告知待ち"), "waiting"
 		case m.liveLocked(p, now):
 			ps.State, ps.StateCode = T("接続中"), "direct"
+		case plan != nil && plan.viaName[p.ip] != "":
+			// 直接はつながらないが、中継役を通して届く（§23）
+			ps.State, ps.StateCode, ps.Via = T("中継"), "relayed", plan.viaName[p.ip]
+		case p.wgPub == "":
+			ps.State, ps.StateCode = T("告知待ち"), "waiting"
 		case !p.handshake.IsZero() && now.After(p.punchUntil):
 			// 前はつながっていたが、今は届かない（ネットワークが変わったあとなど）
 			ps.State, ps.StateCode = T("つながらない"), "no_direct"
@@ -1426,8 +1437,13 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	td = &reachTun{Device: td, allowed: &m.allowedIPs, self: &m.selfIP, routes: &m.routeSrc}
 	if cfg.Mode != "packetflow" {
 		// 自分が通す経路のパケットを、OS へ渡さずに受ける（§22.3。iOS は通す側にならない）
-		td = newRouteTun(m, td, cfg.MTU)
+		rt := newRouteTun(m, td, cfg.MTU)
+		m.relayOut = rt.emit // 中継役が送り直すパケットは、netstack の答えと同じ口から WireGuard へ（§23）
+		td = rt
 	}
+	// 端末どうしの中継（§23）：WireGuard のすぐ内側。名簿に中継役がいなければ、そのまま通す
+	m.relayTun = newRelayTun(m, td, cfg.Mode == "packetflow")
+	td = m.relayTun
 	m.tunDev = td
 	m.mu.Lock()
 	m.clientRoutes = nil // モードの onClientRoutes に、今の経路を必ず渡す
@@ -1481,6 +1497,7 @@ func (m *Mesh) Run(ctx context.Context, mk func(m *Mesh, me *Member) (tun.Device
 	}
 	close(m.ready)
 	go m.punchLoop(ctx)
+	go m.relayLoop(ctx)
 
 	refreshExternal := func() {
 		ext := m.stun.query(cfg.Stun, 3*time.Second)

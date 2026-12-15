@@ -395,6 +395,11 @@ func AdminReach(stateDir, name, reach string) (string, error) {
 	return toJSON(core.AdminReach(stateDir, name, splitNames(reach)))
 }
 
+// AdminRelay は、端末 name に中継を任せるか（名簿の relay、nmesh admin relay、DESIGN §23）を変える。
+func AdminRelay(stateDir, name string, on bool) (string, error) {
+	return toJSON(core.AdminRelay(stateDir, name, on))
+}
+
 func splitNames(s string) []string {
 	if s == "" {
 		return nil

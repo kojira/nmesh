@@ -339,10 +339,10 @@ struct DeviceRowView: View {
                     Text(row.member.ip)
                     Text("·")
                     Text(row.state.label)
-                    if row.state == .direct, let ping {
+                    if row.state.isUp, let ping {
                         Text("·")
                         Text("\(Int(ping.rounded())) ms")
-                    } else if row.state != .direct, let seen = row.lastSeen {
+                    } else if !row.state.isUp, let seen = row.lastSeen {
                         Text("·")
                         Text(relative(seen))
                     }

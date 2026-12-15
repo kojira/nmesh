@@ -7,7 +7,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - No central server. The member list (signed by the admin) and connection info are exchanged as ephemeral Nostr events, encrypted twice.
   - The outer key moves forward one way every minute, and the inner layer is encrypted between one-time keys. Even if a key leaks, past exchanges can't be read.
   - Normally it only subscribes and sends nothing. It queries only when it starts, when the network changes, and when a connection is lost.
-- Data goes directly between devices over WireGuard (wireguard-go). STUN and hole punching get through NAT. Nothing is relayed.
+- Data goes directly between devices over WireGuard (wireguard-go). STUN and hole punching get through NAT. There are no relay servers; optionally, the admin can let chosen member devices relay (§23).
 - `nmesh up` defaults to a userspace mode that needs no root (SOCKS5, exposing ports, forwarding from local ports). `--mode tun` creates an OS interface (root required).
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
@@ -125,6 +125,16 @@ nmesh networks routes off home
 ```
 
 Routes are per network. The gateway drops packets from devices that may not use the route, and doesn't answer their name lookups.
+
+### Relay (optional, DESIGN §23)
+
+When two members can't connect directly (two iPhones on hotel Wi-Fi that isolates clients, for example), a member the admin chose (Mac or Linux) can relay between them. It is off by default; there are no outside relay servers. Direct paths are still tried and used as soon as they come up.
+
+```sh
+nmesh admin relay mac on     # off to stop. nmesh status shows "Relayed (mac)" for relayed peers
+```
+
+A relay device can see the traffic it relays; use TLS (`nmesh serve`) for anything sensitive.
 
 The nmesh service can be swapped to a new version without sudo (DESIGN §18.5). First, as an admin user, run `nmesh service update-key init` to create the signing key (`~/.config/nmesh/update-key`), and have root trust the printed public key once (`sudo nmesh service trust-update-key <public key>`, or `sudo nmesh service install --update-key <public key>`). After that, `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` and then `nmesh service update ./nmesh-new`: the service copies the signed version, checks it, swaps it in, and restarts. If not all networks are running within 90 seconds, or the new version crashes while starting, it rolls back to the previous version (`/usr/local/bin/nmesh.prev`) automatically. The result is in `nmesh service update-status`.
 
