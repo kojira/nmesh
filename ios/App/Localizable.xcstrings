@@ -636,6 +636,16 @@
         }
       }
     },
+    "Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定はオフ。直接つながらない2台が、この端末を通してつながります。中継するのは Mac と Linux だけです。中継する端末は、通る中身を見られます。大事なものは HTTPS で。"
+          }
+        }
+      }
+    },
     "Offline": {
       "localizations": {
         "ja": {
@@ -726,12 +736,42 @@
         }
       }
     },
+    "Relay for other devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの端末を中継する"
+          }
+        }
+      }
+    },
+    "Relayed (%@)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中継（%@）"
+          }
+        }
+      }
+    },
     "Relays": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "リレー"
+          }
+        }
+      }
+    },
+    "Relays for other devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの端末を中継する"
           }
         }
       }

@@ -73,7 +73,7 @@ func ApplyLang(dir string) {
 }
 
 // peerStates は status.json の相手の状態（State）の文言。CLI は、デーモンの言語で書かれた State を自分の言語で出す。
-var peerStates = []string{"告知待ち", "接続中", "つながらない", "直接接続できません", "接続を試行中"}
+var peerStates = []string{"告知待ち", "接続中", "つながらない", "直接接続できません", "接続を試行中", "中継"}
 
 // PeerStateText は、デーモンが書いた相手の状態 s（日本語か英語）を、今の言語にする。知らない文言はそのまま。
 func PeerStateText(s string) string {

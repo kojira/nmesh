@@ -86,6 +86,9 @@ struct AdminView: View {
                                         if let reach = m.reach, !reach.isEmpty {
                                             Text("Can reach: \(reach.joined(separator: ", "))").font(.footnote).foregroundColor(.secondary)
                                         }
+                                        if m.relay == true {
+                                            Text("Relays for other devices").font(.footnote).foregroundColor(.secondary)
+                                        }
                                     }
                                 }
                                 Button("Remove", role: .destructive) { removing = m }
@@ -223,12 +226,14 @@ struct MemberReachView: View {
     @EnvironmentObject var model: AppModel
     let member: Member
     @State private var selection: ReachSelection
+    @State private var relay: Bool
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
     init(member: Member) {
         self.member = member
         _selection = State(initialValue: ReachSelection(reach: member.reach))
+        _relay = State(initialValue: member.relay == true)
     }
 
     private var candidates: [String] {
@@ -243,8 +248,13 @@ struct MemberReachView: View {
             }
             ReachSection(selection: $selection, candidates: candidates)
             Section {
+                Toggle("Relay for other devices", isOn: $relay)
+            } footer: {
+                Text("Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.")
+            }
+            Section {
                 Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
-                    .disabled(!selection.isValid || selection == ReachSelection(reach: member.reach))
+                    .disabled(!selection.isValid || (selection == ReachSelection(reach: member.reach) && relay == (member.relay == true)))
             }
             if let error { Section { ErrorText(title: "Couldn't change the device", detail: error) } }
         }
@@ -254,7 +264,12 @@ struct MemberReachView: View {
 
     private func save() async {
         do {
-            try await model.setReach(member.name, reach: selection.coreValue(candidates: candidates))
+            if selection != ReachSelection(reach: member.reach) {
+                try await model.setReach(member.name, reach: selection.coreValue(candidates: candidates))
+            }
+            if relay != (member.relay == true) {
+                try await model.setRelay(member.name, on: relay)
+            }
             error = nil
             dismiss()
         } catch {

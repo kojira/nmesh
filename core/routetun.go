@@ -75,6 +75,10 @@ func (t *routeTun) pump() {
 	for {
 		k, err := t.Device.Read(bufs, sizes, off)
 		for i := 0; i < k; i++ {
+			if isRelayProto(bufs[i][off : off+sizes[i]]) {
+				t.dropped.Add(1) // 中継のプロトコル（§23）は OS からは受けない。中継役が送り直す分は emit から入る
+				continue
+			}
 			p := append([]byte(nil), bufs[i][off:off+sizes[i]]...)
 			select {
 			case t.in <- p:

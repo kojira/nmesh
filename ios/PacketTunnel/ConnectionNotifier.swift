@@ -46,7 +46,7 @@ final class ConnectionNotifier: @unchecked Sendable {
             seen.insert(net.network)
             var watch = watches[net.network] ?? ConnectionWatch()
             watch.scope = net.network
-            let peers = (net.peers ?? []).map { ConnectionWatch.Peer(id: $0.pubkey, name: $0.name, connected: $0.state_code == "direct") }
+            let peers = (net.peers ?? []).map { ConnectionWatch.Peer(id: $0.pubkey, name: $0.name, connected: $0.state_code == "direct" || $0.state_code == "relayed") }
             let out = watch.update(peers, now: Date(), online: online,
                                    notifyDisconnected: NotificationSettings.disconnected, notifyConnected: NotificationSettings.connected)
             watches[net.network] = watch

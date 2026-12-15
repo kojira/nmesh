@@ -757,7 +757,7 @@ func (n *Node) Networks() []NetEntry {
 		list[i].Running = x.Running
 		list[i].Conflict = x.Conflict
 		for _, p := range x.Peers {
-			if p.StateCode == "direct" {
+			if p.StateCode == "direct" || p.StateCode == "relayed" {
 				list[i].Peers++
 			}
 		}

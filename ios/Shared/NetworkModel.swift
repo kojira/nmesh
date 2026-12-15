@@ -16,6 +16,8 @@ struct NodeStatusSnapshot: Codable, Equatable {
         let pubkey: String
         let state: String
         let state_code: String?
+        /// relayed のとき、中継役の端末の名前（§23）
+        var via: String? = nil
         let endpoint: String?
         let last_handshake: String?
         let rx_bytes: Int64
@@ -168,7 +170,7 @@ struct NetworkRow: Equatable, Identifiable {
             let st = byID[e.id]
             let peers = st?.peers ?? []
             let devices = peers.isEmpty ? max(0, (e.members ?? 0) - 1) : peers.count
-            let online = peers.filter { $0.state_code == "direct" }.count
+            let online = peers.filter { $0.state_code == "direct" || $0.state_code == "relayed" }.count
             let problem = [st?.conflict, e.conflict, st?.error, st?.warning].compactMap { $0 }.first { !$0.isEmpty }
             return NetworkRow(id: e.id, name: st?.displayName ?? e.displayName, domain: e.domain ?? st?.domain ?? "",
                               enabled: e.enabled, running: st?.running ?? e.running ?? false, devices: devices, online: online,
