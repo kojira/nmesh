@@ -29,20 +29,41 @@ type viaRoute struct {
 type viaTable struct {
 	self   netip.Addr
 	routes []viaRoute
+	// 出口（§25）：自分が出口のとき、このネットワークの範囲と、使ってよい端末のメッシュ IP
+	mesh      netip.Prefix
+	exitUsers map[netip.Addr]bool
 }
 
-// allowsFlow は、src から dst へ、自分が通してよいか（dst がどれかの経路の範囲で、src がその経路を使える）。
-func (v *viaTable) allowsFlow(src, dst netip.Addr) bool {
+// active は、自分が通すものがあるか（経路か出口）。
+func (v *viaTable) active() bool { return v != nil && (len(v.routes) > 0 || len(v.exitUsers) > 0) }
+
+// inRoute は、dst が自分の経路のどれかの範囲か。
+func (v *viaTable) inRoute(dst netip.Addr) bool {
 	for _, r := range v.routes {
-		if r.users[src] && slices.ContainsFunc(r.prefixes, func(p netip.Prefix) bool { return p.Contains(dst) }) {
+		if slices.ContainsFunc(r.prefixes, func(p netip.Prefix) bool { return p.Contains(dst) }) {
 			return true
 		}
 	}
 	return false
 }
 
+// allowsFlow は、src から dst へ、自分が通してよいか：dst がどれかの経路の範囲で、src がその経路を使える。
+// または、自分が出口で、src が出口を使え、dst が出口のつないでよい宛先（自分の経路の範囲は経路の決まりだけ、§25）。
+func (v *viaTable) allowsFlow(src, dst netip.Addr) bool {
+	for _, r := range v.routes {
+		if r.users[src] && slices.ContainsFunc(r.prefixes, func(p netip.Prefix) bool { return p.Contains(dst) }) {
+			return true
+		}
+	}
+	return v.exitUsers[src] && exitDstAllowed(dst) && !v.mesh.Contains(dst) && !v.inRoute(dst)
+}
+
 // claims は、dst が自分の経路の範囲か（名前の問い合わせ：dns のある経路があり、dst が自分の IP の UDP 53）。
+// 自分が出口なら、このネットワークの範囲の外の宛先も全部（使えない端末のものは take が捨てる）。
 func (v *viaTable) claims(dst netip.Addr, udp53 bool) bool {
+	if len(v.exitUsers) > 0 && v.mesh.IsValid() && !v.mesh.Contains(dst) {
+		return true
+	}
 	for _, r := range v.routes {
 		if udp53 && dst == v.self && len(r.dns) > 0 {
 			return true
@@ -109,6 +130,7 @@ func (m *Mesh) computeRoutes() {
 	filter := m.routeFilter
 	tunMode := m.st.Cfg.Mode == "tun"
 	tunName := m.tunName
+	mode := m.st.Cfg.Mode
 	m.mu.Unlock()
 
 	vt := &viaTable{}
@@ -116,6 +138,17 @@ func (m *Mesh) computeRoutes() {
 	var stats []RouteStatus
 	if r != nil && me != nil {
 		vt.self, _ = netip.ParseAddr(me.IP)
+		vt.mesh, _ = netip.ParsePrefix(r.CIDR)
+		if me.Exit && exitCapable(mode) && vt.mesh.IsValid() {
+			vt.exitUsers = map[netip.Addr]bool{}
+			for j := range r.Members {
+				if u := &r.Members[j]; exitUser(me, u) {
+					if a, err := netip.ParseAddr(u.IP); err == nil {
+						vt.exitUsers[a] = true
+					}
+				}
+			}
+		}
 		for i := range r.Routes {
 			rt := &r.Routes[i]
 			via := r.byName(rt.Via)
@@ -220,6 +253,7 @@ func (m *Mesh) computeRoutes() {
 			hook(active)
 		}
 	}
+	m.computeExit()
 }
 
 func sameClientRoutes(a, b []clientRoute) bool {

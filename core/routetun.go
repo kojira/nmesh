@@ -138,7 +138,7 @@ func (t *routeTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 
 func (t *routeTun) Write(bufs [][]byte, offset int) (int, error) {
 	vt := t.m.viaRoutes.Load()
-	if vt == nil || len(vt.routes) == 0 {
+	if !vt.active() {
 		return t.Device.Write(bufs, offset)
 	}
 	var keep [][]byte
@@ -177,7 +177,7 @@ func (t *routeTun) take(vt *viaTable, p []byte) bool {
 	if !vt.claims(dst, udp53) {
 		return false
 	}
-	if dst == vt.self {
+	if dst == vt.self && udp53 {
 		// 経路の名前の問い合わせ（使えない端末には何も返さない）
 		if vt.anyUser(src) {
 			pkt := append([]byte(nil), p...)
@@ -187,8 +187,8 @@ func (t *routeTun) take(vt *viaTable, p []byte) bool {
 		}
 		return true
 	}
-	if !vt.allowsFlow(src, dst) || t.m.viaBlocked(dst) {
-		t.dropped.Add(1)
+	if !vt.allowsFlow(src, dst) || t.m.viaBlocked(dst) || p[9] != 6 && p[9] != 17 && !vt.inRoute(dst) {
+		t.dropped.Add(1) // 出口（§25）は ICMP などを扱わない（netstack に答えさせない）
 		return true
 	}
 	st, ep := t.stack()

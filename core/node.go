@@ -106,7 +106,7 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 					return true
 				}
 			}
-			return false
+			return n.exitDNSFor(name) != nil // 出口を通して引く名前（§25）
 		}
 	}
 	// 先に全部を確かめる（ネットワークが1つだけなら、今までどおりここでエラーを返す）
@@ -647,6 +647,29 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 	return nil, netip.Addr{}, ambiguousHostError{fmt.Errorf(T("%s は %d つのネットワークにあります（端末名.ドメイン で指定してください）"), host, len(hits))}
 }
 
+// exitDNSFor は、name を出口を通して引くなら、出口を使っているネットワーク（どのドメインでも、経路の名前でもないとき、§25）。
+func (n *Node) exitDNSFor(name string) *Mesh {
+	m := n.exitRun()
+	if m == nil || name == "" {
+		return nil
+	}
+	for _, r := range n.runs() {
+		r.m.mu.Lock()
+		dom := ""
+		if r.m.roster != nil {
+			dom = strings.ToLower(r.m.roster.Domain)
+		}
+		r.m.mu.Unlock()
+		if dom != "" && (name == dom || strings.HasSuffix(name, "."+dom)) {
+			return nil
+		}
+		if _, ok := r.m.routeDNSFor(name); ok {
+			return nil
+		}
+	}
+	return m
+}
+
 // ---- 端末に1つの DNS（§21.3） ----
 
 // dnsAnswer は、問い合わせの名前の末尾で、そのネットワークの名簿を引く。どのドメインでもなければ REFUSED。
@@ -670,6 +693,10 @@ func (n *Node) dnsAnswer(req *dns.Msg) *dns.Msg {
 			if via, ok := r.m.routeDNSFor(name); ok {
 				return r.m.forwardRouteDNS(via, req)
 			}
+		}
+		// 出口を使っているなら、ほかの名前は出口を通して引く（§25）
+		if m := n.exitDNSFor(name); m != nil {
+			return m.exitDNS(req)
 		}
 	}
 	resp := new(dns.Msg)
@@ -733,8 +760,12 @@ func (n *Node) socksPick(host string) (netip.Addr, func(context.Context, netip.A
 	if err != nil {
 		if errors.As(err, new(ambiguousHostError)) {
 			n.logf("SOCKS: %v", err)
+			return netip.Addr{}, nil, false
 		}
-		return netip.Addr{}, nil, false
+		// 出口（§25）：メッシュとその経路の外の宛先は、出口を使っているネットワークへ
+		if m, ip, err = n.exitRoute(host); err != nil {
+			return netip.Addr{}, nil, false
+		}
 	}
 	m.mu.Lock()
 	dial := m.dialFn
@@ -910,6 +941,7 @@ func (n *Node) packetflowMode(m *Mesh, me *Member) (tun.Device, error) {
 		}
 		n.router.SetRoutes(id, ps)
 	}
+	m.onExit = func(on bool) { n.router.SetExit(id, on) }
 	m.mu.Unlock()
 	m.pingFn = func(ctx context.Context, dst netip.Addr) (time.Duration, error) { return t.Ping(ctx, self, dst) }
 	m.logf(T("packetflow: %s（経路 %s、DNS %s で *.%s）"), me.IP, cidr, TunnelDNSIP, domain)

@@ -81,6 +81,10 @@ struct VPNCard: View {
                         Text("\(model.networks.filter(\.enabled).count) of \(model.networks.count) networks on")
                             .font(.subheadline).foregroundColor(.secondary)
                     }
+                    if let e = model.exitInUse {
+                        Text(e.connected ? "Exit node: \(e.name)" : "Exit node: \(e.name) (not connected directly)")
+                            .font(.subheadline).foregroundColor(e.connected ? .secondary : .orange)
+                    }
                 }
             }
         }
@@ -127,6 +131,7 @@ struct SingleNetworkView: View {
                 Section { ErrorText(title: "This network isn't running", detail: p) }
             }
             DevicesSection()
+            if let net = model.selected { ExitSection(net: net) }
         }
         .listStyle(.insetGrouped)
         .refreshable { await model.refresh() }
@@ -176,6 +181,36 @@ struct DevicesSection: View {
         } footer: {
             if let me = model.info?.me {
                 Text("This device: \(me.name) · \(me.ip)")
+            }
+        }
+    }
+}
+
+/// この iPhone が使う出口（§25）：なし か、管理者が出口にした端末。名簿には書かない。
+/// 使える出口がなく、選んでもいなければ出さない。
+struct ExitSection: View {
+    let net: String
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let st = model.status?.network == net ? model.status : nil
+        let exits = st?.exits ?? []
+        let chosen = st?.exit
+        if !exits.isEmpty || chosen != nil {
+            Section {
+                Picker("Exit node", selection: Binding(get: { chosen?.name ?? "" }, set: { name in Task { await model.useExit(net, name: name) } })) {
+                    Text("None").tag("")
+                    ForEach(exits, id: \.self) { Text(verbatim: $0).tag($0) }
+                    if let c = chosen?.name, !exits.contains(c) { Text(verbatim: c).tag(c) }
+                }
+                if let p = chosen?.problem, !p.isEmpty {
+                    ErrorText(title: "Can't use this exit node", detail: p)
+                } else if let c = chosen, !c.connected {
+                    Text("Not connected directly to \(c.name). Internet traffic is blocked until it connects.")
+                        .font(.footnote).foregroundColor(.orange)
+                }
+            } footer: {
+                Text("Sends this iPhone's internet traffic (IPv4) through that device. IPv6 is blocked while it's on. The exit device sees where your traffic goes.")
             }
         }
     }
@@ -276,6 +311,7 @@ struct NetworkDetailView: View {
                     Section { CAGuideCard(net: net) }
                 }
                 DevicesSection()
+                ExitSection(net: net)
                 Section {
                     if model.isAdmin {
                         NavigationLink(destination: AdminView(embedded: true)) { Label("Manage this network", systemImage: "person.badge.key") }
@@ -334,7 +370,14 @@ struct DeviceRowView: View {
         HStack(spacing: 12) {
             StateDot(state: row.state)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.member.name).font(.body.weight(.semibold))
+                HStack(spacing: 6) {
+                    Text(row.member.name).font(.body.weight(.semibold))
+                    if row.member.exit == true {
+                        Text("Exit node").font(.caption2.weight(.semibold)).foregroundColor(.secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.5)))
+                    }
+                }
                 HStack(spacing: 4) {
                     Text(row.member.ip)
                     Text("·")

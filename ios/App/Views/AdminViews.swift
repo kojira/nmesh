@@ -88,6 +88,9 @@ struct AdminView: View {
                                         if m.relay == true {
                                             Text("Relays for other devices").font(.footnote).foregroundColor(.secondary)
                                         }
+                                        if m.exit == true {
+                                            Text("Exit node").font(.footnote).foregroundColor(.secondary)
+                                        }
                                     }
                                 }
                                 Button("Remove", role: .destructive) { removing = m }
@@ -246,6 +249,7 @@ struct MemberReachView: View {
     let isAdmin: Bool
     @State private var selection: ReachSelection
     @State private var relay: Bool
+    @State private var exit: Bool
     @State private var admin: Bool
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
@@ -255,6 +259,7 @@ struct MemberReachView: View {
         self.isAdmin = isAdmin
         _selection = State(initialValue: ReachSelection(reach: member.reach))
         _relay = State(initialValue: member.relay == true)
+        _exit = State(initialValue: member.exit == true)
         _admin = State(initialValue: isAdmin)
     }
 
@@ -277,6 +282,12 @@ struct MemberReachView: View {
             } footer: {
                 Text("Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.")
             }
+            // この iPhone は出口にならない（iOS、§25.1）。ほかの iPhone は名簿から分からないので、core が使わない
+            if member.pubkey != model.info?.me?.pubkey { Section {
+                Toggle("Make exit node", isOn: $exit)
+            } footer: {
+                Text("Members who can reach this device can send their internet traffic (IPv4) through it. Only a Mac or Linux device can be an exit node. It sees where that traffic goes.")
+            } }
             Section {
                 Toggle("Make admin", isOn: $admin).disabled(lastAdmin)
             } footer: {
@@ -288,7 +299,7 @@ struct MemberReachView: View {
             }
             Section {
                 Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
-                    .disabled(!selection.isValid || (selection == ReachSelection(reach: member.reach) && relay == (member.relay == true) && admin == isAdmin))
+                    .disabled(!selection.isValid || (selection == ReachSelection(reach: member.reach) && relay == (member.relay == true) && exit == (member.exit == true) && admin == isAdmin))
             }
             if let error { Section { ErrorText(title: "Couldn't change the device", detail: error) } }
         }
@@ -303,6 +314,9 @@ struct MemberReachView: View {
             }
             if relay != (member.relay == true) {
                 try await model.setRelay(member.name, on: relay)
+            }
+            if exit != (member.exit == true) {
+                try await model.setExitNode(member.name, on: exit)
             }
             if admin != isAdmin {
                 try await model.setAdmin(member.name, on: admin)

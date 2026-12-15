@@ -28,6 +28,13 @@ type coreNode interface {
 	Networks() []core.NetEntry
 	SetEnabled(net string, on bool) error
 	ReloadNetworks() error
+	SetExit(net, name string) error
+}
+
+// exitRequest は /exit の本文（name が空なら出口をやめる、§25）。
+type exitRequest struct {
+	Net  string `json:"net"`
+	Name string `json:"name"`
 }
 
 type netEnableRequest struct {
@@ -100,6 +107,18 @@ func handleCore(mux *http.ServeMux, n coreNode) {
 			return
 		}
 		reply(w, n.SetEnabled(req.Net, req.On))
+	})
+	mux.HandleFunc("/exit", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", http.StatusMethodNotAllowed)
+			return
+		}
+		var req exitRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+			reply(w, errors.New(core.T("本文が不正（{\"net\":…,\"name\":…}）")))
+			return
+		}
+		reply(w, n.SetExit(req.Net, req.Name))
 	})
 	mux.HandleFunc("/networks/reload", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -195,6 +214,40 @@ func networksCmd(dir string, args []string) error {
 	return nil
 }
 
+// exitCmd は nmesh exit use <端末名> | exit off（この端末が使う出口、§25）。起動中の nmesh に ctl.sock で頼む。
+func exitCmd(dir, netSel string, args []string) error {
+	usage := errors.New(core.T("nmesh exit use <端末名> | exit off"))
+	var req exitRequest
+	switch {
+	case len(args) == 2 && args[0] == "use":
+		req = exitRequest{Net: netSel, Name: args[1]}
+	case len(args) == 1 && args[0] == "off":
+		req = exitRequest{Net: netSel}
+	default:
+		return usage
+	}
+	b, _ := json.Marshal(req)
+	resp, err := ctlClient(dir, 20*time.Second).Post("http://nmesh/exit", "application/json", strings.NewReader(string(b)))
+	if err != nil {
+		return errors.New(core.T("起動中の nmesh がありません（nmesh up か nmesh service で起動してください）"))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return errors.New(core.T("起動中のデーモンは前の版です。再起動すると反映します。"))
+	}
+	var out networksResponse
+	json.NewDecoder(resp.Body).Decode(&out)
+	if out.Error != "" {
+		return errors.New(out.Error)
+	}
+	if req.Name == "" {
+		fmt.Println(core.T("出口を使うのをやめました。"))
+	} else {
+		fmt.Printf(core.T("出口 %s を使います（IPv4。出口の端末は、どこへつないだかを見られます）。\n"), req.Name)
+	}
+	return nil
+}
+
 func printNetworks(l []core.NetEntry) {
 	if len(l) == 0 {
 		fmt.Println(core.T("（ネットワークはありません。nmesh join か nmesh admin create で）"))
@@ -253,6 +306,9 @@ func statusCmd(dir, netSel string) error {
 			if x.Me.Relay {
 				me += core.T("（中継役）")
 			}
+			if x.Me.Exit {
+				me += core.T("（出口）")
+			}
 		}
 		state := core.T("動いています")
 		switch {
@@ -280,6 +336,19 @@ func statusCmd(dir, netSel string) error {
 			}
 			for _, k := range rt.Skipped {
 				fmt.Printf(core.T("※ 経路を入れていません（%s を通す）: %s\n"), rt.Via, k)
+			}
+		}
+		if len(x.Exits) > 0 {
+			fmt.Printf(core.T("使える出口: %s\n"), strings.Join(x.Exits, ", "))
+		}
+		if e := x.Exit; e != nil {
+			switch {
+			case e.Problem != "":
+				fmt.Printf(core.T("出口: %s（使えません: %s）\n"), e.Name, e.Problem)
+			case !e.Connected:
+				fmt.Printf(core.T("出口: %s（直接つながっていません。外へは出られません）\n"), e.Name)
+			default:
+				fmt.Printf(core.T("出口: %s（IPv4 を通しています）\n"), e.Name)
 			}
 		}
 		for _, p := range x.Peers {

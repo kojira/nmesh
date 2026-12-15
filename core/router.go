@@ -35,6 +35,8 @@ type Router struct {
 	logf      func(string, ...any)
 	// slowDNS は、その問い合わせを別に答えるか（経路の名前、§22.2）。NewRouter のあとで決める
 	slowDNS func(pkt []byte) bool
+	// exit は、どのネットワークの範囲にも経路にも入らない IPv4 を渡すネットワーク（出口、§25）。空なら捨てる
+	exit string
 }
 
 type route struct {
@@ -77,11 +79,26 @@ func (r *Router) SetRoutes(id string, ps []netip.Prefix) {
 	}
 }
 
+// SetExit は、どのネットワークにも入らない IPv4 を、ネットワーク id（出口を使うネットワーク）へ渡すか（§25）。
+// on が false なら、id が今の出口のときだけやめる。
+func (r *Router) SetExit(id string, on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if on {
+		r.exit = id
+	} else if r.exit == id {
+		r.exit = ""
+	}
+}
+
 // Remove はネットワーク id の経路を外す。
 func (r *Router) Remove(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.removeLocked(id)
+	if r.exit == id {
+		r.exit = ""
+	}
 }
 
 func (r *Router) removeLocked(id string) {
@@ -155,6 +172,15 @@ func (r *Router) Inject(pkt []byte) error {
 		if r.routes[i].pfx.Contains(dst) || slices.ContainsFunc(r.routes[i].extra, func(p netip.Prefix) bool { return p.Contains(dst) }) {
 			hit = &r.routes[i]
 			break
+		}
+	}
+	if hit == nil && r.exit != "" && dst.Is4() {
+		// 出口（§25）：IPv4 だけ。IPv6 は捨てる（外へ漏らさない）
+		for i := range r.routes {
+			if r.routes[i].id == r.exit {
+				hit = &r.routes[i]
+				break
+			}
 		}
 	}
 	var t *PacketTun

@@ -46,6 +46,7 @@ type Config struct {
 	CIDR     string `json:"cidr,omitempty"`      // 参加の前に分かった範囲（招待の cidr）。名簿が来るまでのぶつかりの検査に使う
 	Domain   string `json:"domain,omitempty"`    // 同じく、招待の domain
 	NoRoutes bool   `json:"no_routes,omitempty"` // この端末では、名簿の経路（§22）を使わない
+	Exit     string `json:"exit,omitempty"`      // この端末が使う出口の端末の名前（§25）。空なら使わない。名簿には書かない
 }
 
 // deviceFields は端末に1つの項目（一番上の config.json、§21.6）。ほかはネットワークの config.json。

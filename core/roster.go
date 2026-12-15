@@ -22,6 +22,8 @@ type Member struct {
 	Reach []string `json:"reach,omitempty"`
 	// Relay は、管理者がこの端末に中継を任せたか（DESIGN §23）。iOS（packetflow）の端末では使わない。
 	Relay bool `json:"relay,omitempty"`
+	// Exit は、管理者がこの端末を出口にしたか（DESIGN §25）。iOS（packetflow）の端末では使わない。
+	Exit bool `json:"exit,omitempty"`
 }
 
 // reaches は、この端末の reach が name の端末を許すか（空なら全員）。

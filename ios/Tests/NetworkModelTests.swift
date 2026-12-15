@@ -73,6 +73,23 @@ final class NetworkModelTests: XCTestCase {
         XCTAssertEqual(TunnelPlan(NodeStatusSnapshot.decode(nodeJSON)).matchDomains, ["mesh", "work.mesh"])
     }
 
+    func testTunnelPlanExit() throws {
+        // 出口（§25）：使っている（active）ときだけ exit を立てる（設定は 0.0.0.0/0、IPv6 は捨てる、DNS は全部の名前）。
+        // 直接つながっていなくても立てる（core が捨てるので、外へ漏れない）。使えない（problem）ときは立てない
+        func json(_ exit: String) -> String {
+            """
+            {"dns_ip":"198.18.0.53","networks":[{"network":"aaaa","me":{"pubkey":"p","name":"iphone","ip":"10.77.0.3"},
+             "cidr":"10.77.0.0/16","domain":"mesh","enabled":true,"running":true,"exits":["server"]\(exit)}]}
+            """
+        }
+        XCTAssertNil(TunnelPlan(NodeStatusSnapshot.decode(json(""))).exit)
+        XCTAssertEqual(TunnelPlan(NodeStatusSnapshot.decode(json(#","exit":{"name":"server","active":true,"connected":false}"#))).exit, "server")
+        XCTAssertNil(TunnelPlan(NodeStatusSnapshot.decode(json(#","exit":{"name":"server","active":false,"connected":false,"problem":"x"}"#))).exit)
+        let plan = TunnelPlan(NodeStatusSnapshot.decode(json(#","exit":{"name":"server","active":true,"connected":true}"#)))
+        XCTAssertEqual(plan.matchDomains, ["mesh"])
+        XCTAssertEqual(NodeStatusSnapshot.decode(json(""))?.networkList.first?.exits, ["server"])
+    }
+
     func testRouteFormValidation() {
         XCTAssertEqual(RouteForm.split(" 100.64.0.0/10, 192.168.1.0/24 ,"), ["100.64.0.0/10", "192.168.1.0/24"])
         var f = RouteForm(via: "", cidrs: "100.64.0.0/10", dns: "", users: [])

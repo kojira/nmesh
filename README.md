@@ -136,6 +136,19 @@ nmesh admin relay mac on     # off to stop. nmesh status shows "Relayed (mac)" f
 
 A relay device can see the traffic it relays; use TLS (`nmesh serve`) for anything sensitive.
 
+### Exit node (optional, DESIGN §25)
+
+An admin can make a member (Mac or Linux) an exit node. Members that can reach it (reach, §20) can then send their internet traffic (IPv4) out through it, for example from an iPhone on public Wi-Fi through your home connection. Each device chooses for itself; the default is not to use one.
+
+```sh
+nmesh admin exit server on      # off to stop. Shown in admin show and nmesh status
+nmesh exit use server           # on a userspace device: SOCKS and DNS go out through server. nmesh exit off to stop
+```
+
+On the iPhone, choose it under "Exit node" on the network screen. Only IPv4 goes through the exit; IPv6 is blocked and AAAA answers are dropped while it's on, and DNS for non-mesh names goes to a public resolver (1.1.1.1) through the exit. Mesh names and route DNS suffixes resolve as before. If the exit isn't connected directly (relayed, §23, isn't used for it), internet traffic is blocked rather than leaked. Devices running in tun mode (the Mac/Linux service) can't use an exit yet.
+
+The exit device sees where your traffic goes (and anything not encrypted with TLS). It also lets users reach its own LAN, like Tailscale's exit nodes; it never connects to its loopback, link-local or mesh addresses. It forwards in userspace and doesn't change the exit's routing or firewall.
+
 ### More admins (DESIGN §24)
 
 You can make another member device (an iPhone, for example) an admin with the same rights. From that device you can add and remove devices, change reach, routes and relay, and issue invites. Changes made by any admin reach the other admins.

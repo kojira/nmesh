@@ -97,6 +97,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     //   "ping <名前|IP>"        → {"ms":…} か {"error":"…"}（ネットワークは宛先から選ぶ）
     //   "reload [<id>]"         → 管理の操作で変えた名簿と鍵を読み直し、メンバーへ合図（{"ok":true}）
     //   "net-enable <id> on|off"→ ネットワークのオン・オフ（{"ok":true} か {"error":"…"}）。トンネルは止めない
+    //   "exit <id> [<端末名>]"  → この iPhone の出口を使う・やめる（§25、{"ok":true} か {"error":"…"}）
     //   "net-added <id>"        → アプリが参加した・作ったネットワークを起動して、トンネルに足す
     //   "net-leave <id>"        → そのネットワークだけを止めて抜ける（networks/<id>/ を消す）
     //   "signer-start"          → 本人の鍵を取り込んだあと、この iPhone の中の署名役を始める（{"ok":true|false}）
@@ -123,6 +124,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             DispatchQueue.global().async {
                 NmeshReloadNetwork(id)
                 reply(nil)
+            }
+        case "exit" where parts.count >= 2:
+            // "exit <id> <端末名>" で使う、"exit <id>" でやめる（§25）
+            queue.async { [weak self] in
+                var err: NSError?
+                self?.ensureCore()
+                NmeshSetExit(StateDirectory.path, parts[1], parts.count == 3 ? parts[2] : "", &err)
+                self?.logLine("tunnel: exit \(parts.count == 3 ? parts[2] : "off")\(err.map { " (" + $0.localizedDescription + ")" } ?? "")")
+                self?.replanSoon()
+                reply(err)
             }
         case "net-enable" where parts.count == 3:
             queue.async { [weak self] in
@@ -235,7 +246,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func apply(_ plan: TunnelPlan, done: @escaping (Error?) -> Void) {
         applied = plan
         logLine(plan.signerOnly ? "tunnel: settings: signer only" :
-            "tunnel: settings: \(plan.networks.count) network(s) \(plan.addresses.joined(separator: ",")) domains \(plan.matchDomains.joined(separator: ","))")
+            "tunnel: settings: \(plan.networks.count) network(s) \(plan.addresses.joined(separator: ",")) domains \(plan.matchDomains.joined(separator: ","))\(plan.exit.map { " exit " + $0 } ?? "")")
         setTunnelNetworkSettings(Self.settings(for: plan)) { [weak self] error in
             if error != nil { self?.queue.async { self?.applied = nil } } // 次の見直しで、もう一度
             done(error)
@@ -257,11 +268,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // （§21.10。選ばなければ、Go の振り分け役が「送り元の違うパケット」をログに出す）
         let v4 = NEIPv4Settings(addresses: plan.addresses, subnetMasks: plan.addresses.map { _ in "255.255.255.255" })
         v4.includedRoutes = plan.routes.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.mask) }
+        if plan.exit != nil {
+            // 出口（§25）：IPv4 の外の宛先を全部トンネルへ（core が出口へ送る。出口とつながっていなければ捨てる）。
+            // WireGuard・Nostr・STUN の通信は拡張のものなので、トンネルを通らない
+            v4.includedRoutes = [NEIPv4Route.default()]
+        }
         s.ipv4Settings = v4
+        if plan.exit != nil {
+            // IPv6 は出口を通さない。既定の経路をトンネルへ入れて、core が捨てる（外へ漏らさない）
+            let v6 = NEIPv6Settings(addresses: ["fd00:6e6d:6573:6800::1"], networkPrefixLengths: [128])
+            v6.includedRoutes = [NEIPv6Route.default()]
+            s.ipv6Settings = v6
+        }
         if let dnsIP = plan.dnsIP {
-            // DNS は範囲によらない決まったアドレス（198.18.0.53、§21.3）。オンのネットワークのドメインだけ
+            // DNS は範囲によらない決まったアドレス（198.18.0.53、§21.3）。オンのネットワークのドメインだけ。
+            // 出口を使うときは全部の名前（matchDomains を空に）
             let dns = NEDNSSettings(servers: [dnsIP])
-            dns.matchDomains = plan.matchDomains
+            dns.matchDomains = plan.exit != nil ? [""] : plan.matchDomains
             s.dnsSettings = dns
         }
         return s

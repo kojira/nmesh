@@ -249,6 +249,29 @@ func AdminRelay(dir, name string, on bool) (*AdminResult, error) {
 	return adminPublish(st, r)
 }
 
+// AdminExit は端末 name を出口にするか（名簿の exit、§25）を変える。
+// メンバーは変わらないので、ネットワーク鍵の世代は変えない。iOS の端末にも付けられるが、その端末は出口にならない。
+func AdminExit(dir, name string, on bool) (*AdminResult, error) {
+	dir, err := netDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := loadState(dir)
+	if err != nil {
+		return nil, err
+	}
+	r, err := loadAdminRoster(dir)
+	if err != nil {
+		return nil, err
+	}
+	mem := r.byName(name)
+	if mem == nil {
+		return nil, fmt.Errorf(T("見つかりません: %s"), name)
+	}
+	mem.Exit = on
+	return adminPublish(st, r)
+}
+
 // parseOnOff は on|off。
 func parseOnOff(s string) (bool, error) {
 	switch strings.ToLower(s) {
@@ -526,7 +549,7 @@ func AdminRun(dir string, args []string) (*AdminResult, error) {
 		return nil, err
 	}
 	if len(args) == 0 {
-		return nil, errors.New("nmesh admin add|reach|relay|remove|promote|demote|show")
+		return nil, errors.New("nmesh admin add|reach|relay|exit|remove|promote|demote|show")
 	}
 	if _, err := loadState(dir); err != nil {
 		return nil, err
@@ -559,6 +582,15 @@ func AdminRun(dir string, args []string) (*AdminResult, error) {
 			return nil, err
 		}
 		return AdminRelay(dir, args[1], on)
+	case "exit":
+		if len(args) != 3 {
+			return nil, errors.New(T("nmesh admin exit <端末名> on|off"))
+		}
+		on, err := parseOnOff(args[2])
+		if err != nil {
+			return nil, err
+		}
+		return AdminExit(dir, args[1], on)
 	case "remove":
 		if len(args) != 2 {
 			return nil, errors.New(T("nmesh admin remove <端末名>"))
@@ -605,6 +637,9 @@ func PrintAdminResult(sub string, res *AdminResult) {
 			if x.Relay {
 				relay = T("  中継: する")
 			}
+			if x.Exit {
+				relay += T("  出口: する")
+			}
 			fmt.Printf(T("  %-16s %-14s %s  届く先: %s\n"), x.Name, x.IP, Npub(x.Pubkey), reach+relay)
 		}
 		for _, rt := range r.Routes {
@@ -635,7 +670,7 @@ func PrintAdminResult(sub string, res *AdminResult) {
 // show と cert 以外が成功したら、使う側が起動中のデーモンへ知らせる。
 func Admin(dir string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("nmesh admin create|add|reach|relay|remove|promote|demote|show|cert")
+		return errors.New("nmesh admin create|add|reach|relay|exit|remove|promote|demote|show|cert")
 	}
 	if _, err := Migrate(dir); err != nil {
 		return err
