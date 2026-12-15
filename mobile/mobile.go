@@ -390,6 +390,21 @@ func AdminAdd(stateDir, pubkey, name, reach string) (string, error) {
 	return toJSON(core.AdminAdd(stateDir, pubkey, name, splitNames(reach)))
 }
 
+// AdminAddAsAdmin は AdminAdd と同じだが、その端末を管理者にもする（nmesh admin add --admin、DESIGN §24）。
+func AdminAddAsAdmin(stateDir, pubkey, name, reach string) (string, error) {
+	return toJSON(core.AdminAddAsAdmin(stateDir, pubkey, name, splitNames(reach)))
+}
+
+// AdminPromote は、メンバー name を管理者にする（nmesh admin promote、DESIGN §24）。
+func AdminPromote(stateDir, name string) (string, error) {
+	return toJSON(core.AdminPromote(stateDir, name))
+}
+
+// AdminDemote は、管理者 name をふつうのメンバーに戻す（nmesh admin demote、DESIGN §24）。
+func AdminDemote(stateDir, name string) (string, error) {
+	return toJSON(core.AdminDemote(stateDir, name))
+}
+
 // AdminReach は端末 name の reach を変える（nmesh admin reach）。reach が空なら全員。
 func AdminReach(stateDir, name, reach string) (string, error) {
 	return toJSON(core.AdminReach(stateDir, name, splitNames(reach)))

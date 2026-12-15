@@ -303,6 +303,16 @@ func TestDescribeCA(t *testing.T) {
 	if info, _ := DescribeCA(noDev, r); info.AdminDevice != "mac-old" {
 		t.Fatal(info.AdminDevice)
 	}
+	// 管理者が2人：Admins[0] ではなく、名簿の ca_holder の端末（§24）
+	r.Admins = []string{"bb", "aa"}
+	r.Members = append(r.Members, Member{Pubkey: "bb", Name: "phone", IP: "10.77.0.2"})
+	if info, _ := DescribeCA(noDev, r); info.AdminDevice != "" {
+		t.Fatal("ca_holder がないのに決めた:", info.AdminDevice)
+	}
+	r.CAHolder = "aa"
+	if info, _ := DescribeCA(noDev, r); info.AdminDevice != "mac-old" {
+		t.Fatal(info.AdminDevice)
+	}
 }
 
 func TestCAInitNamesAdminDevice(t *testing.T) {

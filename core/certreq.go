@@ -239,34 +239,26 @@ func (m *Mesh) requestCert(ctx context.Context, r *Roster, me *Member) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, a := range r.Admins {
-		m.mu.Lock()
-		adm := r.member(a)
-		ok := adm != nil && adm.Pubkey != me.Pubkey && m.allowsLocked(adm)
-		m.mu.Unlock()
-		if !ok {
-			continue
-		}
-		ip, err := netip.ParseAddr(adm.IP)
-		if err != nil {
-			continue
-		}
-		certPEM, err := postCSR(ctx, dial, netip.AddrPortFrom(ip, certReqPort), csrPEM)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", adm.Name, err))
-			continue
-		}
-		if err := checkIssuedCert(r, me, key, certPEM, time.Now()); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", adm.Name, err))
-			continue
-		}
-		return writeCertPair(m.st.Dir, certPEM, keyPEM)
+	// 頼む先は、CA の鍵を持つ端末だけ（ほかの管理者は CA の鍵を持たない、§24）
+	m.mu.Lock()
+	adm := r.member(r.caHolder())
+	ok := adm != nil && adm.Pubkey != me.Pubkey && m.allowsLocked(adm)
+	m.mu.Unlock()
+	if !ok {
+		return errors.New(T("CA の鍵を持つ端末へ頼めません（名簿にないか、reach が許さない）"))
 	}
-	if len(errs) == 0 {
-		return errors.New(T("頼める管理者の端末がありません"))
+	ip, err := netip.ParseAddr(adm.IP)
+	if err != nil {
+		return err
 	}
-	return errors.Join(errs...)
+	certPEM, err := postCSR(ctx, dial, netip.AddrPortFrom(ip, certReqPort), csrPEM)
+	if err != nil {
+		return fmt.Errorf("%s: %w", adm.Name, err)
+	}
+	if err := checkIssuedCert(r, me, key, certPEM, time.Now()); err != nil {
+		return fmt.Errorf("%s: %w", adm.Name, err)
+	}
+	return writeCertPair(m.st.Dir, certPEM, keyPEM)
 }
 
 // checkIssuedCert は、受けた証明書が名簿の CA から出た、自分の名前と IP 向けの、key の公開鍵のものか確かめる。

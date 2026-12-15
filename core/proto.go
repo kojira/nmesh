@@ -45,9 +45,12 @@ type respBody struct {
 	WG     string       `json:"wg"`
 	Cands  []string     `json:"c"`
 	Roster *nostr.Event `json:"roster,omitempty"`
-	NetKey *chainState  `json:"nk,omitempty"`
-	E2     string       `json:"e2"` // 折り返し用の使い捨て公開鍵
-	TS     int64        `json:"ts"`
+	// Chain は、管理者が変わった名簿（古い順、相手の版より新しいもの）。相手が今の名簿の署名者をまだ信じていなくても、
+	// 順にたどって受け付けられるように付ける（§24）。前の版の端末は読み飛ばす
+	Chain  []*nostr.Event `json:"chain,omitempty"`
+	NetKey *chainState    `json:"nk,omitempty"`
+	E2     string         `json:"e2"` // 折り返し用の使い捨て公開鍵
+	TS     int64          `json:"ts"`
 }
 
 type finBody struct {

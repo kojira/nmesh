@@ -26,8 +26,15 @@ struct Roster: Codable, Hashable {
     let ca: String?
     /// 経路（§22）。
     let routes: [RosterRoute]?
+    /// CA の鍵を持つ端末の pubkey（§24）。前の名簿にはない。
+    var ca_holder: String? = nil
 
     var memberList: [Member] { members ?? [] }
+    /// CA の鍵を持つ端末の名前（§24）。ca_holder がない前の名簿は、管理者が1人ならその端末。
+    var caHolderName: String? {
+        let h = ca_holder ?? (admins.count == 1 ? admins.first : nil)
+        return memberList.first { $0.pubkey == h }?.name
+    }
     var routeList: [RosterRoute] { routes ?? [] }
     func fqdn(_ name: String) -> String { domain.isEmpty ? name : "\(name).\(domain)" }
 }
@@ -255,8 +262,19 @@ enum Core {
     }
 
     /// reach は話してよい端末の名前をカンマで区切ったもの（空なら全員、§20）。
-    static func adminAdd(pubkey: String, name: String, reach: String = "", net: String? = nil) throws -> AdminResult {
-        try decode(AdminResult.self, call { NmeshAdminAdd(dir(net), pubkey, name, reach, $0) })
+    static func adminAdd(pubkey: String, name: String, reach: String = "", asAdmin: Bool = false, net: String? = nil) throws -> AdminResult {
+        if asAdmin {
+            return try decode(AdminResult.self, call { NmeshAdminAddAsAdmin(dir(net), pubkey, name, reach, $0) })
+        }
+        return try decode(AdminResult.self, call { NmeshAdminAdd(dir(net), pubkey, name, reach, $0) })
+    }
+
+    /// 端末を管理者にする・ふつうのメンバーに戻す（§24）。
+    static func adminSetAdmin(name: String, on: Bool, net: String? = nil) throws -> AdminResult {
+        if on {
+            return try decode(AdminResult.self, call { NmeshAdminPromote(dir(net), name, $0) })
+        }
+        return try decode(AdminResult.self, call { NmeshAdminDemote(dir(net), name, $0) })
     }
 
     static func adminReach(name: String, reach: String, net: String? = nil) throws -> AdminResult {

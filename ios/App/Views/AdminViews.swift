@@ -58,19 +58,18 @@ struct AdminView: View {
                             }
                         } header: {
                             Text("Network certificate")
+                        } footer: {
+                            if let holder = r.caHolderName, r.ca_holder != model.info?.me?.pubkey {
+                                Text("The certificate key stays on \(holder). Certificates are issued there.")
+                            }
                         }
                     }
                     Section {
                         ForEach(r.admins, id: \.self) { hex in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(r.memberList.first { $0.pubkey == hex }?.name ?? shortKey(Core.npub(hex: hex)))
-                                    if hex == model.info?.me?.pubkey {
-                                        Text("This device").font(.footnote).foregroundColor(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Text(shortKey(Core.npub(hex: hex))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+                            if let m = r.memberList.first(where: { $0.pubkey == hex }) {
+                                NavigationLink(destination: MemberReachView(member: m, isAdmin: true)) { adminRow(hex, name: m.name) }
+                            } else {
+                                adminRow(hex, name: nil)
                             }
                         }
                     } header: {
@@ -79,7 +78,7 @@ struct AdminView: View {
                     Section {
                         ForEach(r.memberList.filter { !r.admins.contains($0.pubkey) }) { m in
                             HStack {
-                                NavigationLink(destination: MemberReachView(member: m)) {
+                                NavigationLink(destination: MemberReachView(member: m, isAdmin: false)) {
                                     VStack(alignment: .leading) {
                                         Text(m.name)
                                         Text(verbatim: m.ip).font(.footnote).foregroundColor(.secondary)
@@ -114,6 +113,19 @@ struct AdminView: View {
     }
 
 
+    private func adminRow(_ hex: String, name: String?) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(name ?? shortKey(Core.npub(hex: hex)))
+                if hex == model.info?.me?.pubkey {
+                    Text("This device").font(.footnote).foregroundColor(.secondary)
+                }
+            }
+            Spacer()
+            Text(shortKey(Core.npub(hex: hex))).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+        }
+    }
+
     private func remove(_ m: Member) async {
         do {
             try await model.removeDevice(m.name)
@@ -136,6 +148,7 @@ struct AddDeviceView: View {
     @State private var error: String?
     @State private var share: ShareItem?
     @State private var reach = ReachSelection(reach: nil)
+    @State private var asAdmin = false
 
     var body: some View {
         Form {
@@ -153,7 +166,7 @@ struct AddDeviceView: View {
                     Text("Anyone with this invite can join. Pass it privately.")
                 }
                 Section {
-                    Button("Add another device") { self.result = nil; deviceID = ""; name = ""; reach = ReachSelection(reach: nil) }
+                    Button("Add another device") { self.result = nil; deviceID = ""; name = ""; reach = ReachSelection(reach: nil); asAdmin = false }
                 }
             } else {
                 Section {
@@ -172,6 +185,11 @@ struct AddDeviceView: View {
                 }
                 ReachSection(selection: $reach, candidates: model.roster?.memberList.map(\.name) ?? [])
                 Section {
+                    Toggle("Invite as admin", isOn: $asAdmin)
+                } footer: {
+                    Text("An admin can add and remove devices and change settings, like this device.")
+                }
+                Section {
                     Button { Task { await add() } } label: { Text("Add").bold().frame(maxWidth: .infinity) }
                         .disabled(deviceID.isEmpty || name.isEmpty || !reach.isValid)
                 }
@@ -188,7 +206,7 @@ struct AddDeviceView: View {
         do {
             let devices = model.roster?.memberList.map(\.name) ?? []
             result = try await model.addDevice(pubkey: deviceID, name: name.trimmingCharacters(in: .whitespaces),
-                                               reach: reach.coreValue(candidates: devices))
+                                               reach: reach.coreValue(candidates: devices), asAdmin: asAdmin)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -225,16 +243,23 @@ struct ReachSection: View {
 struct MemberReachView: View {
     @EnvironmentObject var model: AppModel
     let member: Member
+    let isAdmin: Bool
     @State private var selection: ReachSelection
     @State private var relay: Bool
+    @State private var admin: Bool
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(member: Member) {
+    init(member: Member, isAdmin: Bool) {
         self.member = member
+        self.isAdmin = isAdmin
         _selection = State(initialValue: ReachSelection(reach: member.reach))
         _relay = State(initialValue: member.relay == true)
+        _admin = State(initialValue: isAdmin)
     }
+
+    /// 最後の管理者は戻せない（§24）。
+    private var lastAdmin: Bool { isAdmin && (model.roster?.admins.count ?? 0) <= 1 }
 
     private var candidates: [String] {
         (model.roster?.memberList ?? []).map(\.name).filter { $0.lowercased() != member.name.lowercased() }
@@ -253,8 +278,17 @@ struct MemberReachView: View {
                 Text("Off by default. When two devices can't connect directly, they can go through this device. Only a Mac or Linux device relays. It can see the traffic it relays; use HTTPS for anything sensitive.")
             }
             Section {
+                Toggle("Make admin", isOn: $admin).disabled(lastAdmin)
+            } footer: {
+                if lastAdmin {
+                    Text("The last admin can't be made a member.")
+                } else {
+                    Text("An admin can add and remove devices and change settings, like this device.")
+                }
+            }
+            Section {
                 Button { Task { await save() } } label: { Text("Save").bold().frame(maxWidth: .infinity) }
-                    .disabled(!selection.isValid || (selection == ReachSelection(reach: member.reach) && relay == (member.relay == true)))
+                    .disabled(!selection.isValid || (selection == ReachSelection(reach: member.reach) && relay == (member.relay == true) && admin == isAdmin))
             }
             if let error { Section { ErrorText(title: "Couldn't change the device", detail: error) } }
         }
@@ -269,6 +303,9 @@ struct MemberReachView: View {
             }
             if relay != (member.relay == true) {
                 try await model.setRelay(member.name, on: relay)
+            }
+            if admin != isAdmin {
+                try await model.setAdmin(member.name, on: admin)
             }
             error = nil
             dismiss()

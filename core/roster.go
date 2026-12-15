@@ -54,7 +54,27 @@ type Roster struct {
 	CA string `json:"ca,omitempty"`
 	// Routes は、メンバーを通して外のネットワークへ届く経路（DESIGN §22）。省略可。前の版の端末は読み飛ばす
 	Routes []Route `json:"routes,omitempty"`
+	// CAHolder は、CA の秘密鍵を持つ管理者の端末の pubkey（§24）。証明書の更新はこの端末へ頼む。省略可
+	CAHolder string `json:"ca_holder,omitempty"`
 }
+
+// caHolder は、CA の鍵を持つ端末の pubkey（§24）。ca_holder がない名簿（ca_holder を書く前）は、
+// 管理者が1人だけならその端末（それまでは管理者が1人で、その端末が CA を作った）。分からなければ空。
+func (r *Roster) caHolder() string {
+	if r == nil {
+		return ""
+	}
+	if r.CAHolder != "" {
+		return r.CAHolder
+	}
+	if len(r.Admins) == 1 {
+		return r.Admins[0]
+	}
+	return ""
+}
+
+// isAdmin は pub がこの名簿の管理者か。
+func (r *Roster) isAdmin(pub string) bool { return r != nil && slices.Contains(r.Admins, pub) }
 
 func newNetworkID() string {
 	var b [8]byte
