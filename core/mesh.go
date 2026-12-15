@@ -78,6 +78,8 @@ type Mesh struct {
 	mu           sync.Mutex
 	roster       *Roster
 	rosterEv     *nostr.Event
+	chainMu      sync.Mutex // admin-chain.json
+	admins       []string   // 名簿の署名を受け付ける管理者（今の名簿の admins、§24）。はじめは config.json の admins
 	me           *Member
 	peers        map[string]*peer // nostr pubkey -> peer
 	external     []netip.AddrPort
@@ -202,7 +204,7 @@ func newMesh(st *State) *Mesh {
 	m := &Mesh{st: st, peers: map[string]*peer{}, rosterCh: make(chan struct{}, 1), reqCh: make(chan string, 4), resub: make(chan struct{}, 1),
 		netCh: make(chan struct{}, 1), ready: make(chan struct{}), noRouteCh: make(chan netip.AddrPort, 8),
 		reqs: map[string]*pendingReq{}, fins: map[string]*pendingFin{}, seen: map[string]time.Time{}, kr: &keyring{dir: st.Dir},
-		guard: newRelayGuard(nil)}
+		guard: newRelayGuard(nil), admins: slices.Clone(st.Cfg.Admins)}
 	m.bind = &udpBind{}
 	m.stun = newStunClient(m.bind)
 	m.bind.onControl = func(b []byte, from netip.AddrPort) bool {
@@ -240,27 +242,135 @@ func (m *Mesh) loadCachedRoster() {
 	if err := loadJSON(m.rosterPath(), &ev); err != nil {
 		return
 	}
-	if r, err := acceptRoster(&ev, m.st.Cfg.Network, m.st.Cfg.Admins, nil, time.Now()); err == nil {
+	if r, err := acceptRoster(&ev, m.st.Cfg.Network, m.trustedAdmins(), nil, time.Now()); err == nil {
 		m.cachedRoster = true
+		m.followAdmins(r)
 		m.applyRoster(r, &ev)
 	}
 }
 
+// trustedAdmins は、名簿の署名を受け付ける管理者の今の並び（§24）。
+func (m *Mesh) trustedAdmins() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.admins)
+}
+
 // offerRoster は運ばれてきた名簿を検査し、新しければ適用する。
+// 署名できるのは、今の名簿の管理者のだれか（§24）。受け付けたら、次からはその名簿の管理者を信じる。
 func (m *Mesh) offerRoster(ev *nostr.Event) bool {
 	m.mu.Lock()
 	cur := m.roster
+	admins := slices.Clone(m.admins)
 	m.mu.Unlock()
-	r, err := acceptRoster(ev, m.st.Cfg.Network, m.st.Cfg.Admins, cur, time.Now())
+	r, err := acceptRoster(ev, m.st.Cfg.Network, admins, cur, time.Now())
 	if err != nil {
 		if !errors.Is(err, errOldRoster) {
 			m.logf(T("名簿を拒否: %v"), err)
 		}
 		return false
 	}
+	if !slices.Equal(admins, r.Admins) {
+		m.recordAdminChange(r, ev)
+	}
+	m.followAdmins(r)
 	saveJSON(m.rosterPath(), ev, 0600)
+	m.syncAdminRoster(r)
 	m.applyRoster(r, ev)
 	return true
+}
+
+// adminChainEntry は、管理者が変わった名簿の1つ（admin-chain.json、§24）。
+type adminChainEntry struct {
+	Version int64       `json:"version"`
+	Event   nostr.Event `json:"event"`
+}
+
+const (
+	adminChainKeep = 8     // admin-chain.json に残す数
+	adminChainSend = 4     // 1回の答えに付ける数
+	adminChainSize = 16000 // 1回の答えに付ける大きさ（JSON のバイト）。包みの上限（NIP-44 の 64KB）に収める
+)
+
+func (m *Mesh) adminChainPath() string { return filepath.Join(m.st.Dir, "admin-chain.json") }
+
+// recordAdminChange は、管理者が変わった名簿を admin-chain.json に足す（新しいものを adminChainKeep まで）。
+func (m *Mesh) recordAdminChange(r *Roster, ev *nostr.Event) {
+	m.chainMu.Lock()
+	defer m.chainMu.Unlock()
+	var chain []adminChainEntry
+	loadJSON(m.adminChainPath(), &chain)
+	chain = append(chain, adminChainEntry{Version: r.Version, Event: *ev})
+	if len(chain) > adminChainKeep {
+		chain = chain[len(chain)-adminChainKeep:]
+	}
+	saveJSON(m.adminChainPath(), chain, 0600)
+}
+
+// adminChainAfter は、版 rv より新しい、管理者が変わった名簿（古い順、adminChainSend まで）。
+func (m *Mesh) adminChainAfter(rv int64) []*nostr.Event {
+	m.chainMu.Lock()
+	defer m.chainMu.Unlock()
+	var chain []adminChainEntry
+	if loadJSON(m.adminChainPath(), &chain) != nil {
+		return nil
+	}
+	var out []*nostr.Event
+	size := 0
+	for i := range chain {
+		if chain[i].Version <= rv {
+			continue
+		}
+		size += len(chain[i].Event.Content) + 300
+		if len(out) >= adminChainSend || size > adminChainSize {
+			break
+		}
+		out = append(out, &chain[i].Event)
+	}
+	return out
+}
+
+// followAdmins は、受け付けた名簿 r の管理者を、次の名簿の署名者として信じる（config.json の admins にも書く。§24）。
+// 外された管理者の署名は、ここから受け付けない。
+func (m *Mesh) followAdmins(r *Roster) {
+	m.mu.Lock()
+	same := slices.Equal(m.admins, r.Admins)
+	m.admins = slices.Clone(r.Admins)
+	m.mu.Unlock()
+	if same {
+		return
+	}
+	if st, err := loadState(m.st.Dir); err == nil && st.Cfg.Network == r.Network && !slices.Equal(st.Cfg.Admins, r.Admins) {
+		st.Cfg.Admins = slices.Clone(r.Admins)
+		if err := st.saveConfig(); err != nil {
+			m.logf(T("管理者の並びを保存できません: %v"), err)
+		}
+	}
+}
+
+// syncAdminRoster は、この端末が名簿 r の管理者なら、管理者の名簿（admin-roster.json）を r にする
+// （ほかの管理者の変更を、この端末の管理の操作の元にする）。管理者から外れたら消す（§24）。
+func (m *Mesh) syncAdminRoster(r *Roster) {
+	p := adminRosterPath(m.st.Dir)
+	if !r.isAdmin(m.st.Pub) {
+		if _, err := os.Stat(p); err == nil {
+			os.Remove(p)
+			m.logf(T("この端末は管理者から外れました（名簿 v%d）"), r.Version)
+		}
+		return
+	}
+	var have Roster
+	had := loadJSON(p, &have) == nil
+	if had && have.Version >= r.Version {
+		return
+	}
+	if err := saveJSON(p, r, 0600); err != nil {
+		m.logf(T("管理者の名簿を保存できません: %v"), err)
+		return
+	}
+	if !had {
+		m.logf(T("この端末は管理者になりました（名簿 v%d）"), r.Version)
+	}
 }
 
 func (m *Mesh) applyRoster(r *Roster, ev *nostr.Event) {
@@ -353,12 +463,9 @@ func (m *Mesh) canReach(pub string) bool {
 }
 
 func (m *Mesh) isAdmin(pub string) bool {
-	for _, a := range m.st.Cfg.Admins {
-		if a == pub {
-			return true
-		}
-	}
-	return false
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Contains(m.admins, pub)
 }
 
 // ---- 送信 ----
@@ -578,6 +685,10 @@ func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 		roster = m.rosterEv
 	}
 	m.mu.Unlock()
+	var chain []*nostr.Event
+	if roster != nil {
+		chain = m.adminChainAfter(req.RV)
+	}
 	if !m.isMember(to) {
 		return // 待っている間に名簿から外れた
 	}
@@ -592,7 +703,7 @@ func (m *Mesh) sendResp(ctx context.Context, to string, req reqBody, s slot) {
 	}
 	sk2 := nostr.GeneratePrivateKey()
 	pub2, _ := nostr.GetPublicKey(sk2)
-	body := respBody{Type: "resp", Net: m.st.Cfg.Network, Re: req.E, Roster: roster, NetKey: nk, E2: pub2, TS: time.Now().Unix()}
+	body := respBody{Type: "resp", Net: m.st.Cfg.Network, Re: req.E, Roster: roster, Chain: chain, NetKey: nk, E2: pub2, TS: time.Now().Unix()}
 	if reach {
 		// 住所と WireGuard の鍵は、つながってよい相手にだけ渡す
 		body.WG, body.Cands = m.st.WgPub, m.candidates()
@@ -640,6 +751,12 @@ func (m *Mesh) handleResp(ctx context.Context, env envelope, s slot) {
 	m.mu.Unlock()
 	// 名簿（管理者署名）が付いていれば先に適用する。名簿に載っていない人の答えはその後で判定
 	if b.Roster != nil {
+		// 管理者が変わった名簿を古い順にたどってから、今の名簿（§24）
+		for _, ev := range b.Chain {
+			if ev != nil {
+				m.offerRoster(ev)
+			}
+		}
 		m.offerRoster(b.Roster)
 	}
 	if b.NetKey != nil && (m.isAdmin(from) || m.isMember(from)) {
@@ -713,8 +830,14 @@ func (m *Mesh) handlePoke(ctx context.Context, env envelope, s slot) {
 func (m *Mesh) reload(ctx context.Context) {
 	// 名簿を先に適用してから鍵を読む（外した端末へ新しい鍵を渡さないため）
 	var ev nostr.Event
-	if loadJSON(m.rosterPath(), &ev) == nil {
-		m.offerRoster(&ev)
+	if loadJSON(m.rosterPath(), &ev) == nil && !m.offerRoster(&ev) {
+		// 受け付けなかった名簿（管理者から外れたあとに、この端末で署名したものなど）は残さない
+		m.mu.Lock()
+		cur := m.rosterEv
+		m.mu.Unlock()
+		if cur != nil && cur.ID != ev.ID {
+			saveJSON(m.rosterPath(), cur, 0600)
+		}
 	}
 	m.kr.update(time.Now(), nil)
 	no := routesOptOut(m.st.Dir)

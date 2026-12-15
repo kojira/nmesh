@@ -9,6 +9,7 @@
 #   3. アプリを -nmeshAuto 1 で起動して鍵を作らせ、その npub を admin add して、招待をアプリのコンテナへ置く
 #   4. アプリを起動し直す（join → Start）。Mac のメッシュ IP へ ICMP エコーを送らせる
 #   5. アプリが書く debug-status.json を読み、名簿・接続・ping の応答・メモリを表示する
+#   5b. Mac がアプリの端末を管理者にし（admin promote）、アプリに管理者の名簿が届くのを確かめる（§24）
 #   6. core のテストを、シミュレータ用（GOOS=ios）にビルドしてシミュレータの中で動かす
 #   最後に、アプリと Mac の nmesh を止め、シミュレータを終了し、一時ディレクトリを消す。
 #
@@ -151,6 +152,16 @@ footprint_now() {
 sleep "$IDLE"
 report "待機 ${IDLE}秒後"
 footprint_now
+
+# ---- 管理者を増やす（DESIGN §24）：Mac がアプリの端末を管理者にする → アプリの core が管理者の名簿を受け取る ----
+"$TMP/nmesh" --dir "$MAC" admin promote sim1 >/dev/null
+APPNET="$STATE/networks/$MACNET"
+for _ in $(seq 60); do [ -s "$APPNET/admin-roster.json" ] && break; sleep 1; done
+if [ ! -s "$APPNET/admin-roster.json" ]; then
+	echo "失敗: 管理者にしても、アプリに管理者の名簿が届きませんでした" >&2
+	exit 1
+fi
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); n={m["pubkey"]: m["name"] for m in r["members"]}; print("管理者にしました: 名簿 v%s  管理者 %s" % (r["version"], ", ".join(n.get(a, "?") for a in r["admins"])))' "$APPNET/admin-roster.json"
 
 if [ -n "${LOAD:-}" ]; then
 	xcrun simctl terminate "$UDID" "$BUNDLE"

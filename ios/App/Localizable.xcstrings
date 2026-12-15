@@ -173,6 +173,16 @@
         }
       }
     },
+    "An admin can add and remove devices and change settings, like this device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者は、この端末と同じように、端末の追加や削除、設定の変更ができます。"
+          }
+        }
+      }
+    },
     "Camera access is off. Turn it on in Settings › nmesh.": {
       "localizations": {
         "ja": {
@@ -403,6 +413,16 @@
         }
       }
     },
+    "Invite as admin": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者として招待"
+          }
+        }
+      }
+    },
     "IP": {
       "shouldTranslate": false
     },
@@ -502,6 +522,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ログ"
+          }
+        }
+      }
+    },
+    "Make admin": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者にする"
           }
         }
       }
@@ -892,6 +922,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "状態"
+          }
+        }
+      }
+    },
+    "The certificate key stays on %@. Certificates are issued there.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "証明書の鍵は %@ にだけあります。証明書はそこで出します。"
+          }
+        }
+      }
+    },
+    "The last admin can't be made a member.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後の管理者は外せません。"
           }
         }
       }

@@ -47,14 +47,16 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
                                新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
                                （--cidr を省くと 10.64〜10.191 の /16 から、ほかと重ならないものを乱数で）
-  admin add <npub|hex> <端末名> [--reach 端末名,…]
+  admin add <npub|hex> <端末名> [--reach 端末名,…] [--admin]
                                名簿に追加し、招待文字列を表示（鍵を新しい世代に）。
-                               --reach でその端末が話せる相手を絞る（省くと全員）
+                               --reach でその端末が話せる相手を絞る（省くと全員）。--admin で管理者としても招待
   admin reach <端末名> <端末名,…|all>
                                その端末が話せる相手を変える
   admin relay <端末名> on|off   その端末（Mac・Linux）に、直接つながらない2台のあいだを中継させる（既定はオフ、§23）。
                                中継する端末は、中継する通信の中身を見られる
   admin remove <端末名>         名簿から外す（鍵を新しい世代に）
+  admin promote <端末名>        その端末を同じ立場の管理者にする（§24。CA の鍵は渡さない）
+  admin demote <端末名>         管理者からふつうのメンバーに戻す（最後の管理者は戻せない）
   admin show                   名簿を表示
   admin route add <端末名> <cidr,…> [--dns ts.net,…] [--users 端末名,…]
                                その端末を通して外のネットワーク（tailnet、LAN）へ届く経路を足す（§22）
@@ -124,14 +126,16 @@ print the list and fail if it is omitted. ping picks the network from the destin
   admin create <device> [--name network-name] [--cidr range] [--domain mesh]
                                create a new network with new keys, and make yourself admin and member
                                (without --cidr, a random /16 within 10.64–10.191 that overlaps nothing else)
-  admin add <npub|hex> <device> [--reach device,…]
+  admin add <npub|hex> <device> [--reach device,…] [--admin]
                                add to the member list and print an invite (rotates the key to a new generation).
-                               --reach limits whom that device can talk to (omit for everyone)
+                               --reach limits whom that device can talk to (omit for everyone). --admin also makes it an admin
   admin reach <device> <device,…|all>
                                change whom that device can talk to
   admin relay <device> on|off  let that device (Mac or Linux) relay between two devices that can't connect directly
                                (off by default, §23). A relay device can see the traffic it relays
   admin remove <device>        remove from the member list (rotates the key to a new generation)
+  admin promote <device>       make that device an admin with the same rights (§24; the CA key is not shared)
+  admin demote <device>        make an admin a plain member again (the last admin can't be demoted)
   admin show                   show the member list
   admin route add <device> <cidr,…> [--dns ts.net,…] [--users device,…]
                                add a route to an outside network (tailnet, LAN) through that device (§22)

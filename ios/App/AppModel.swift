@@ -391,8 +391,8 @@ final class AppModel: ObservableObject {
         return await added(r)
     }
 
-    func addDevice(pubkey: String, name: String, reach: String) async throws -> AdminResult {
-        let r = try Core.adminAdd(pubkey: pubkey, name: name, reach: reach, net: selected)
+    func addDevice(pubkey: String, name: String, reach: String, asAdmin: Bool = false) async throws -> AdminResult {
+        let r = try Core.adminAdd(pubkey: pubkey, name: name, reach: reach, asAdmin: asAdmin, net: selected)
         log.append("added a device to the roster")
         await notifyRosterChanged()
         return r
@@ -409,6 +409,13 @@ final class AppModel: ObservableObject {
     func setRelay(_ name: String, on: Bool) async throws {
         _ = try Core.adminRelay(name: name, on: on, net: selected)
         log.append("changed a device's relay")
+        await notifyRosterChanged()
+    }
+
+    /// 端末を管理者にする・戻す（§24）。
+    func setAdmin(_ name: String, on: Bool) async throws {
+        _ = try Core.adminSetAdmin(name: name, on: on, net: selected)
+        log.append(on ? "made a device an admin" : "made a device a member")
         await notifyRosterChanged()
     }
 

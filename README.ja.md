@@ -136,6 +136,18 @@ nmesh admin relay mac on     # やめるときは off。中継している相手
 
 中継する端末は、中継する通信の中身を見られる。大事なものは TLS（`nmesh serve`）で。
 
+### 管理者を増やす（DESIGN §24）
+
+ほかのメンバーの端末（iPhone など）を、同じ立場の管理者にできる。その端末からも、端末の追加・削除、届く先、経路、中継、招待ができる。どの管理者の変更も、ほかの管理者に届く。
+
+```sh
+nmesh admin promote iphone          # 管理者にする（iOS は、メンバーの画面の「管理者にする」）
+nmesh admin add <npub> ipad --admin # 管理者として招待（iOS は「管理者として招待」）
+nmesh admin demote iphone           # ふつうのメンバーに戻す（最後の管理者は戻せない）
+```
+
+メッシュの CA の鍵は、作った端末から動かない。証明書はその端末が出す。
+
 常駐の nmesh は、sudo なしで新しい版に入れ替えられる（DESIGN §18.5）。まず管理者ユーザーで `nmesh service update-key init` を実行して署名の鍵（`~/.config/nmesh/update-key`）を作り、出た公開鍵を root で一度だけ信じさせる（`sudo nmesh service trust-update-key <公開鍵>`、または `sudo nmesh service install --update-key <公開鍵>`）。あとは `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` のあと `nmesh service update ./nmesh-new` で、署名した版を常駐が写し、確かめて入れ替え、起こし直す。90 秒のうちに全部のネットワークが動かない、または新しい版が起動の途中で落ちると、前の版（`/usr/local/bin/nmesh.prev`）に自動で戻す。結果は `nmesh service update-status`。
 
 iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`。招待での参加・ネットワークを作る・端末の一覧と ping・管理（追加、reach）・CA の案内・切れたときの通知・いくつものネットワークの一覧・Nostr のNIP-46 署名。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16、§19、§21.13 を参照。アプリの版は `ios/Config.xcconfig`（`MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`）。配る前に `ios/bump-version.sh` で両方上げる。

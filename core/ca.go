@@ -371,6 +371,7 @@ func CAInit(dir string) (*AdminResult, error) {
 		return nil, err
 	}
 	r.CA = string(certPEM)
+	r.CAHolder = st.Pub
 	return adminPublish(st, r)
 }
 
@@ -394,6 +395,11 @@ func AdminCert(dir, name, outDir string) (string, error) {
 	mem := r.byName(name)
 	if mem == nil {
 		return "", fmt.Errorf(T("見つかりません: %s"), name)
+	}
+	if _, err := os.Stat(filepath.Join(dir, caKeyFile)); err != nil {
+		if h := r.member(r.caHolder()); h != nil {
+			return "", fmt.Errorf(T("CA の鍵はこの端末にありません。%s で実行してください"), h.Name)
+		}
 	}
 	c, k, err := issueMemberCert(dir, r, mem, time.Now())
 	if err != nil {
@@ -454,7 +460,7 @@ func caFingerprint(der []byte) (full, short string) {
 }
 
 // DescribeCA は caPEM の CA の要約を作る。作った端末の名前は証明書の OU から読む。
-// OU にない CA（名前を残す前に作ったもの）は、名簿 r の管理者の端末の名前（1つだけのとき）にする。
+// OU にない CA（名前を残す前に作ったもの）は、名簿 r の CA の鍵を持つ端末の名前にする（§24）。
 func DescribeCA(caPEM []byte, r *Roster) (*CAInfo, error) {
 	c, err := parseCertPEM(caPEM)
 	if err != nil {
@@ -471,8 +477,8 @@ func DescribeCA(caPEM []byte, r *Roster) (*CAInfo, error) {
 			info.AdminDevice = d
 		}
 	}
-	if info.AdminDevice == "" && r != nil && len(r.Admins) == 1 {
-		if m := r.member(r.Admins[0]); m != nil {
+	if info.AdminDevice == "" && r != nil {
+		if m := r.member(r.caHolder()); m != nil {
 			info.AdminDevice = m.Name
 		}
 	}

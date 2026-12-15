@@ -299,7 +299,7 @@ struct NetworkDetailView: View {
                 Section {
                     Button("Leave this network", role: .destructive) { confirmLeave = true }
                 } footer: {
-                    if model.isAdmin {
+                    if model.isAdmin && (model.roster?.admins.count ?? 1) <= 1 {
                         Text("Nobody can manage this network after you leave.")
                     }
                 }

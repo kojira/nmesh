@@ -194,9 +194,11 @@ func addGen(kf *keyFile, c chainState, now time.Time) bool {
 // ---- 招待 ----
 
 type invite struct {
-	V      int      `json:"v"`
-	Net    string   `json:"net"`
-	Admin  string   `json:"admin"`
+	V     int    `json:"v"`
+	Net   string `json:"net"`
+	Admin string `json:"admin"`
+	// Admins は、招待を作ったときの管理者の全員（§24）。参加した端末は、この全員の署名を受け付ける。前の版の招待にはない
+	Admins []string `json:"admins,omitempty"`
 	For    string   `json:"for"`
 	Relays []string `json:"relays"`
 	Gen    int      `json:"gen"`

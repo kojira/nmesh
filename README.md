@@ -136,6 +136,18 @@ nmesh admin relay mac on     # off to stop. nmesh status shows "Relayed (mac)" f
 
 A relay device can see the traffic it relays; use TLS (`nmesh serve`) for anything sensitive.
 
+### More admins (DESIGN §24)
+
+You can make another member device (an iPhone, for example) an admin with the same rights. From that device you can add and remove devices, change reach, routes and relay, and issue invites. Changes made by any admin reach the other admins.
+
+```sh
+nmesh admin promote iphone          # make it an admin (iOS: "Make admin" on the member screen)
+nmesh admin add <npub> ipad --admin # invite as admin (iOS: "Invite as admin")
+nmesh admin demote iphone           # back to a plain member (the last admin can't be demoted)
+```
+
+The mesh CA key stays on the device that created it; that device issues certificates.
+
 The nmesh service can be swapped to a new version without sudo (DESIGN §18.5). First, as an admin user, run `nmesh service update-key init` to create the signing key (`~/.config/nmesh/update-key`), and have root trust the printed public key once (`sudo nmesh service trust-update-key <public key>`, or `sudo nmesh service install --update-key <public key>`). After that, `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o nmesh-new .` and then `nmesh service update ./nmesh-new`: the service copies the signed version, checks it, swaps it in, and restarts. If not all networks are running within 90 seconds, or the new version crashes while starting, it rolls back to the previous version (`/usr/local/bin/nmesh.prev`) automatically. The result is in `nmesh service update-status`.
 
 The iOS app (runs the Go core inside a NetworkExtension) is in `ios/`: joining with an invite, creating a network, the device list and ping, management (adding devices, reach), the CA guide, notifications when a connection is lost, the list of several networks, and the Nostr signer. `ios/build-app.sh` builds it for the Simulator. Running it as a VPN requires the paid Apple Developer Program. Even without signing, `ios/sim-test.sh` runs the core inside the app in the Simulator and connects it to nmesh on the Mac for testing. See DESIGN.md §16, §19, §21.13. The app version is in `ios/Config.xcconfig` (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`). Raise both with `ios/bump-version.sh` before distributing.

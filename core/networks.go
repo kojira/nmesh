@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -372,7 +373,13 @@ func JoinNetwork(top, inviteStr string) (string, error) {
 	if len(iv.Relays) > 0 {
 		relays = iv.Relays
 	}
-	cfg := Config{Network: iv.Net, Admins: []string{iv.Admin}, Relays: relays, Stun: defaultStun,
+	admins := []string{iv.Admin}
+	for _, a := range iv.Admins {
+		if len(a) == 64 && !slices.Contains(admins, a) {
+			admins = append(admins, a)
+		}
+	}
+	cfg := Config{Network: iv.Net, Admins: admins, Relays: relays, Stun: defaultStun,
 		ListenPort: allocPort(l), TunName: allocTunName(l), CIDR: iv.CIDR, Domain: iv.Domain}
 	dir, err := makeNetDir(top, iv.Net, keys, cfg)
 	if err != nil {
