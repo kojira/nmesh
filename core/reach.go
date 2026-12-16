@@ -51,6 +51,13 @@ func (t *reachTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 				t.dropped.Add(1)
 				continue
 			}
+			if dst, ok := packetDst(bufs[i][offset : offset+sizes[i]]); ok && dst == self {
+				// 自分宛て（macOS の utun は自分の IP 宛てを OS の中で返さず、tun へ出す）：そのまま OS へ返す
+				if _, err := t.Device.Write([][]byte{bufs[i][:offset+sizes[i]]}, offset); err != nil {
+					t.dropped.Add(1)
+				}
+				continue
+			}
 			if k != i {
 				// バッファは WireGuard の要素と組なので、入れ替えずに中身を写す
 				copy(bufs[k][offset:], bufs[i][offset:offset+sizes[i]])
