@@ -263,3 +263,53 @@ func TestReachThreeNodes(t *testing.T) {
 	ping(phone, friend, false)
 	ping(friend, mac, true)
 }
+
+// macOS の utun は自分の IP 宛てを tun へ出す。reachTun は WireGuard へ送らず、そのまま OS へ返す。
+func TestReachTunHairpinSelf(t *testing.T) {
+	self := netip.MustParseAddr("10.77.0.1")
+	var selfP atomic.Pointer[netip.Addr]
+	selfP.Store(&self)
+	src := &hairpinTun{pkts: [][]byte{hairpinPkt("10.77.0.1", "10.77.0.1"), hairpinPkt("10.77.0.1", "10.77.0.2")}}
+	rt := &reachTun{Device: src, self: &selfP}
+	bufs := [][]byte{make([]byte, 64), make([]byte, 64)}
+	sizes := make([]int, 2)
+	n, err := rt.Read(bufs, sizes, 4)
+	if err != nil || n != 1 || bufs[0][4+19] != 2 {
+		t.Fatal("WireGuard へは他の端末宛てだけ", n, err)
+	}
+	if len(src.wrote) != 1 || src.wrote[0][4+19] != 1 {
+		t.Fatal("自分宛てを OS へ返していない", len(src.wrote))
+	}
+}
+
+func hairpinPkt(src, dst string) []byte {
+	b := make([]byte, 4+20)
+	b[4] = 0x45
+	s, d := netip.MustParseAddr(src).As4(), netip.MustParseAddr(dst).As4()
+	copy(b[4+12:], s[:])
+	copy(b[4+16:], d[:])
+	return b
+}
+
+type hairpinTun struct {
+	tun.Device
+	pkts  [][]byte
+	wrote [][]byte
+}
+
+func (q *hairpinTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+	n := 0
+	for n < len(bufs) && len(q.pkts) > 0 {
+		sizes[n] = copy(bufs[n][offset:], q.pkts[0][offset:])
+		q.pkts = q.pkts[1:]
+		n++
+	}
+	return n, nil
+}
+
+func (q *hairpinTun) Write(bufs [][]byte, offset int) (int, error) {
+	for _, b := range bufs {
+		q.wrote = append(q.wrote, append([]byte(nil), b...))
+	}
+	return len(bufs), nil
+}
