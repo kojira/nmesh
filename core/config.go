@@ -50,7 +50,7 @@ type Config struct {
 }
 
 // deviceFields は端末に1つの項目（一番上の config.json、§21.6）。ほかはネットワークの config.json。
-var deviceFields = []string{"mode", "socks", "dns", "dns_install", "mtu", "lang"}
+var deviceFields = []string{"mode", "socks", "dns", "dns_install", "mtu", "lang", "alert_webhook"}
 
 func (c Config) enabled() bool { return c.Enabled == nil || *c.Enabled }
 

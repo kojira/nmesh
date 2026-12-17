@@ -147,6 +147,30 @@ iPhone は、ネットワークの画面の「出口」で選ぶ。出口を通�
 
 出口の LAN にも届く（Tailscale の出口と同じ）。出口のループバック、リンクローカル、メッシュのアドレスへはつながない。転送は userspace で、出口の経路やファイアウォールは変えない。
 
+### VPN の接続が切れたら知らせる（DESIGN §26）
+
+Mac・Linux の常駐（tun と userspace）は、接続が切れたら webhook（Discord・Slack の incoming webhook）に知らせられる。知らせるのは、つながっていた（直接か中継）相手が2分続けてつながらないとき、その相手がまたつながったとき（何分ぶりか）、この端末自身が2分以上ネットワークから切れていたとき（戻ってから送る）。起動してから一度もつながっていない相手、起動から2分のあいだ、名簿から外れた相手は知らせない。状態が変わるごとに1回だけ。
+
+```sh
+nmesh alert set https://discord.com/api/webhooks/…   # sudo 不要（ctl.sock で）。nmesh status に「通知: オン（ホスト）」
+nmesh alert test                                    # 試しに今送る
+nmesh alert off
+```
+
+URL はこの端末の秘密なので、名簿にも Nostr にも載せず、表示はホストだけ。この端末の一番上の `config.json`（権限 0600）の `"alert_webhook"` に書く。ファイルを直接書き換えてもよい：
+
+| 動かし方 | ファイル |
+|---|---|
+| Mac の常駐 | `/Library/Application Support/nmesh/config.json`（root。`sudo` で） |
+| Linux を root で | `/var/lib/nmesh/config.json` |
+| ユーザーで `nmesh up`（userspace、systemd のユーザーのユニット） | `~/.nmesh/config.json`（または `--dir`・`NMESH_DIR`） |
+
+```json
+{ "mode": "tun", "alert_webhook": "https://hooks.slack.com/services/…" }
+```
+
+デーモンは5秒ほどでファイルの変化に気づく（再起動は要らない）。使える URL は `https://` だけ（テスト用の `http://127.0.0.1` を除く）。本文は `{"content": "...", "text": "..."}` で、デーモンの言語の短い文に、ネットワーク名と端末名が入る。1回の POST は 10 秒で打ち切り、3回まで送り直し、メッシュは止めない。iPhone からは送らない（Mac・Linux の端末から見守る）。
+
 ### 管理者を増やす（DESIGN §24）
 
 ほかのメンバーの端末（iPhone など）を、同じ立場の管理者にできる。その端末からも、端末の追加・削除、届く先、経路、中継、招待ができる。どの管理者の変更も、ほかの管理者に届く。
