@@ -45,6 +45,10 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
                                この端末で、そのネットワークの経路（§22、admin route）を使うか
   exit use <端末名> / exit off  この端末の IPv4 の通信を、その出口の端末を通してインターネットへ出す・やめる
                                （§25、userspace の SOCKS。tun モードでは使えない）
+  alert set <https://…> / alert off / alert test
+                               VPN の接続が切れたら webhook（Discord・Slack）に知らせる・やめる・試しに送る
+                               （§26。Mac・Linux の常駐。この端末の config.json の alert_webhook に書く。
+                                ファイルを直接書き換えてもよい：再起動なしで5秒ほどで反映。iOS は送らない）
   leave                        そのネットワークを抜ける（そのネットワークの鍵も消す）
   admin create <端末名> [--name ネットワーク名] [--cidr 範囲] [--domain mesh]
                                新しいネットワークを、新しい鍵で作り、自分を管理者・メンバーにする
@@ -89,7 +93,7 @@ const usageJA = `nmesh — Nostr で見つけ合う WireGuard メッシュ VPN
   help                         この説明
 
 --dir を省くと: root は /Library/Application Support/nmesh（Linux は /var/lib/nmesh）、
-それ以外は ~/.nmesh。ただし status・ping・serve・admin・networks は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
+それ以外は ~/.nmesh。ただし status・ping・serve・admin・networks・exit・alert は、~/.nmesh がなく常駐の nmesh があれば、そちらを見る。
 
 言語は、NMESH_LANG、LC_ALL、LC_MESSAGES、LANG が "ja" で始まれば日本語、ほかは英語
 （どれもなければ config.json の "lang"。常駐など）。
@@ -126,6 +130,10 @@ print the list and fail if it is omitted. ping picks the network from the destin
                                whether this device uses that network's routes (§22, admin route)
   exit use <device> / exit off send this device's IPv4 traffic to the internet through that exit device, or stop
                                (§25, userspace SOCKS; not in tun mode)
+  alert set <https://…> / alert off / alert test
+                               post to a webhook (Discord, Slack) when the VPN connection drops / stop / send a test
+                               (§26; Mac and Linux daemons. Stored as alert_webhook in this device's config.json,
+                                which you can also edit directly: picked up within about 5 s, no restart. Not on iOS)
   leave                        leave that network (also deletes this device's key for it)
   admin create <device> [--name network-name] [--cidr range] [--domain mesh]
                                create a new network with new keys, and make yourself admin and member
@@ -171,7 +179,7 @@ print the list and fail if it is omitted. ping picks the network from the destin
   help                         this help
 
 Without --dir: /Library/Application Support/nmesh for root (/var/lib/nmesh on Linux),
-~/.nmesh otherwise. But status, ping, serve, admin, and networks use the service's directory when ~/.nmesh does not exist and the nmesh service does.
+~/.nmesh otherwise. But status, ping, serve, admin, networks, exit, and alert use the service's directory when ~/.nmesh does not exist and the nmesh service does.
 
 The language is Japanese if NMESH_LANG, LC_ALL, LC_MESSAGES, or LANG starts with "ja", otherwise English
 ("lang" in config.json when none is set, e.g. for the service).
@@ -195,7 +203,7 @@ func defaultDir() string {
 // 手元の状態ディレクトリ（既定 ~/.nmesh）に鍵がなく、常駐の状態ディレクトリに status.json か ctl.sock があれば、そちらを使う。
 // admin は add|reach|remove|show を ctl.sock で常駐へ頼む（admin_ctl.go）。create と cert は sudo のまま。
 func daemonDir(dir, cmd string) string {
-	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin" && cmd != "networks" && cmd != "exit") {
+	if os.Geteuid() == 0 || (cmd != "status" && cmd != "ping" && cmd != "serve" && cmd != "admin" && cmd != "networks" && cmd != "exit" && cmd != "alert") {
 		return dir
 	}
 	for _, f := range []string{"keys.json", "networks"} {
@@ -300,6 +308,8 @@ func run(dir, netSel string, args []string) error {
 		return networksCmd(dir, args[1:])
 	case "exit":
 		return exitCmd(dir, netSel, args[1:])
+	case "alert":
+		return alertCmd(dir, args[1:])
 	case "leave":
 		d, err := netDir()
 		if err != nil {
@@ -447,6 +457,7 @@ func up(dir string, over []byte) error {
 	handleCore(mux, n)
 	handleServe(mux, n)
 	handleAdmin(mux, n)
+	handleAlert(mux, n)
 	handleUpdate(mux, dir, func() []string {
 		var ids []string
 		for _, e := range n.Networks() {

@@ -278,6 +278,9 @@ func statusCmd(dir, netSel string) error {
 	if time.Since(t) > 30*time.Second {
 		fmt.Printf(core.T("※ 最終更新 %s（デーモンが止まっている可能性）\n"), s.Updated)
 	}
+	if s.Alert != nil && s.Alert.On {
+		fmt.Printf(core.T("通知: オン（%s）\n"), s.Alert.Host)
+	}
 	nets := s.Networks
 	if netSel != "" {
 		// 常駐の状態ディレクトリの networks/ は root だけが読めるので、status.json の一覧から選ぶ

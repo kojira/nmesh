@@ -147,6 +147,30 @@ On the iPhone, choose it under "Exit node" on the network screen. Only IPv4 goes
 
 The exit also lets users reach its own LAN, like Tailscale's exit nodes; it never connects to its loopback, link-local or mesh addresses. It forwards in userspace and doesn't change the exit's routing or firewall.
 
+### Alerts when the VPN connection drops (DESIGN §26)
+
+The Mac/Linux daemon (tun or userspace) can post to a webhook (Discord or Slack incoming webhook) when a connection drops. It alerts when a peer that was connected (direct or relayed) stays disconnected for 2 minutes, when that peer comes back (with how long it was down), and, once it is back online, when this device itself was offline for 2 minutes or more. Nothing is sent for peers never connected since start, during the first 2 minutes after start, or for peers removed from the member list; each state change alerts once.
+
+```sh
+nmesh alert set https://discord.com/api/webhooks/…   # no sudo (through ctl.sock). nmesh status shows "Alert: on (host)"
+nmesh alert test                                    # send a test message now
+nmesh alert off
+```
+
+The URL is a secret of this device: it never goes on the member list or on Nostr, and nmesh shows only its host. It is stored as `"alert_webhook"` in this device's top-level `config.json` (mode 0600), which you can also edit directly:
+
+| Running as | File |
+|---|---|
+| Mac service | `/Library/Application Support/nmesh/config.json` (root; `sudo`) |
+| Linux as root | `/var/lib/nmesh/config.json` |
+| `nmesh up` as a user (userspace, or a systemd user unit) | `~/.nmesh/config.json` (or `--dir` / `NMESH_DIR`) |
+
+```json
+{ "mode": "tun", "alert_webhook": "https://hooks.slack.com/services/…" }
+```
+
+The daemon notices a change to the file within about 5 seconds; no restart is needed. Only `https://` URLs are accepted (plus `http://127.0.0.1` for testing). The body is `{"content": "...", "text": "..."}`, a short message in the daemon's language with the network and device names. Each post times out after 10 s and is retried up to 3 times; it never blocks the mesh. iPhones don't send alerts (watch them from a Mac or Linux device).
+
 ### More admins (DESIGN §24)
 
 You can make another member device (an iPhone, for example) an admin with the same rights. From that device you can add and remove devices, change reach, routes and relay, and issue invites. Changes made by any admin reach the other admins.

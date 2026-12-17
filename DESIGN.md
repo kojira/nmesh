@@ -1408,3 +1408,17 @@ kojira の決定：
 ### 25.7 有効にする
 
 - 管理者が `nmesh admin exit server on`（と `nmesh admin exit mac on`）。使う端末で、iPhone は「出口」で選び、userspace の端末は `nmesh exit use server`。やめるときは「なし」か `nmesh exit off`。
+
+## 26. VPN の接続が切れたときの通知（webhook）
+
+- **どこで**：Mac・Linux の常駐（tun と userspace）の `Node` が5秒ごとに見る（`core/alert.go`）。**iOS では送らない**（iPhone は、Mac や Linux の端末の側から見守る）。
+- **設定は端末ごと**：webhook の URL は秘密なので、名簿にも Nostr にも出さない。端末の一番上の `config.json`（0600）の `alert_webhook`。`nmesh alert set <URL>`・`alert off`・`alert test` は ctl.sock で（sudo 不要）。ファイルを直接書き換えてもよく、デーモンは更新時刻の変化を5秒ごとに見て読み直す（再起動は要らない）。置き場所は Mac の常駐が `/Library/Application Support/nmesh/config.json`、Linux の root が `/var/lib/nmesh/config.json`、ユーザーの `nmesh up` が `~/.nmesh/config.json`。`nmesh status` には「通知: オン（ホスト）」だけを出し、URL の全部は出さない（status.json も同じ）。
+- **URL**：`https://` だけ。テスト用に `http://127.0.0.1` を許す。
+- **知らせるとき**（どれも 2 分、定数）：
+  - つながっていた（直接か中継、§23）相手が、2分続けてつながらない（つなぎ直しでの切れ目は知らせない）。
+  - 知らせた相手が、またつながった（何分ぶりか）。
+  - この端末がネットワークから2分以上切れていた（どのリレーとも、どの相手ともつながらない）。切れているあいだは送れないので、戻ったときに1回。切れているあいだは相手の分は知らせず、戻ってから数え直す。
+  - 知らせない：起動してから一度もつながっていない相手、起動から2分のあいだ、名簿から外れた相手（オフにしたネットワークも）。同じ状態のあいだは1回だけ。
+- **本文**：`{"content": "…", "text": "…"}`（Discord と Slack の incoming webhook にそのまま）。デーモンの言語で短く、ネットワーク名と自分の端末名を入れる（例「nmesh: iphone-air とつながらなくなりました（2分） [ネットワーク home、端末 mac]」「nmesh: iphone-air とまたつながりました（5分ぶり） …」）。
+- **送り方**：別のゴルーチンの待ち行列（あふれたら捨てる）。1回 10 秒で打ち切り、5xx と送れないときは 2・5・15 秒あけて3回まで送り直す（4xx は送り直さない）。メッシュは止めない。ログとエラーに URL はホストしか出さない。
+- **テスト**：`core/alert_test.go`（偽の時計で、2分のしきい値、戻ったとき、短い切れ目、一度もつながっていない相手、起動の猶予、1回だけ、名簿から外れた相手、自分が切れたとき。httptest のサーバーで本文と送り直し、4xx、時間切れ、待たないこと。config.json の読み書きと手で書き換えたとき）、`alert_ctl_test.go`（ctl.sock の口）。

@@ -43,6 +43,9 @@ type Node struct {
 	serveMu sync.Mutex // ServeAdd・ServeRemove を1つずつ
 	adminMu sync.Mutex // Admin を1つずつ
 	netsMu  sync.Mutex // SetEnabled・ReloadNetworks を1つずつ
+
+	alertMu sync.Mutex
+	alert   alertState // 接続が切れたときの通知（alert.go、§26）
 }
 
 // netRun は、動かしている1つのネットワーク。
@@ -147,6 +150,10 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 	}
 	for _, m := range starts {
 		n.run(m)
+	}
+	if n.alertsEnabled() {
+		n.alert.sender = newAlertSender(ctx, n.logf)
+		n.refreshAlertConfig(true)
 	}
 	go n.statusLoop()
 	go func() {
@@ -371,11 +378,12 @@ func (n *Node) Ready() <-chan struct{} { return n.ready }
 
 // NodeStatus は status.json と Node.Status の形（{"networks":[…]}）。
 type NodeStatus struct {
-	Updated  string    `json:"updated"`
-	Mode     string    `json:"mode"`
-	DNSIP    string    `json:"dns_ip,omitempty"` // packetflow: トンネルの中で DNS に答えるアドレス（全部のネットワーク）
-	Networks []Status  `json:"networks"`
-	Mem      *MemStats `json:"mem,omitempty"`
+	Updated  string       `json:"updated"`
+	Mode     string       `json:"mode"`
+	DNSIP    string       `json:"dns_ip,omitempty"` // packetflow: トンネルの中で DNS に答えるアドレス（全部のネットワーク）
+	Networks []Status     `json:"networks"`
+	Mem      *MemStats    `json:"mem,omitempty"`
+	Alert    *AlertStatus `json:"alert,omitempty"` // 接続が切れたときの通知（§26。URL は出さない）
 }
 
 func (n *Node) snapshot() NodeStatus {
@@ -383,6 +391,7 @@ func (n *Node) snapshot() NodeStatus {
 	if n.router != nil {
 		s.DNSIP = TunnelDNSIP.String()
 	}
+	s.Alert = n.alertStatus()
 	list, _ := ListNetworks(n.top)
 	n.mu.Lock()
 	runs := map[string]*netRun{}
@@ -457,6 +466,9 @@ func (n *Node) statusLoop() {
 		}
 		s := n.snapshot()
 		saveJSON(filepath.Join(n.top, "status.json"), s, 0644)
+		if n.alertsEnabled() {
+			n.checkAlerts(time.Now(), s)
+		}
 		for _, x := range s.Networks {
 			if x.Warning != lastWarn[x.Network] && x.Warning != "" {
 				n.logf(T("[%s] 警告: %s"), x.Name, x.Warning)
