@@ -58,6 +58,27 @@ class ModelTest {
     }
 
     @Test
+    fun tunnelPlanWithExit() {
+        val json = """{"dns_ip":"198.18.0.53","networks":[
+          {"network":"aaaa","cidr":"10.77.0.0/16","enabled":true,"running":true,"me":{"pubkey":"p0","name":"phone","ip":"10.77.0.5"},
+           "exit":{"name":"mac","active":true,"connected":false},"exits":["mac","linux"],"peers":[]}]}"""
+        val st = NodeStatus.parse(json)
+        assertEquals(ExitChoice("mac", active = true, connected = false, problem = ""), st.networks[0].exit)
+        assertEquals(listOf("mac", "linux"), st.networks[0].exits)
+        // 出口を使う：IPv4 の既定の経路もトンネルへ（IPv6 は MeshVpnService が ::/0 を入れて core が捨てる）
+        val plan = TunnelPlan.of(st)
+        assertEquals("mac", plan.exit)
+        assertEquals(listOf("10.77.0.0/16", "0.0.0.0/0", "198.18.0.53/32"), plan.routes.map { it.toString() })
+        // 選んだが使えない（problem があり active でない）ときは既定の経路を入れない
+        val notActive = TunnelPlan.of(NodeStatus.parse(json.replace(""""active":true""", """"active":false,"problem":"x"""")))
+        assertEquals("", notActive.exit)
+        assertEquals(listOf("10.77.0.0/16", "198.18.0.53/32"), notActive.routes.map { it.toString() })
+        // 出口がなければ exit と exits は空
+        assertNull(NodeStatus.parse(statusJSON).networks[0].exit)
+        assertEquals(emptyList<String>(), NodeStatus.parse(statusJSON).networks[0].exits)
+    }
+
+    @Test
     fun parseCidrMasksHostBits() {
         assertEquals("10.77.0.0/16", TunnelPlan.parseCidr("10.77.3.4/16").toString())
         assertEquals("10.0.0.0/8", TunnelPlan.parseCidr(" 10.1.2.3/8 ").toString())

@@ -61,4 +61,11 @@
     <string name="open_settings">設定を開く</string>
     <string name="couldnt_save">証明書を保存できませんでした</string>
     <string name="back">戻る</string>
+    <string name="exit_node">出口</string>
+    <string name="none">なし</string>
+    <string name="exit_footer">この端末のインターネットへの通信を、その端末を通して出します。</string>
+    <string name="cant_use_exit">この出口は使えません</string>
+    <string name="exit_not_connected">%1$s と直接つながっていません。つながるまで、インターネットへの通信は止めています。</string>
+    <string name="exit_in_use">出口：%1$s</string>
+    <string name="exit_in_use_not_connected">出口：%1$s（直接つながっていません）</string>
 </resources>

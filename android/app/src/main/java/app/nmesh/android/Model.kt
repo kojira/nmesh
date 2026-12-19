@@ -24,6 +24,9 @@ enum class PeerState { Connected, Relayed, Unreachable, Connecting, Offline;
 
 data class Peer(val name: String, val ip: String, val pubkey: String, val state: PeerState, val via: String)
 
+/** この端末が選んだ出口（core.ExitStatus、DESIGN §25）。active なら外への IPv4 を出口へ送っている。 */
+data class ExitChoice(val name: String, val active: Boolean, val connected: Boolean, val problem: String)
+
 data class NetworkStatus(
     val id: String,
     val name: String,
@@ -38,6 +41,9 @@ data class NetworkStatus(
     /** この端末が使う経路（名簿の routes のうち role が client のものの範囲、DESIGN §22）。 */
     val routeCidrs: List<String>,
     val peers: List<Peer>,
+    /** この端末が選んだ出口と、使える出口の名前（§25）。 */
+    val exit: ExitChoice? = null,
+    val exits: List<String> = emptyList(),
 ) {
     /** トンネルに入れてよい（名簿に自分が載り、WireGuard まで起動し、ぶつかっていない）。iOS の ready と同じ。 */
     val ready: Boolean get() = running && myIP.isNotEmpty() && cidr.isNotEmpty() && conflict.isEmpty()
@@ -82,6 +88,10 @@ data class NodeStatus(val dnsIP: String, val networks: List<NetworkStatus>) {
                 error = n.optString("error"),
                 routeCidrs = routes,
                 peers = peers.sortedBy { it.name },
+                exit = n.optJSONObject("exit")?.let {
+                    ExitChoice(it.optString("name"), it.optBoolean("active"), it.optBoolean("connected"), it.optString("problem"))
+                },
+                exits = n.optJSONArray("exits")?.strings().orEmpty(),
             )
         }
     }
@@ -185,11 +195,13 @@ data class NetEntry(val id: String, val name: String, val myName: String, val my
 /**
  * VpnService.Builder に渡す設定（iOS の TunnelPlan と同じ考え方。DESIGN §27）。
  * アドレスは各ネットワークでの自分の IP（/32）、経路は各ネットワークの範囲と、名簿の経路（§22）の範囲だけ。
- * 既定の経路は入れない（出口ノードはこの版ではしない）。
+ * 出口（§25）を使っているとき（exit）は、IPv4 の既定の経路もトンネルへ（core が出口へ送る。つながっていなければ捨てる）。
+ * IPv6 も既定の経路をトンネルへ入れ、core が捨てる（出口を通らずに外へ漏らさない）。
  * DNS は core のトンネルの DNS（dnsIP、198.18.0.53）だけ。Android の VPN はドメインごとに DNS を分けられないので、
- * 全部の名前がそこへ来る。core がメッシュの名前に答え、ほかの名前は外へ出るネットワークの DNS へ渡す。
+ * 全部の名前がそこへ来る。core がメッシュの名前に答え、ほかの名前は、出口を使っていれば出口の先の 1.1.1.1 へ、
+ * 使っていなければ外へ出るネットワークの DNS へ渡す。
  */
-data class TunnelPlan(val addresses: List<String>, val routes: List<Route>, val dnsIP: String = "") {
+data class TunnelPlan(val addresses: List<String>, val routes: List<Route>, val dnsIP: String = "", val exit: String = "") {
     data class Route(val address: String, val prefix: Int) {
         override fun toString() = "$address/$prefix"
     }
@@ -197,9 +209,13 @@ data class TunnelPlan(val addresses: List<String>, val routes: List<Route>, val 
     val isEmpty: Boolean get() = addresses.isEmpty()
 
     companion object {
+        /** 出口を使うときの IPv6 のアドレス（iOS と同じ。ULA で、core は IPv6 を全部捨てる）。 */
+        const val EXIT_V6_ADDRESS = "fd00:6e6d:6573:6800::1"
+
         fun of(st: NodeStatus): TunnelPlan {
             val addrs = mutableListOf<String>()
             val routes = mutableListOf<Route>()
+            var exit = ""
             for (n in st.networks) {
                 if (!n.ready || !n.enabled) continue
                 val own = parseCidr(n.cidr) ?: continue
@@ -207,14 +223,16 @@ data class TunnelPlan(val addresses: List<String>, val routes: List<Route>, val 
                 if (own !in routes) routes += own
                 for (c in n.routeCidrs) {
                     val r = parseCidr(c) ?: continue
-                    if (r.prefix > 0 && r !in routes) routes += r // 既定の経路（/0）は入れない
+                    if (r.prefix > 0 && r !in routes) routes += r // 既定の経路（/0）は出口のときだけ
                 }
+                if (exit.isEmpty() && n.exit?.active == true) exit = n.exit.name
             }
             if (addrs.isEmpty()) return TunnelPlan(emptyList(), emptyList())
+            if (exit.isNotEmpty()) routes += Route("0.0.0.0", 0)
             // トンネルの DNS のアドレスへの経路（/32）。メッシュの範囲には入らない（198.18.0.0/15）
             val dns = parseCidr("${st.dnsIP}/32")
             if (dns != null && dns !in routes) routes += dns
-            return TunnelPlan(addrs, routes, if (dns != null) st.dnsIP else "")
+            return TunnelPlan(addrs, routes, if (dns != null) st.dnsIP else "", exit)
         }
 
         /** "10.77.1.2/16" → 10.77.0.0/16（ホスト部を落とす。Builder.addRoute はホスト部があると受け付けない）。IPv4 だけ。 */

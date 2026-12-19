@@ -84,6 +84,14 @@ class AppState(private val context: Context) {
         }.also { refresh() }
     }
 
+    /** 出口を使う・やめる（name が空ならやめる）。VPN の経路は MeshVpnService が次の見直しで変える（すぐ見直させる）。 */
+    suspend fun useExit(id: String, name: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Core.setExit(context, id, name) }.also {
+            MeshVpnService.networksChanged(context)
+            refresh()
+        }
+    }
+
     suspend fun leave(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching { Core.leave(context, id) }.also {
             if (it.isSuccess && Core.networks(context).isEmpty()) MeshVpnService.stop(context)

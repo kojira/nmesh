@@ -12,7 +12,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
 - iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・ブラウザ向けの NIP-46 署名（§19）。
-- Android アプリ（VpnService）。招待で参加し、VPN のオン/オフ、端末の一覧、メッシュの名前と経路、ブラウザでネットワークの証明書を信頼する手順（§27）。
+- Android アプリ（VpnService）。招待で参加し、VPN のオン/オフ、端末の一覧、メッシュの名前と経路、出口、ブラウザでネットワークの証明書を信頼する手順（§27）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
