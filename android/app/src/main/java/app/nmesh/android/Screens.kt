@@ -27,6 +27,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -74,8 +78,9 @@ fun AppScreen(state: AppState, onConnect: () -> Unit, onDisconnect: () -> Unit) 
     val pending = state.pendingInvite
     if (state.current == null || pending != null) {
         JoinScreen(state, canCancel = state.current != null, onJoined = onConnect)
-    } else {
-        HomeScreen(state, phase, onConnect, onDisconnect)
+    } else when (state.page) {
+        Page.CAGuide -> CAGuideScreen(state)
+        Page.Home -> HomeScreen(state, phase, onConnect, onDisconnect)
     }
 }
 
@@ -208,6 +213,7 @@ fun HomeScreen(state: AppState, phase: MeshVpnService.Phase, onConnect: () -> Un
             state.notice?.let { item { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) } }
             val p = st?.conflict?.ifEmpty { st.error }.orEmpty()
             if (p.isNotEmpty()) item { Text(p, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
+            if (state.ca != null) item { CACard(state.caTrusted) { state.page = Page.CAGuide } }
             item {
                 SectionTitle(stringResource(R.string.this_device))
                 ListItem(
@@ -306,6 +312,13 @@ private fun PeerState.color(): Color = when (this) {
 // ---- 部品 ----
 
 @Composable
+fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+    }
+}
+
+@Composable
 private fun SectionTitle(text: String) {
     Text(
         text, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
@@ -314,7 +327,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Labeled(title: String, value: String) {
+fun Labeled(title: String, value: String) {
     Column {
         Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value)

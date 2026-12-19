@@ -12,7 +12,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
 - An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and browsers on the same iPhone (§19).
-- An Android app (VpnService, first stage): join with an invite, turn the VPN on and off, and see the devices (§27).
+- An Android app (VpnService): join with an invite, turn the VPN on and off, see the devices, mesh names, and routes; a step to trust the network certificate in the browser (§27).
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
@@ -198,7 +198,7 @@ android/build-app.sh                  # → android/app/build/outputs/apk/debug/
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On a phone, turn on Developer options → USB debugging, connect it, and run the `adb install` line (or copy the APK to the phone and open it, allowing installs from that app). Then show the device's ID to an admin (`nmesh admin add <npub> <name>`), and paste the invite (or open the `nmesh://invite/…` link). Mesh names (`<device>.<domain>`) are not resolved yet on Android; use the mesh IPs.
+On a phone, turn on Developer options → USB debugging, connect it, and run the `adb install` line (or copy the APK to the phone and open it, allowing installs from that app). Then show the device's ID to an admin (`nmesh admin add <npub> <name>`), and paste the invite (or open the `nmesh://invite/…` link). Mesh names (`<device>.<domain>`) and route names resolve; other names go to the network's usual DNS. To open `https://<device>.<domain>` in the browser, use "Open devices in a browser": save the certificate, then install it in Settings → Security → More security settings → Install a certificate → CA certificate.
 
 ### NIP-46 signer on the iPhone (DESIGN §19)
 

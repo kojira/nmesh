@@ -49,4 +49,20 @@
     <string name="leave_admin_note">Nobody can manage this network after you leave.</string>
     <string name="leave">Leave</string>
     <string name="couldnt_leave">Couldn\'t leave the network</string>
+    <string name="open_in_browser_card">Open devices in a browser</string>
+    <string name="open_in_browser">Open in a browser</string>
+    <string name="not_yet">Not yet</string>
+    <string name="ca_trusted">Trusted</string>
+    <string name="ca_trusted_detail">The browser can open https://%1$s/.</string>
+    <string name="no_certificate">This network has no certificate yet</string>
+    <string name="name">Name</string>
+    <string name="fingerprint">Fingerprint (SHA-256)</string>
+    <string name="check_fingerprint">Check that it matches the admin\'s screen.</string>
+    <string name="ca_step_save">1. Save the certificate</string>
+    <string name="save_certificate">Save</string>
+    <string name="ca_step_install">2. Install it in Settings</string>
+    <string name="ca_install_path">Settings → Security → More security settings → Install a certificate → CA certificate → choose the saved file</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="couldnt_save">Couldn\'t save the certificate</string>
+    <string name="back">Back</string>
 </resources>

@@ -12,7 +12,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
 - iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・ブラウザ向けの NIP-46 署名（§19）。
-- Android アプリ（VpnService、最初の段階）。招待で参加し、VPN のオン/オフと端末の一覧（§27）。
+- Android アプリ（VpnService）。招待で参加し、VPN のオン/オフ、端末の一覧、メッシュの名前と経路、ブラウザでネットワークの証明書を信頼する手順（§27）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
@@ -198,7 +198,7 @@ android/build-app.sh                  # → android/app/build/outputs/apk/debug/
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-実機では、開発者向けオプション → USB デバッグをオンにしてつなぎ、`adb install` の行を実行する（または APK を端末に送って開き、そのアプリからのインストールを許可する）。あとは端末の ID を管理者に見せ（`nmesh admin add <npub> <名前>`）、招待を貼る（または `nmesh://invite/…` のリンクを開く）。Android ではメッシュの名前（`<端末>.<ドメイン>`）はまだ引けないので、メッシュの IP を使う。
+実機では、開発者向けオプション → USB デバッグをオンにしてつなぎ、`adb install` の行を実行する（または APK を端末に送って開き、そのアプリからのインストールを許可する）。あとは端末の ID を管理者に見せ（`nmesh admin add <npub> <名前>`）、招待を貼る（または `nmesh://invite/…` のリンクを開く）。メッシュの名前（`<端末>.<ドメイン>`）と経路の名前を引ける。ほかの名前は、つないでいるネットワークのふだんの DNS へ。ブラウザで `https://<端末>.<ドメイン>` を開くには「ブラウザで端末を開く」で証明書を保存し、設定 → セキュリティ → その他のセキュリティ設定 → 証明書のインストール → CA 証明書 で入れる。
 
 ### iPhone で NIP-46 署名（DESIGN §19）
 

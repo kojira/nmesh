@@ -71,8 +71,6 @@ class MeshVpnService : VpnService() {
     private lateinit var handler: Handler
     private var tun: ParcelFileDescriptor? = null
     private var applied: TunnelPlan? = null
-    /** establish() に入れた DNS サーバー（外へ出るネットワークのもの。変われば設定し直す）。 */
-    private var appliedDns: List<String> = emptyList()
     /** 外へ出られるネットワーク（VPN でないもの）の LinkProperties。 */
     private val links = java.util.concurrent.ConcurrentHashMap<Network, LinkProperties>()
     private var startedAt = 0L
@@ -145,8 +143,7 @@ class MeshVpnService : VpnService() {
     private fun replan(st: NodeStatus = Core.status()) {
         if (phaseFlow.value == Phase.Off) return
         val plan = TunnelPlan.of(st)
-        val dns = underlyingDns()
-        if (plan == applied && (plan.isEmpty || dns == appliedDns)) return
+        if (plan == applied) return
         if (plan.isEmpty) {
             // 名簿がまだない・全部オフ：tun を作らない（メッシュへの経路がないだけで、ほかの通信は変わらない）
             if (applied != null) Log.i(TAG, "vpn: no network ready")
@@ -161,9 +158,9 @@ class MeshVpnService : VpnService() {
             .setConfigureIntent(openAppIntent())
         plan.addresses.forEach { b.addAddress(it, 32) }
         plan.routes.forEach { b.addRoute(it.address, it.prefix) }
-        // DNS は、外へ出るネットワークのサーバーをそのまま（経路はトンネルに入れない）。VPN に DNS がないと、
-        // VPN を通るアプリの名前解決ができなくなる。メッシュの名前（<端末>.<ドメイン>）はこの版では引かない（DESIGN §27）
-        dns.forEach { runCatching { b.addDnsServer(it) } }
+        // DNS は core のトンネルの DNS だけ（全部の名前が来る）。メッシュの名前（<端末>.<ドメイン>）は core が答え、
+        // ほかの名前は外へ出るネットワークの DNS へ渡す（mobile.SetUpstreamDNS、DESIGN §27）
+        if (plan.dnsIP.isNotEmpty()) b.addDnsServer(plan.dnsIP)
         // このアプリの通信（WireGuard・Nostr・STUN）は VPN を通さない（経路の行き来を作らない）
         b.addDisallowedApplication(packageName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
@@ -185,9 +182,8 @@ class MeshVpnService : VpnService() {
         }
         tun = fd
         applied = plan
-        appliedDns = dns
         phaseFlow.value = Phase.On
-        Log.i(TAG, "vpn: settings ${plan.addresses} routes ${plan.routes} dns ${dns.size}")
+        Log.i(TAG, "vpn: settings ${plan.addresses} routes ${plan.routes} dns ${plan.dnsIP}")
     }
 
     private fun fail(why: String) {
@@ -206,7 +202,6 @@ class MeshVpnService : VpnService() {
         closeTun()
         Nmesh.stop()
         applied = null
-        appliedDns = emptyList()
         lastNotified = ""
         phaseFlow.value = Phase.Off
         stopSelfNow()
@@ -235,8 +230,8 @@ class MeshVpnService : VpnService() {
         links.clear()
         fun push() {
             Nmesh.setInterfaceAddrs(interfaceAddrs(links.values))
+            Nmesh.setUpstreamDNS(underlyingDns().joinToString("\n"))
             Nmesh.networkChanged()
-            handler.post { replan() } // DNS サーバーが変わったら設定し直す
         }
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
@@ -256,10 +251,11 @@ class MeshVpnService : VpnService() {
         // 起動の前に、今のネットワークのアドレスを渡しておく（コールバックは別のスレッドで少しあとに来る）
         cm.activeNetwork?.let { n -> cm.getLinkProperties(n)?.let { links[n] = it } }
         Nmesh.setInterfaceAddrs(interfaceAddrs(links.values))
+        Nmesh.setUpstreamDNS(underlyingDns().joinToString("\n"))
         runCatching { cm.registerNetworkCallback(req, cb) }.onSuccess { callback = cb }
     }
 
-    /** 外へ出るネットワークの DNS サーバー（既定のネットワークを先に。重なりは1つに）。 */
+    /** 外へ出るネットワークの DNS サーバー（既定のネットワークを先に。重なりは1つに）。core がメッシュの外の名前を渡す先。 */
     private fun underlyingDns(): List<String> {
         val cm = getSystemService(ConnectivityManager::class.java)
         val active = cm.activeNetwork?.let { links[it] }

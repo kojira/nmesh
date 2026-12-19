@@ -50,7 +50,11 @@ class ModelTest {
         val plan = TunnelPlan.of(NodeStatus.parse(statusJSON))
         // 動いていてオンのネットワークだけ。既定の経路（/0）は入れない
         assertEquals(listOf("10.77.0.5"), plan.addresses)
-        assertEquals(listOf("10.77.0.0/16", "192.168.50.0/24"), plan.routes.map { it.toString() })
+        // トンネルの DNS（core が答える）へは /32 の経路
+        assertEquals(listOf("10.77.0.0/16", "192.168.50.0/24", "198.18.0.53/32"), plan.routes.map { it.toString() })
+        assertEquals("198.18.0.53", plan.dnsIP)
+        // ネットワークが動いていなければ、DNS も経路も入れない
+        assertEquals(TunnelPlan(emptyList(), emptyList()), TunnelPlan.of(NodeStatus.parse("""{"dns_ip":"198.18.0.53","networks":[]}""")))
     }
 
     @Test
@@ -107,5 +111,30 @@ class ModelTest {
             interfaceAddrLines(listOf("wlan0" to "192.168.1.5/24", "" to "1.2.3.4/8", "wlan0" to "2001:db8::5/64")),
         )
         assertEquals("", interfaceAddrLines(emptyList()))
+    }
+
+    @Test
+    fun networkInfoDomainAndCA() {
+        val info = NetworkInfo.parse("""{"me":{"pubkey":"p0","name":"phone","ip":"10.77.0.5"},
+            "roster":{"domain":"home.mesh","ca":"-----BEGIN CERTIFICATE-----","members":[]}}""")
+        assertEquals("mac.home.mesh", info.fqdn("mac"))
+        assertTrue(info.hasCA)
+        assertFalse(NetworkInfo.parse("""{"roster":{"members":[]}}""").hasCA)
+        assertEquals("mac", NetworkInfo.parse("{}").fqdn("mac"))
+    }
+
+    @Test
+    fun caInfoPemAndFileName() {
+        val der = ByteArray(100) { it.toByte() }
+        val ca = CAInfo.parse("""{"name":"nmesh home","fingerprint":"AA BB","fingerprint_short":"AA",
+            "admin_device":"mac","der":"${java.util.Base64.getEncoder().encodeToString(der)}"}""")
+        assertTrue(ca.der.contentEquals(der))
+        val pem = ca.pem()
+        assertTrue(pem.startsWith("-----BEGIN CERTIFICATE-----\n") && pem.endsWith("\n-----END CERTIFICATE-----\n"))
+        assertTrue(pem.lines().all { it.length <= 64 })
+        val body = pem.lines().drop(1).takeWhile { !it.startsWith("-----") }.joinToString("")
+        assertTrue(java.util.Base64.getDecoder().decode(body).contentEquals(der))
+        assertEquals("nmesh-home-lab-ca.crt", CAInfo.fileName("Home Lab"))
+        assertEquals("nmesh-network-ca.crt", CAInfo.fileName("日本"))
     }
 }

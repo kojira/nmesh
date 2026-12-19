@@ -66,3 +66,14 @@ func TestParseInterfaceAddrs(t *testing.T) {
 		t.Fatal("空", l)
 	}
 }
+
+// SetUpstreamDNS の行の読み方：アドレスだけ。読めない行・リンクローカル・ループバックは飛ばし、空なら空（nil ではない）。
+func TestParseDNSServers(t *testing.T) {
+	got := parseDNSServers("192.168.1.1\n\n fe80::1 \nbad\n2001:db8::53\n127.0.0.1\n")
+	if len(got) != 2 || got[0].String() != "192.168.1.1" || got[1].String() != "2001:db8::53" {
+		t.Fatal(got)
+	}
+	if l := parseDNSServers(""); l == nil || len(l) != 0 {
+		t.Fatal("空", l)
+	}
+}
