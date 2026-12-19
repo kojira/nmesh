@@ -115,14 +115,45 @@ data class InviteSummary(
 data class Member(val name: String, val ip: String, val pubkey: String)
 
 /** ネットワークの要約（core.NetworkInfo）。手元の名簿があれば、VPN がオフでも端末の一覧を出せる。 */
-data class NetworkInfo(val me: Member?, val members: List<Member>) {
+data class NetworkInfo(val me: Member?, val members: List<Member>, val domain: String = "", val hasCA: Boolean = false) {
+    /** 名前（<端末>.<ドメイン>）。ドメインがなければ端末名だけ。 */
+    fun fqdn(name: String): String = if (domain.isEmpty()) name else "$name.$domain"
+
     companion object {
         fun parse(json: String): NetworkInfo {
             val o = JSONObject(json)
             fun member(m: JSONObject) = Member(m.optString("name"), m.optString("ip"), m.optString("pubkey"))
-            val members = o.optJSONObject("roster")?.optJSONArray("members")?.objects().orEmpty().map(::member)
-            return NetworkInfo(o.optJSONObject("me")?.let(::member), members)
+            val roster = o.optJSONObject("roster")
+            val members = roster?.optJSONArray("members")?.objects().orEmpty().map(::member)
+            return NetworkInfo(o.optJSONObject("me")?.let(::member), members, roster?.optString("domain").orEmpty(),
+                roster?.optString("ca").orEmpty().isNotEmpty())
         }
+    }
+}
+
+/** ネットワークの CA の要約（core.CAInfo）。der はブラウザ用に書き出す証明書。 */
+data class CAInfo(val name: String, val fingerprint: String, val fingerprintShort: String, val adminDevice: String, val der: ByteArray) {
+    /** 書き出す .crt（PEM）。 */
+    fun pem(): String = pemOf(der)
+
+    override fun equals(other: Any?) = other is CAInfo && fingerprint == other.fingerprint
+    override fun hashCode() = fingerprint.hashCode()
+
+    companion object {
+        fun parse(json: String): CAInfo {
+            val o = JSONObject(json)
+            return CAInfo(o.optString("name"), o.optString("fingerprint"), o.optString("fingerprint_short"),
+                o.optString("admin_device"), java.util.Base64.getDecoder().decode(o.optString("der")))
+        }
+
+        fun pemOf(der: ByteArray): String =
+            "-----BEGIN CERTIFICATE-----\n" +
+                java.util.Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(der) +
+                "\n-----END CERTIFICATE-----\n"
+
+        /** 書き出すファイルの名前（ネットワーク名から。使えない文字は -）。 */
+        fun fileName(network: String): String =
+            "nmesh-" + network.lowercase().replace(Regex("[^a-z0-9._-]"), "-").trim('-').ifEmpty { "network" } + "-ca.crt"
     }
 }
 
@@ -154,9 +185,11 @@ data class NetEntry(val id: String, val name: String, val myName: String, val my
 /**
  * VpnService.Builder に渡す設定（iOS の TunnelPlan と同じ考え方。DESIGN §27）。
  * アドレスは各ネットワークでの自分の IP（/32）、経路は各ネットワークの範囲と、名簿の経路（§22）の範囲だけ。
- * 既定の経路は入れない（出口ノードはこの版ではしない）。DNS は入れない（Android の VPN は、ドメインごとに DNS を分けられない）。
+ * 既定の経路は入れない（出口ノードはこの版ではしない）。
+ * DNS は core のトンネルの DNS（dnsIP、198.18.0.53）だけ。Android の VPN はドメインごとに DNS を分けられないので、
+ * 全部の名前がそこへ来る。core がメッシュの名前に答え、ほかの名前は外へ出るネットワークの DNS へ渡す。
  */
-data class TunnelPlan(val addresses: List<String>, val routes: List<Route>) {
+data class TunnelPlan(val addresses: List<String>, val routes: List<Route>, val dnsIP: String = "") {
     data class Route(val address: String, val prefix: Int) {
         override fun toString() = "$address/$prefix"
     }
@@ -177,7 +210,11 @@ data class TunnelPlan(val addresses: List<String>, val routes: List<Route>) {
                     if (r.prefix > 0 && r !in routes) routes += r // 既定の経路（/0）は入れない
                 }
             }
-            return TunnelPlan(addrs, routes)
+            if (addrs.isEmpty()) return TunnelPlan(emptyList(), emptyList())
+            // トンネルの DNS のアドレスへの経路（/32）。メッシュの範囲には入らない（198.18.0.0/15）
+            val dns = parseCidr("${st.dnsIP}/32")
+            if (dns != null && dns !in routes) routes += dns
+            return TunnelPlan(addrs, routes, if (dns != null) st.dnsIP else "")
         }
 
         /** "10.77.1.2/16" → 10.77.0.0/16（ホスト部を落とす。Builder.addRoute はホスト部があると受け付けない）。IPv4 だけ。 */

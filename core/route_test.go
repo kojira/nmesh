@@ -317,7 +317,7 @@ func TestComputeRoutesClient(t *testing.T) {
 	}
 }
 
-// Node の経路のぶつかり：ネットワークの範囲、198.18/15、LAN。
+// Node の経路のぶつかり：ネットワークの範囲、198.18/15、LAN。携帯の回線の CGNAT のアドレスは LAN ではない（iOS は /32、Android は /30 など）。
 func TestNodeRouteConflict(t *testing.T) {
 	top := t.TempDir()
 	Init(top)
@@ -328,7 +328,8 @@ func TestNodeRouteConflict(t *testing.T) {
 	n := &Node{top: top, nets: map[string]*netRun{}}
 	old := lanCheck
 	lanCheck = func([]netip.Prefix) []lanIface {
-		return []lanIface{{Name: "en0", Prefix: netip.MustParsePrefix("192.168.1.20/24")}, {Name: "pdp_ip0", Prefix: netip.MustParsePrefix("100.80.1.2/32")}}
+		return []lanIface{{Name: "en0", Prefix: netip.MustParsePrefix("192.168.1.20/24")}, {Name: "pdp_ip0", Prefix: netip.MustParsePrefix("100.80.1.2/32")},
+			{Name: "rmnet_data0", Prefix: netip.MustParsePrefix("100.81.7.9/30")}} // Android の携帯の回線（§27）
 	}
 	defer func() { lanCheck = old }()
 	for p, want := range map[string]string{"10.77.3.0/24": "home", "198.18.0.0/16": "予約", "192.168.0.0/16": "en0", "100.64.0.0/10": ""} {

@@ -1423,7 +1423,7 @@ kojira の決定：
 - **送り方**：別のゴルーチンの待ち行列（あふれたら捨てる）。1回 10 秒で打ち切り、5xx と送れないときは 2・5・15 秒あけて3回まで送り直す（4xx は送り直さない）。メッシュは止めない。ログとエラーに URL はホストしか出さない。
 - **テスト**：`core/alert_test.go`（偽の時計で、2分のしきい値、戻ったとき、短い切れ目、一度もつながっていない相手、起動の猶予、1回だけ、名簿から外れた相手、自分が切れたとき。httptest のサーバーで本文と送り直し、4xx、時間切れ、待たないこと。config.json の読み書きと手で書き換えたとき）、`alert_ctl_test.go`（ctl.sock の口）。
 
-## 27. Android アプリ（最初の段階：参加・接続・端末の一覧、2026-12-19）
+## 27. Android アプリ（2026-12-19〜）
 
 - **範囲**：招待で参加する・VPN のオン/オフ・この端末と、ほかの端末の一覧（つながり方つき）・ネットワークから抜ける。ネットワークは1つだけ表示する（いくつもあるときは最初のもの）。
 - **作り**：`android/`（Kotlin、Jetpack Compose、Material 3、minSdk 26、targetSdk 35、パッケージ `app.nmesh.android`）。Go の core は `android/build-core.sh`（gomobile bind、arm64 と x86_64）で `android/app/libs/nmesh-core.aar` に（git には入れない）。core は iOS と同じ packetflow モード（§16）で、設定は MTU 1280、SOCKS と DNS なし。
@@ -1431,10 +1431,14 @@ kojira の決定：
   - 経路はメッシュの範囲と、名簿の `routes`（§22）だけ。既定の経路（/0）は入れない（出口ノードは次の段階）。iOS と同じく、範囲はホスト部を落としてから入れる（`TunnelPlan`）。名簿や状態が変わって経路が変われば、tun を作り直す。
   - tun の fd は `detachFd()` で Go に渡す（`mobile.StartTunFd`、`mobile/tunfd.go`）。Go が読み書きし、閉じる。読んだパケットは `WritePacket` へ、core が出すパケットは fd へ。iOS のビルドには入らない（`!ios`）。
   - ループしないように、ソケットごとの `protect()` ではなく、`addDisallowedApplication(自分)` で nmesh 自身の通信（WireGuard の UDP、Nostr のリレー、STUN）を VPN の外に出す。core に Android 用の口を足さずに済む。
-  - DNS：VpnService はドメインごとの DNS ができない（入れると全部の名前解決がトンネルに来る）。この段階ではメッシュの名前（`<端末>.<ドメイン>`）は引かず、外へ出るネットワークの DNS サーバーを VPN にそのまま入れる（経路はトンネルに入れない）。入れないと、VPN を通るアプリの名前解決が止まる。メッシュの名前は IP で代える。
+  - DNS（第2段階）：VpnService はドメインごとの DNS ができない（入れると全部の名前解決がトンネルに来る）。そこで VPN の DNS を core のトンネルの DNS（198.18.0.53、§21.3、経路は /32）だけにする。core はメッシュのドメインの名前に答え、経路の名前の末尾（§22.2、例 ts.net）は via に聞き、ほかの名前は外へ出るネットワークの DNS サーバーへ渡す（`core.SetUpstreamDNS`、`core/upstreamdns.go`。アプリはネットワークが変わるたびに `mobile.SetUpstreamDNS` で渡す。リンクローカルは除く）。外への問い合わせはアプリ自身の通信なので VPN を通らない（`addDisallowedApplication`）。答えは問い合わせの EDNS の大きさ（なければ 512）と MTU 1280 に収め、はみ出せば TC を立てる（アプリは TCP で聞き直すが、TCP の DNS は扱わないので、そのときは引けない）。答えない DNS は飛ばして次へ、全部だめなら SERVFAIL。iOS と CLI は渡す先を決めない（今までどおり、ほかの名前は REFUSED）。出口を使っているときは、ほかの名前は出口へ（§25.4）。
   - フォアグラウンドサービス（種類 `specialUse`、サブタイプ `vpn`）と、通知（「オフにする」ボタン）。0.5 秒（起動直後）・5 秒ごとに状態を見る。
 - **Android で core に足したもの**：Android 11 からはアプリが netlink を使えず（SELinux）、Go の `net.Interfaces()` が失敗する。そのままだと手元の住所の候補（LAN の直接の候補）・LAN の重なりの検査・ネットワークの変化の検出が効かない。そこで `core.SetLocalInterfaces`（`core/ifaddrs.go`）でアプリからアドレスを渡せるようにした（nil なら今までどおり OS に聞く。ほかの OS は呼ばない）。アプリは VPN でないインターネットのネットワークの `LinkProperties` を見て、変わるたびに `mobile.SetInterfaceAddrs` と `NetworkChanged` を呼ぶ（Wi-Fi とモバイルの切り替えで、つなぎ直す）。
 - **文言**：英語と日本語（iOS の `Localizable.xcstrings` に合わせる）。つながり方は「直接・中継（端末名）・直接つながりません・接続中…・オフライン」。中身の言葉（WireGuard など）は出さない。
+- **経路（§22）と携帯の回線**：携帯の回線（rmnet など）は CGNAT のアドレス（100.64/10）を /30 などの範囲で持つことがある。core は LAN と重なる経路を入れないので、100.64.0.0/10 の経路（tailnet）が「この端末の LAN と重なります」で外れ、Android からは tailnet へ届かなかった（iOS は /32 で来るので外れない）。100.64/10 の中のアドレスは LAN とみなさないようにした（`routeConflict`）。
+- **ブラウザで https を開く（ネットワークの CA）**：ホームに「ブラウザで端末を開く」のカード（名簿に CA があるとき。まだです / 信頼されています）。案内の画面で、CA の名前と指紋を見せ、1. 証明書（.crt、PEM）をファイルに保存（`CreateDocument`）、2. 設定で入れる（設定 → セキュリティ → その他のセキュリティ設定 → 証明書のインストール → CA 証明書 → 保存したファイル）。Android 11 からアプリは CA を入れる画面（`android.credentials.INSTALL`）を開けても「設定で入れて」と断られるので、「設定を開く」はセキュリティの設定を開くだけ。入れたかは `AndroidCAStore` の `user:` に同じ証明書があるかで見て、戻るたびに確かめる。Chrome はユーザーが入れた CA を信頼する。
+- **アイコン**：iOS と同じ絵（`docs/icon.svg`）をベクターのアダプティブアイコンに（背景 #1E4FD8、テーマのアイコン用の単色の層も同じ絵）。通知の小さいアイコンも同じ絵の白だけ。
 - **鍵**：`filesDir/nmesh`（アプリだけが読める）。バックアップと端末の引っ越しから外す（`backup_rules.xml`、`data_extraction_rules.xml`）。
-- **テスト**：`mobile/tunfd_test.go`（socketpair で fd の読み書き、入れ替え、止める。`SetInterfaceAddrs` の行の読み方）、`core/ifaddrs_test.go`、`android/app/src/test`（状態の JSON、経路の計画、一覧、招待の見分け）。`./gradlew assembleDebug lint testDebugUnitTest` は警告なし（lint は警告もエラー）。エミュレータで、使い捨てのネットワーク（Mac の userspace の nmesh）に参加し、直接つながる・ping・メッシュの IP への HTTP・Wi-Fi を切って戻したときのつなぎ直し・抜ける、を確かめた。
-- **次の段階**：管理の画面（端末の追加、reach、経路）、出口ノード、中継の役、メッシュの DNS、いくつものネットワークの一覧、NIP-46 署名、Play ストア（署名の鍵と配布）。
+- **テスト**：`mobile/tunfd_test.go`（socketpair で fd の読み書き、入れ替え、止める。`SetInterfaceAddrs`・`SetUpstreamDNS` の行の読み方）、`core/ifaddrs_test.go`、`core/upstreamdns_test.go`（メッシュの名前・経路の名前・外の名前・出口・切り詰め）、`core/route_test.go`（携帯の回線の 100.64/10 は LAN でない）、`android/app/src/test`（状態の JSON、経路の計画、一覧、招待の見分け）。`./gradlew assembleDebug lint testDebugUnitTest` は警告なし（lint は警告もエラー）。エミュレータで、使い捨てのネットワーク（Mac の userspace の nmesh）に参加し、直接つながる・ping・メッシュの IP への HTTP・Wi-Fi を切って戻したときのつなぎ直し・抜ける、を確かめた。
+- **第2段階の確かめ**（エミュレータ、使い捨てのネットワーク）：mac.<ドメイン> を引ける、ふつうのサイト（example.com）も引ける、経路（192.168.x/24）の先へ HTTP が届く、100.64.0.0/10 の経路が VPN の経路に入る、証明書を設定で入れると Chrome で https://mac.<ドメイン>/ が警告なしで開く。
+- **次の段階**：出口ノード、管理の画面（端末の追加、reach、経路）、中継の役、いくつものネットワークの一覧、NIP-46 署名、Play ストア（署名の鍵と配布）。

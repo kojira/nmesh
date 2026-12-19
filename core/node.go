@@ -109,7 +109,8 @@ func Start(dir string, configJSON []byte, logf func(string)) (*Node, error) {
 					return true
 				}
 			}
-			return n.exitDNSFor(name) != nil // 出口を通して引く名前（§25）
+			// 出口を通して引く名前（§25）と、外の DNS へ渡す名前（Android、§27）
+			return n.exitDNSFor(name) != nil || upstreamDNSOn() && !n.meshName(name)
 		}
 	}
 	// 先に全部を確かめる（ネットワークが1つだけなら、今までどおりここでエラーを返す）
@@ -662,9 +663,14 @@ func (n *Node) route(host string) (*Mesh, netip.Addr, error) {
 // exitDNSFor は、name を出口を通して引くなら、出口を使っているネットワーク（どのドメインでも、経路の名前でもないとき、§25）。
 func (n *Node) exitDNSFor(name string) *Mesh {
 	m := n.exitRun()
-	if m == nil || name == "" {
+	if m == nil || name == "" || n.meshName(name) {
 		return nil
 	}
+	return m
+}
+
+// meshName は、name がどれかのネットワークのドメインか、経路の名前の末尾か（その場で答える名前）。
+func (n *Node) meshName(name string) bool {
 	for _, r := range n.runs() {
 		r.m.mu.Lock()
 		dom := ""
@@ -673,13 +679,13 @@ func (n *Node) exitDNSFor(name string) *Mesh {
 		}
 		r.m.mu.Unlock()
 		if dom != "" && (name == dom || strings.HasSuffix(name, "."+dom)) {
-			return nil
+			return true
 		}
 		if _, ok := r.m.routeDNSFor(name); ok {
-			return nil
+			return true
 		}
 	}
-	return m
+	return false
 }
 
 // ---- 端末に1つの DNS（§21.3） ----
@@ -710,6 +716,10 @@ func (n *Node) dnsAnswer(req *dns.Msg) *dns.Msg {
 		if m := n.exitDNSFor(name); m != nil {
 			return m.exitDNS(req)
 		}
+	}
+	// Android：ほかの名前は外へ出るネットワークの DNS へ（§27）。出口を使っているときは、上で出口へ渡している
+	if upstreamDNSOn() && n.exitRun() == nil {
+		return forwardUpstream(req)
 	}
 	resp := new(dns.Msg)
 	resp.SetReply(req)
@@ -1003,8 +1013,9 @@ func (n *Node) routeConflict(id string, p netip.Prefix) string {
 	}
 	for _, l := range lanCheck(n.ownIPs()) {
 		// 1つだけのアドレス（携帯の回線の CGNAT の 100.64/10、ほかの VPN の自分の IP）は LAN ではない。
-		// ほかの VPN の経路は、tun では OS の経路表で見る（osRouteClash）
-		if l.Prefix.Bits() == 32 {
+		// ほかの VPN の経路は、tun では OS の経路表で見る（osRouteClash）。
+		// 携帯の回線の CGNAT（100.64/10）のアドレスは、Android では /30 などで来るが、これも LAN ではない（§27）
+		if l.Prefix.Bits() == 32 || tailscaleRange.Contains(l.Prefix.Addr()) {
 			continue
 		}
 		if p.Overlaps(l.Prefix.Masked()) {

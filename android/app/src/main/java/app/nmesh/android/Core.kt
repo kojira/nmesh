@@ -64,4 +64,17 @@ object Core {
         runCatching { NetworkInfo.parse(Nmesh.info(Nmesh.netDir(stateDir(context), id))) }.getOrNull()
 
     fun status(): NodeStatus = NodeStatus.parse(Nmesh.nodeStatus())
+
+    /** ネットワーク id の CA（名簿にあれば）。なければ null。 */
+    fun caInfo(context: Context, id: String): CAInfo? =
+        runCatching { CAInfo.parse(Nmesh.caInfo(Nmesh.netDir(stateDir(context), id))) }.getOrNull()
+
+    /**
+     * この端末が CA を信頼しているか：ユーザーが入れた CA（AndroidCAStore の user: の別名）に同じ証明書があるか。
+     * Chrome などのブラウザは、ユーザーが入れた CA を信頼する。
+     */
+    fun caTrusted(der: ByteArray): Boolean = runCatching {
+        val ks = java.security.KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+        ks.aliases().toList().any { a -> a.startsWith("user:") && ks.getCertificate(a)?.encoded?.contentEquals(der) == true }
+    }.getOrDefault(false)
 }

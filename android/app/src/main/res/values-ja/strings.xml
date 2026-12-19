@@ -45,4 +45,20 @@
     <string name="leave_admin_note">抜けると、このネットワークを管理できる人がいなくなります。</string>
     <string name="leave">抜ける</string>
     <string name="couldnt_leave">ネットワークから抜けられませんでした</string>
+    <string name="open_in_browser_card">ブラウザで端末を開く</string>
+    <string name="open_in_browser">ブラウザで開く</string>
+    <string name="not_yet">まだです</string>
+    <string name="ca_trusted">信頼されています ✓</string>
+    <string name="ca_trusted_detail">ブラウザで https://%1$s/ を開けます。</string>
+    <string name="no_certificate">このネットワークには、まだ証明書がありません</string>
+    <string name="name">名前</string>
+    <string name="fingerprint">指紋（SHA-256）</string>
+    <string name="check_fingerprint">管理者の画面と同じか確かめてください</string>
+    <string name="ca_step_save">1. 証明書を保存する</string>
+    <string name="save_certificate">保存</string>
+    <string name="ca_step_install">2. 設定で入れる</string>
+    <string name="ca_install_path">設定 → セキュリティ → その他のセキュリティ設定 → 証明書のインストール → CA 証明書 → 保存したファイルを選ぶ</string>
+    <string name="open_settings">設定を開く</string>
+    <string name="couldnt_save">証明書を保存できませんでした</string>
+    <string name="back">戻る</string>
 </resources>

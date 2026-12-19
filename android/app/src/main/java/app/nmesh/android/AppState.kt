@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+enum class Page { Home, CAGuide }
+
 /** 画面の状態。core の呼び出しは IO のスレッドで（ディスクを読む・鍵を作る）。 */
 class AppState(private val context: Context) {
     var loaded by mutableStateOf(false)
@@ -25,6 +27,13 @@ class AppState(private val context: Context) {
     /** 招待のリンクで開かれたとき（参加の画面で確認を出す）。 */
     var pendingInvite by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
+    /** 開いている画面（空ならホーム）。ホームから1段だけ進む。 */
+    var page by mutableStateOf(Page.Home)
+    /** 今のネットワークの CA（名簿にあれば）と、この端末が信頼しているか。 */
+    var ca by mutableStateOf<CAInfo?>(null)
+        private set
+    var caTrusted by mutableStateOf(false)
+        private set
 
     /** 今のネットワーク（この版では1つ目だけを出す）。 */
     val current: NetEntry? get() = networks.firstOrNull()
@@ -35,12 +44,23 @@ class AppState(private val context: Context) {
         val nets = Core.networks(context)
         val st = Core.status()
         val inf = nets.firstOrNull()?.let { Core.info(context, it.id) }
+        val c = if (inf?.hasCA == true) nets.firstOrNull()?.let { Core.caInfo(context, it.id) } else null
+        val trusted = c != null && (c == ca && caTrusted || Core.caTrusted(c.der))
         withContext(Dispatchers.Main) {
             networks = nets
             status = st
             info = inf
+            ca = c
+            caTrusted = trusted
             loaded = true
         }
+    }
+
+    /** 設定から戻ったとき：CA を入れたか確かめ直す。 */
+    suspend fun recheckCA() = withContext(Dispatchers.IO) {
+        val c = ca ?: return@withContext
+        val t = Core.caTrusted(c.der)
+        withContext(Dispatchers.Main) { caTrusted = t }
     }
 
     /** 参加の画面を開いたとき：管理者に見せる ID。 */

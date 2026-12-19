@@ -87,6 +87,26 @@ func SetInterfaceAddrs(list string) {
 	core.SetLocalInterfaces(parseInterfaceAddrs(list))
 }
 
+// SetUpstreamDNS は、トンネルの DNS（dns_ip）が、メッシュの外の名前を渡す DNS サーバーを決める（DESIGN §27）。
+// list は外へ出るネットワークの DNS サーバーのアドレスを改行で区切ったもの（読めない行・リンクローカルは飛ばす）。
+// Android の VPN はドメインごとに DNS を分けられないので、VPN の DNS を dns_ip だけにし、ほかの名前はここへ渡す。
+// ネットワークが変わるたびに呼ぶ。
+func SetUpstreamDNS(list string) {
+	core.SetUpstreamDNS(parseDNSServers(list))
+}
+
+func parseDNSServers(list string) []netip.Addr {
+	out := []netip.Addr{}
+	for _, line := range strings.Split(list, "\n") {
+		a, err := netip.ParseAddr(strings.TrimSpace(line))
+		if err != nil || a.Zone() != "" || a.IsLinkLocalUnicast() || a.IsLoopback() {
+			continue // リンクローカルはインターフェースなしでは届かない
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func parseInterfaceAddrs(list string) []core.IfaceAddr {
 	out := []core.IfaceAddr{}
 	for _, line := range strings.Split(list, "\n") {

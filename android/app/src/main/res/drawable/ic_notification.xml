@@ -1,9 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知の小さいアイコン：iOS のアイコン（docs/icon.svg）の白い絵だけ -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2.5a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM5,15a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM19,15a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM11.1,8.4l1.8,0l-4.9,8.1l-1.5,-0.9zM12.9,8.4l-1.8,0l4.9,8.1l1.5,-0.9zM8,17.1l8,0l0,1.8l-8,0z" />
+    android:viewportWidth="880"
+    android:viewportHeight="880">
+    <group android:translateX="-72" android:translateY="-52">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="40" android:strokeLineCap="round"
+            android:pathData="M620.2,179.1 A350,350 0,0 1,854.4 584.8 M746.2,772.1 A350,350 0,0 1,277.8 772.1 M169.6,584.8 A350,350 0,0 1,403.8 179.1" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M452,162 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z M755.1,687 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z M148.9,687 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="64"
+            android:pathData="M404,456 a108,108 0,1 0,216 0 a108,108 0,1 0,-216 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="64" android:strokeLineCap="round"
+            android:pathData="M512,564 V732 M512,646 H590 M512,714 H570" />
+    </group>
 </vector>

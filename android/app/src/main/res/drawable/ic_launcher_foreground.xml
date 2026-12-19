@@ -1,13 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- iOS のアイコン（docs/icon.svg）と同じ絵。1024 の絵を、108dp のうち見える 72dp に合わせる -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group
-        android:translateX="30"
-        android:translateY="30">
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M24,5a6,6 0,1 1,0 12a6,6 0,1 1,0 -12zM10,30a6,6 0,1 1,0 12a6,6 0,1 1,0 -12zM38,30a6,6 0,1 1,0 12a6,6 0,1 1,0 -12zM22.2,16.8l3.6,0l-9.8,16.2l-3,-1.8zM25.8,16.8l-3.6,0l9.8,16.2l3,-1.8zM16,34.2l16,0l0,3.6l-16,0z" />
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group android:translateX="256" android:translateY="256">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="40" android:strokeLineCap="round"
+            android:pathData="M620.2,179.1 A350,350 0,0 1,854.4 584.8 M746.2,772.1 A350,350 0,0 1,277.8 772.1 M169.6,584.8 A350,350 0,0 1,403.8 179.1" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M452,162 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z M755.1,687 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z M148.9,687 a60,60 0,1 0,120 0 a60,60 0,1 0,-120 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="64"
+            android:pathData="M404,456 a108,108 0,1 0,216 0 a108,108 0,1 0,-216 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="64" android:strokeLineCap="round"
+            android:pathData="M512,564 V732 M512,646 H590 M512,714 H570" />
     </group>
 </vector>
