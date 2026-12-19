@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">nmesh</string>
+    <string name="welcome">Welcome to nmesh</string>
+    <string name="tagline">Your own private network, with no central server.</string>
+    <string name="join_with_invite">Join with an invite</string>
+    <string name="show_to_admin">1. Show this to the admin</string>
+    <string name="this_device_id">This device\'s ID</string>
+    <string name="enter_invite">2. Enter the invite from the admin</string>
+    <string name="invite_hint" translatable="false">nmesh://invite/…</string>
+    <string name="paste">Paste</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="not_valid_invite">This is not a valid invite</string>
+    <string name="join">Join</string>
+    <string name="cancel">Cancel</string>
+    <string name="network">Network</string>
+    <string name="owner">Owner</string>
+    <string name="this_device_name">This device\'s name</string>
+    <string name="for_different_device">This invite is for a different device</string>
+    <string name="cant_add_network">This network can\'t be added to this device</string>
+    <string name="couldnt_create_id">Couldn\'t create this device\'s ID</string>
+    <plurals name="added_but_off">
+        <item quantity="one">Added but off: only %1$d network can be on at once.</item>
+        <item quantity="other">Added but off: only %1$d networks can be on at once.</item>
+    </plurals>
+    <string name="vpn_on">VPN on</string>
+    <string name="vpn_off">VPN off</string>
+    <string name="connecting">Connecting…</string>
+    <string name="turn_off">Turn off</string>
+    <plurals name="connected_count">
+        <item quantity="one">Connected to %1$d of %2$d device</item>
+        <item quantity="other">Connected to %1$d of %2$d devices</item>
+    </plurals>
+    <string name="couldnt_start_vpn">Couldn\'t start the VPN</string>
+    <string name="no_network">Join a network first.</string>
+    <string name="notification_channel">VPN</string>
+    <string name="devices">Devices</string>
+    <string name="no_devices">No other devices yet.</string>
+    <string name="this_device">This device</string>
+    <string name="state_direct">Direct</string>
+    <string name="state_relayed">Relayed (%1$s)</string>
+    <string name="state_unreachable">Can\'t connect directly</string>
+    <string name="state_connecting">Connecting…</string>
+    <string name="state_offline">Offline</string>
+    <string name="leave_network">Leave the network</string>
+    <string name="leave_network_q">Leave the network?</string>
+    <string name="leave_message">Access is removed. You\'ll need a new invite to come back.</string>
+    <string name="leave_admin_note">Nobody can manage this network after you leave.</string>
+    <string name="leave">Leave</string>
+    <string name="couldnt_leave">Couldn\'t leave the network</string>
+</resources>

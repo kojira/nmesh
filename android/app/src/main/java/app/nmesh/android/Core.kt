@@ -1,0 +1,67 @@
+package app.nmesh.android
+
+import android.content.Context
+import android.util.Log
+import app.nmesh.core.nmesh.Logger
+import app.nmesh.core.nmesh.Nmesh
+import java.io.File
+import java.util.Locale
+
+/**
+ * Go の core（mobile パッケージ、android/build-core.sh の .aar）の入口。アプリと VpnService は同じプロセスなので、
+ * core は1つだけ（DESIGN §27）。状態ディレクトリはアプリの filesDir/nmesh（ほかのアプリからは読めない）。
+ */
+object Core {
+    private const val TAG = "nmesh"
+
+    /** packetflow モード（iOS と同じ）。SOCKS と 127.0.0.1 の DNS は使わない。 */
+    const val CONFIG_JSON = """{"dns":"","dns_install":false,"mode":"packetflow","mtu":1280,"socks":""}"""
+    const val MTU = 1280
+
+    @Volatile
+    private var dir: String? = null
+
+    fun stateDir(context: Context): String = dir ?: synchronized(this) {
+        dir ?: File(context.applicationContext.filesDir, "nmesh").also { it.mkdirs() }.absolutePath.also {
+            Nmesh.setLang(if (Locale.getDefault().language == "ja") "ja" else "en")
+            Nmesh.setLogger(object : Logger {
+                override fun log(line: String) {
+                    Log.i(TAG, line)
+                }
+            })
+            dir = it
+        }
+    }
+
+    fun networks(context: Context): List<NetEntry> =
+        runCatching { NetEntry.parseList(Nmesh.networks(stateDir(context))) }.getOrDefault(emptyList())
+
+    /**
+     * 管理者に見せる、この端末の ID（npub）。ネットワークがまだなければ最初の鍵（なければ作る）、
+     * 入っていれば次の参加のための新しい鍵（ネットワークごとに鍵が違う、DESIGN §21.1）。iOS と同じ。
+     */
+    fun joinID(context: Context): String {
+        val d = stateDir(context)
+        if (networks(context).isEmpty()) {
+            return runCatching { Nmesh.id(d) }.getOrElse { Nmesh.init(d) }
+        }
+        return Nmesh.newJoinID(d)
+    }
+
+    fun parseInvite(context: Context, invite: String): InviteSummary =
+        InviteSummary.parse(Nmesh.parseInvite(stateDir(context), invite.trim()))
+
+    /** 招待で参加する。動いていれば core が止めずに足す。返すのは、オンのネットワークが多すぎてオフで足したか。 */
+    fun join(context: Context, invite: String): Boolean {
+        val out = Nmesh.joinNetwork(stateDir(context), invite.trim())
+        return runCatching { org.json.JSONObject(out).optBoolean("disabled") }.getOrDefault(false)
+    }
+
+    fun leave(context: Context, id: String) = Nmesh.leaveNetwork(stateDir(context), id)
+
+    /** ネットワーク id の要約（手元の名簿）。読めなければ null。 */
+    fun info(context: Context, id: String): NetworkInfo? =
+        runCatching { NetworkInfo.parse(Nmesh.info(Nmesh.netDir(stateDir(context), id))) }.getOrNull()
+
+    fun status(): NodeStatus = NodeStatus.parse(Nmesh.nodeStatus())
+}

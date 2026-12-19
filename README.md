@@ -12,6 +12,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
 - An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and browsers on the same iPhone (§19).
+- An Android app (VpnService, first stage): join with an invite, turn the VPN on and off, and see the devices (§27).
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
@@ -188,6 +189,16 @@ The nmesh service can be swapped to a new version without sudo (DESIGN §18.5). 
 The iOS app (runs the Go core inside a NetworkExtension) is in `ios/`: joining with an invite, creating a network, the device list and ping, management (adding devices, reach), the CA guide, notifications when a connection is lost, the list of several networks, and the Nostr signer. `ios/build-app.sh` builds it for the Simulator. Running it as a VPN requires the paid Apple Developer Program. Even without signing, `ios/sim-test.sh` runs the core inside the app in the Simulator and connects it to nmesh on the Mac for testing. See DESIGN.md §16, §19, §21.13. The app version is in `ios/Config.xcconfig` (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`). Raise both with `ios/bump-version.sh` before distributing.
 
 To build with your own IDs (including forks): `cp ios/Local.xcconfig.example ios/Local.xcconfig`, and set `NMESH_BUNDLE_ID` (the app's bundle ID; it also prefixes the other IDs) and `DEVELOPMENT_TEAM` (this file is not committed to git). In Apple Developer, register the App Group `group.<NMESH_BUNDLE_ID>` and attach it to both the app (`<id>`) and the extension (`<id>.tunnel`) IDs. Build signed with `ios/build-app.sh device-signed`.
+
+The Android app is in `android/` (first stage: joining with an invite, the VPN, and the device list; see DESIGN.md §27). It needs Go, gomobile (`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`), the Android SDK and NDK, and JDK 17 (the one bundled with Android Studio works):
+
+```sh
+android/build-core.sh                 # Go core → android/app/libs/nmesh-core.aar
+android/build-app.sh                  # → android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+On a phone, turn on Developer options → USB debugging, connect it, and run the `adb install` line (or copy the APK to the phone and open it, allowing installs from that app). Then show the device's ID to an admin (`nmesh admin add <npub> <name>`), and paste the invite (or open the `nmesh://invite/…` link). Mesh names (`<device>.<domain>`) are not resolved yet on Android; use the mesh IPs.
 
 ### NIP-46 signer on the iPhone (DESIGN §19)
 

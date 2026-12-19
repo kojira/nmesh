@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"strings"
 )
@@ -25,37 +24,20 @@ type lanIface struct {
 
 // lanPrefixes は、この端末のインターフェースの IPv4 のアドレス（ループバックと、own に含まれる nmesh 自身のものを除く）。
 func lanPrefixes(own []netip.Prefix) []lanIface {
-	ifaces, _ := net.Interfaces()
 	var out []lanIface
-	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+	for _, ia := range interfaceAddrs(true) {
+		ip := ia.Prefix.Addr()
+		if !ip.Is4() || ip.IsLinkLocalUnicast() {
 			continue
 		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			ipn, ok := a.(*net.IPNet)
-			if !ok {
-				continue
+		mine := false
+		for _, o := range own {
+			if o.Contains(ip) {
+				mine = true
 			}
-			ip, ok := netip.AddrFromSlice(ipn.IP)
-			if !ok {
-				continue
-			}
-			ip = ip.Unmap()
-			if !ip.Is4() || ip.IsLinkLocalUnicast() {
-				continue
-			}
-			bits, _ := ipn.Mask.Size()
-			p := netip.PrefixFrom(ip, bits)
-			mine := false
-			for _, o := range own {
-				if o.Contains(ip) {
-					mine = true
-				}
-			}
-			if !mine {
-				out = append(out, lanIface{Name: ifc.Name, Prefix: p})
-			}
+		}
+		if !mine {
+			out = append(out, lanIface{Name: ia.Name, Prefix: ia.Prefix})
 		}
 	}
 	return out

@@ -1,0 +1,74 @@
+package app.nmesh.android
+
+import android.content.Context
+import app.nmesh.core.nmesh.Nmesh
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** 画面の状態。core の呼び出しは IO のスレッドで（ディスクを読む・鍵を作る）。 */
+class AppState(private val context: Context) {
+    var loaded by mutableStateOf(false)
+        private set
+    var networks by mutableStateOf<List<NetEntry>>(emptyList())
+        private set
+    var status by mutableStateOf(NodeStatus.empty)
+        private set
+    var info by mutableStateOf<NetworkInfo?>(null)
+        private set
+    var joinID by mutableStateOf("")
+        private set
+    var bootError by mutableStateOf<String?>(null)
+        private set
+    /** 招待のリンクで開かれたとき（参加の画面で確認を出す）。 */
+    var pendingInvite by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+
+    /** 今のネットワーク（この版では1つ目だけを出す）。 */
+    val current: NetEntry? get() = networks.firstOrNull()
+    val currentStatus: NetworkStatus? get() = current?.let { c -> status.networks.firstOrNull { it.id == c.id } }
+    val rows: List<Peer> get() = deviceRows(info, currentStatus)
+
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        val nets = Core.networks(context)
+        val st = Core.status()
+        val inf = nets.firstOrNull()?.let { Core.info(context, it.id) }
+        withContext(Dispatchers.Main) {
+            networks = nets
+            status = st
+            info = inf
+            loaded = true
+        }
+    }
+
+    /** 参加の画面を開いたとき：管理者に見せる ID。 */
+    suspend fun prepareJoinID() = withContext(Dispatchers.IO) {
+        val r = runCatching { Core.joinID(context) }
+        withContext(Dispatchers.Main) {
+            joinID = r.getOrDefault("")
+            bootError = r.exceptionOrNull()?.let { it.message ?: it.toString() }
+        }
+    }
+
+    suspend fun parseInvite(s: String): Result<InviteSummary> = withContext(Dispatchers.IO) {
+        runCatching { Core.parseInvite(context, s) }
+    }
+
+    /** 参加して、VPN を入れる（動いていれば、止めずに足す）。 */
+    suspend fun join(invite: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val disabled = Core.join(context, invite)
+            if (disabled) notice = Nmesh.MaxEnabledNetworks.toInt().let { context.resources.getQuantityString(R.plurals.added_but_off, it, it) }
+        }.also { refresh() }
+    }
+
+    suspend fun leave(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Core.leave(context, id) }.also {
+            if (it.isSuccess && Core.networks(context).isEmpty()) MeshVpnService.stop(context)
+            else MeshVpnService.networksChanged(context)
+            refresh()
+        }
+    }
+}

@@ -1,0 +1,210 @@
+package app.nmesh.android
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// core の JSON（mobile.NodeStatus・ParseInvite）を読む。形は core の型の json タグ（core/mesh.go の Status、core/app.go）。
+// Android の画面とトンネルの設定に使うところだけ。
+
+/** 端末の状態（core の state_code）。 */
+enum class PeerState { Connected, Relayed, Unreachable, Connecting, Offline;
+
+    val isUp: Boolean get() = this == Connected || this == Relayed
+
+    companion object {
+        fun of(code: String?): PeerState = when (code) {
+            "direct" -> Connected
+            "relayed" -> Relayed
+            "no_direct" -> Unreachable
+            "trying" -> Connecting
+            else -> Offline // waiting（告知待ち）と、状態がまだないもの
+        }
+    }
+}
+
+data class Peer(val name: String, val ip: String, val pubkey: String, val state: PeerState, val via: String)
+
+data class NetworkStatus(
+    val id: String,
+    val name: String,
+    val domain: String,
+    val cidr: String,
+    val myName: String,
+    val myIP: String,
+    val enabled: Boolean,
+    val running: Boolean,
+    val conflict: String,
+    val error: String,
+    /** この端末が使う経路（名簿の routes のうち role が client のものの範囲、DESIGN §22）。 */
+    val routeCidrs: List<String>,
+    val peers: List<Peer>,
+) {
+    /** トンネルに入れてよい（名簿に自分が載り、WireGuard まで起動し、ぶつかっていない）。iOS の ready と同じ。 */
+    val ready: Boolean get() = running && myIP.isNotEmpty() && cidr.isNotEmpty() && conflict.isEmpty()
+    val displayName: String get() = name.ifEmpty { id }
+}
+
+data class NodeStatus(val dnsIP: String, val networks: List<NetworkStatus>) {
+    companion object {
+        val empty = NodeStatus("", emptyList())
+
+        /** mobile.NodeStatus の JSON（起動していなければ "{}"）。読めなければ空。 */
+        fun parse(json: String): NodeStatus {
+            val o = runCatching { JSONObject(json) }.getOrNull() ?: return empty
+            val nets = o.optJSONArray("networks") ?: return NodeStatus(o.optString("dns_ip"), emptyList())
+            return NodeStatus(o.optString("dns_ip"), nets.objects().map(::parseNetwork))
+        }
+
+        private fun parseNetwork(n: JSONObject): NetworkStatus {
+            val me = n.optJSONObject("me")
+            val routes = n.optJSONArray("routes")?.objects().orEmpty()
+                .filter { it.optString("role") == "client" }
+                .flatMap { it.optJSONArray("cidrs")?.strings().orEmpty() }
+            val peers = n.optJSONArray("peers")?.objects().orEmpty().map {
+                Peer(
+                    name = it.optString("name"),
+                    ip = it.optString("ip"),
+                    pubkey = it.optString("pubkey"),
+                    state = PeerState.of(it.optString("state_code")),
+                    via = it.optString("via"),
+                )
+            }
+            return NetworkStatus(
+                id = n.optString("network"),
+                name = n.optString("name"),
+                domain = n.optString("domain"),
+                cidr = n.optString("cidr"),
+                myName = me?.optString("name").orEmpty(),
+                myIP = me?.optString("ip").orEmpty(),
+                enabled = n.optBoolean("enabled", true),
+                running = n.optBoolean("running"),
+                conflict = n.optString("conflict"),
+                error = n.optString("error"),
+                routeCidrs = routes,
+                peers = peers.sortedBy { it.name },
+            )
+        }
+    }
+}
+
+/** 招待の要約（core.InviteSummary）。鍵は入らない。 */
+data class InviteSummary(
+    val network: String,
+    val name: String,
+    val device: String,
+    val ownerNpub: String,
+    val forThisDevice: Boolean,
+    val conflict: String,
+) {
+    companion object {
+        fun parse(json: String): InviteSummary {
+            val o = JSONObject(json)
+            return InviteSummary(
+                network = o.optString("network"),
+                name = o.optString("name"),
+                device = o.optString("device"),
+                ownerNpub = o.optString("admin_npub"),
+                forThisDevice = o.optBoolean("for_this_device"),
+                conflict = o.optString("conflict"),
+            )
+        }
+    }
+}
+
+/** 名簿のメンバー（core.Member）。 */
+data class Member(val name: String, val ip: String, val pubkey: String)
+
+/** ネットワークの要約（core.NetworkInfo）。手元の名簿があれば、VPN がオフでも端末の一覧を出せる。 */
+data class NetworkInfo(val me: Member?, val members: List<Member>) {
+    companion object {
+        fun parse(json: String): NetworkInfo {
+            val o = JSONObject(json)
+            fun member(m: JSONObject) = Member(m.optString("name"), m.optString("ip"), m.optString("pubkey"))
+            val members = o.optJSONObject("roster")?.optJSONArray("members")?.objects().orEmpty().map(::member)
+            return NetworkInfo(o.optJSONObject("me")?.let(::member), members)
+        }
+    }
+}
+
+/** 一覧の1行：名簿のメンバーに、動いていれば状態を重ねる（自分は除く）。名前の順。 */
+fun deviceRows(info: NetworkInfo?, status: NetworkStatus?): List<Peer> {
+    val peers = status?.peers.orEmpty().associateBy { it.pubkey }
+    val me = info?.me?.pubkey ?: ""
+    val fromRoster = info?.members.orEmpty().filter { it.pubkey != me }.map { m ->
+        peers[m.pubkey]?.copy(name = m.name, ip = m.ip) ?: Peer(m.name, m.ip, m.pubkey, PeerState.Offline, "")
+    }
+    val extra = status?.peers.orEmpty().filter { p -> fromRoster.none { it.pubkey == p.pubkey } }
+    return (fromRoster + extra).sortedBy { it.name }
+}
+
+/** この端末のネットワーク（core.NetEntry、mobile.Networks の配列）。画面に使うところだけ。 */
+data class NetEntry(val id: String, val name: String, val myName: String, val myIP: String, val isAdmin: Boolean) {
+    companion object {
+        fun parseList(json: String): List<NetEntry> {
+            val a = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+            return a.objects().map {
+                val me = it.optJSONObject("me")
+                NetEntry(it.optString("id"), it.optString("name"), me?.optString("name").orEmpty(),
+                    me?.optString("ip").orEmpty(), it.optBoolean("is_admin"))
+            }
+        }
+    }
+}
+
+/**
+ * VpnService.Builder に渡す設定（iOS の TunnelPlan と同じ考え方。DESIGN §27）。
+ * アドレスは各ネットワークでの自分の IP（/32）、経路は各ネットワークの範囲と、名簿の経路（§22）の範囲だけ。
+ * 既定の経路は入れない（出口ノードはこの版ではしない）。DNS は入れない（Android の VPN は、ドメインごとに DNS を分けられない）。
+ */
+data class TunnelPlan(val addresses: List<String>, val routes: List<Route>) {
+    data class Route(val address: String, val prefix: Int) {
+        override fun toString() = "$address/$prefix"
+    }
+
+    val isEmpty: Boolean get() = addresses.isEmpty()
+
+    companion object {
+        fun of(st: NodeStatus): TunnelPlan {
+            val addrs = mutableListOf<String>()
+            val routes = mutableListOf<Route>()
+            for (n in st.networks) {
+                if (!n.ready || !n.enabled) continue
+                val own = parseCidr(n.cidr) ?: continue
+                addrs += n.myIP
+                if (own !in routes) routes += own
+                for (c in n.routeCidrs) {
+                    val r = parseCidr(c) ?: continue
+                    if (r.prefix > 0 && r !in routes) routes += r // 既定の経路（/0）は入れない
+                }
+            }
+            return TunnelPlan(addrs, routes)
+        }
+
+        /** "10.77.1.2/16" → 10.77.0.0/16（ホスト部を落とす。Builder.addRoute はホスト部があると受け付けない）。IPv4 だけ。 */
+        fun parseCidr(s: String): Route? {
+            val parts = s.trim().split("/")
+            if (parts.size != 2) return null
+            val bits = parts[1].toIntOrNull()?.takeIf { it in 0..32 } ?: return null
+            val octets = parts[0].split(".").map { it.toIntOrNull() ?: return null }
+            if (octets.size != 4 || octets.any { it !in 0..255 }) return null
+            val v = octets.fold(0L) { acc, o -> (acc shl 8) or o.toLong() }
+            val mask = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
+            val m = v and mask
+            val addr = listOf(24, 16, 8, 0).joinToString(".") { ((m shr it) and 0xFF).toString() }
+            return Route(addr, bits)
+        }
+    }
+}
+
+/** 招待のリンク（nmesh://invite/…）か、招待の文字列（nmesh-invite:…）に見えるか。 */
+fun looksLikeInvite(s: String): Boolean {
+    val t = s.trim()
+    return t.startsWith("nmesh://invite/") || t.startsWith("nmesh-invite:")
+}
+
+private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+private fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }.filter { it.isNotEmpty() }
+
+/** core に渡すインターフェースのアドレス（mobile.SetInterfaceAddrs の形："名前 アドレス/長さ" を改行で区切る）。 */
+fun interfaceAddrLines(addrs: List<Pair<String, String>>): String =
+    addrs.filter { it.first.isNotEmpty() && it.second.isNotEmpty() }.joinToString("\n") { "${it.first} ${it.second}" }

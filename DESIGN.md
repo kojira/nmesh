@@ -1422,3 +1422,19 @@ kojira の決定：
 - **本文**：`{"content": "…", "text": "…"}`（Discord と Slack の incoming webhook にそのまま）。デーモンの言語で短く、ネットワーク名と自分の端末名を入れる（例「nmesh: iphone-air とつながらなくなりました（2分） [ネットワーク home、端末 mac]」「nmesh: iphone-air とまたつながりました（5分ぶり） …」）。
 - **送り方**：別のゴルーチンの待ち行列（あふれたら捨てる）。1回 10 秒で打ち切り、5xx と送れないときは 2・5・15 秒あけて3回まで送り直す（4xx は送り直さない）。メッシュは止めない。ログとエラーに URL はホストしか出さない。
 - **テスト**：`core/alert_test.go`（偽の時計で、2分のしきい値、戻ったとき、短い切れ目、一度もつながっていない相手、起動の猶予、1回だけ、名簿から外れた相手、自分が切れたとき。httptest のサーバーで本文と送り直し、4xx、時間切れ、待たないこと。config.json の読み書きと手で書き換えたとき）、`alert_ctl_test.go`（ctl.sock の口）。
+
+## 27. Android アプリ（最初の段階：参加・接続・端末の一覧、2026-12-19）
+
+- **範囲**：招待で参加する・VPN のオン/オフ・この端末と、ほかの端末の一覧（つながり方つき）・ネットワークから抜ける。ネットワークは1つだけ表示する（いくつもあるときは最初のもの）。
+- **作り**：`android/`（Kotlin、Jetpack Compose、Material 3、minSdk 26、targetSdk 35、パッケージ `app.nmesh.android`）。Go の core は `android/build-core.sh`（gomobile bind、arm64 と x86_64）で `android/app/libs/nmesh-core.aar` に（git には入れない）。core は iOS と同じ packetflow モード（§16）で、設定は MTU 1280、SOCKS と DNS なし。
+- **VpnService**：
+  - 経路はメッシュの範囲と、名簿の `routes`（§22）だけ。既定の経路（/0）は入れない（出口ノードは次の段階）。iOS と同じく、範囲はホスト部を落としてから入れる（`TunnelPlan`）。名簿や状態が変わって経路が変われば、tun を作り直す。
+  - tun の fd は `detachFd()` で Go に渡す（`mobile.StartTunFd`、`mobile/tunfd.go`）。Go が読み書きし、閉じる。読んだパケットは `WritePacket` へ、core が出すパケットは fd へ。iOS のビルドには入らない（`!ios`）。
+  - ループしないように、ソケットごとの `protect()` ではなく、`addDisallowedApplication(自分)` で nmesh 自身の通信（WireGuard の UDP、Nostr のリレー、STUN）を VPN の外に出す。core に Android 用の口を足さずに済む。
+  - DNS：VpnService はドメインごとの DNS ができない（入れると全部の名前解決がトンネルに来る）。この段階ではメッシュの名前（`<端末>.<ドメイン>`）は引かず、外へ出るネットワークの DNS サーバーを VPN にそのまま入れる（経路はトンネルに入れない）。入れないと、VPN を通るアプリの名前解決が止まる。メッシュの名前は IP で代える。
+  - フォアグラウンドサービス（種類 `specialUse`、サブタイプ `vpn`）と、通知（「オフにする」ボタン）。0.5 秒（起動直後）・5 秒ごとに状態を見る。
+- **Android で core に足したもの**：Android 11 からはアプリが netlink を使えず（SELinux）、Go の `net.Interfaces()` が失敗する。そのままだと手元の住所の候補（LAN の直接の候補）・LAN の重なりの検査・ネットワークの変化の検出が効かない。そこで `core.SetLocalInterfaces`（`core/ifaddrs.go`）でアプリからアドレスを渡せるようにした（nil なら今までどおり OS に聞く。ほかの OS は呼ばない）。アプリは VPN でないインターネットのネットワークの `LinkProperties` を見て、変わるたびに `mobile.SetInterfaceAddrs` と `NetworkChanged` を呼ぶ（Wi-Fi とモバイルの切り替えで、つなぎ直す）。
+- **文言**：英語と日本語（iOS の `Localizable.xcstrings` に合わせる）。つながり方は「直接・中継（端末名）・直接つながりません・接続中…・オフライン」。中身の言葉（WireGuard など）は出さない。
+- **鍵**：`filesDir/nmesh`（アプリだけが読める）。バックアップと端末の引っ越しから外す（`backup_rules.xml`、`data_extraction_rules.xml`）。
+- **テスト**：`mobile/tunfd_test.go`（socketpair で fd の読み書き、入れ替え、止める。`SetInterfaceAddrs` の行の読み方）、`core/ifaddrs_test.go`、`android/app/src/test`（状態の JSON、経路の計画、一覧、招待の見分け）。`./gradlew assembleDebug lint testDebugUnitTest` は警告なし（lint は警告もエラー）。エミュレータで、使い捨てのネットワーク（Mac の userspace の nmesh）に参加し、直接つながる・ping・メッシュの IP への HTTP・Wi-Fi を切って戻したときのつなぎ直し・抜ける、を確かめた。
+- **次の段階**：管理の画面（端末の追加、reach、経路）、出口ノード、中継の役、メッシュの DNS、いくつものネットワークの一覧、NIP-46 署名、Play ストア（署名の鍵と配布）。
