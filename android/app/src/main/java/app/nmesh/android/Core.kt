@@ -65,6 +65,9 @@ object Core {
 
     fun status(): NodeStatus = NodeStatus.parse(Nmesh.nodeStatus())
 
+    /** この端末が使う出口を決める（空ならやめる、DESIGN §25）。動いていれば core は止めずに反映する。 */
+    fun setExit(context: Context, id: String, name: String) = Nmesh.setExit(stateDir(context), id, name)
+
     /** ネットワーク id の CA（名簿にあれば）。なければ null。 */
     fun caInfo(context: Context, id: String): CAInfo? =
         runCatching { CAInfo.parse(Nmesh.caInfo(Nmesh.netDir(stateDir(context), id))) }.getOrNull()

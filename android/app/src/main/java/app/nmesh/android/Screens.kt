@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -35,6 +37,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -204,11 +208,16 @@ fun HomeScreen(state: AppState, phase: MeshVpnService.Phase, onConnect: () -> Un
     val problem by MeshVpnService.problem.collectAsStateWithLifecycle()
     var confirmLeave by remember { mutableStateOf(false) }
     var leaveError by remember { mutableStateOf<String?>(null) }
+    var exitError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text(st?.displayName ?: net.name.ifEmpty { net.id }) }) }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                VpnCard(phase, rows, problem, onToggle = { on -> if (on) onConnect() else onDisconnect() })
+                VpnCard(phase, rows, st?.exit, problem, onToggle = { on -> if (on) onConnect() else onDisconnect() })
+            }
+            if (st != null && (st.exits.isNotEmpty() || st.exit != null)) {
+                item { ExitCard(st, live = phase == MeshVpnService.Phase.On) { name -> scope.launch { exitError = state.useExit(net.id, name).exceptionOrNull()?.let { it.message ?: it.toString() } } } }
+                exitError?.let { item { ErrorText(stringResource(R.string.cant_use_exit), it, Modifier.padding(horizontal = 20.dp)) } }
             }
             state.notice?.let { item { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) } }
             val p = st?.conflict?.ifEmpty { st.error }.orEmpty()
@@ -257,7 +266,7 @@ fun HomeScreen(state: AppState, phase: MeshVpnService.Phase, onConnect: () -> Un
 }
 
 @Composable
-private fun VpnCard(phase: MeshVpnService.Phase, rows: List<Peer>, problem: String?, onToggle: (Boolean) -> Unit) {
+private fun VpnCard(phase: MeshVpnService.Phase, rows: List<Peer>, exit: ExitChoice?, problem: String?, onToggle: (Boolean) -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -272,6 +281,13 @@ private fun VpnCard(phase: MeshVpnService.Phase, rows: List<Peer>, problem: Stri
                         pluralStringResource(R.plurals.connected_count, rows.size, rows.count { it.state.isUp }, rows.size),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (exit != null && exit.active) {
+                        Text(
+                            stringResource(if (exit.connected) R.string.exit_in_use else R.string.exit_in_use_not_connected, exit.name),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (exit.connected) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFFF9500),
+                        )
+                    }
                 }
                 if (problem != null && phase == MeshVpnService.Phase.Off) {
                     ErrorText(stringResource(R.string.couldnt_start_vpn), problem)
@@ -279,6 +295,59 @@ private fun VpnCard(phase: MeshVpnService.Phase, rows: List<Peer>, problem: Stri
             }
             Switch(checked = phase != MeshVpnService.Phase.Off, onCheckedChange = onToggle)
         }
+    }
+}
+
+/**
+ * 出口（§25、iOS の ExitSection と同じ）：使える出口から1つ選ぶ（なし ＝ 使わない）。
+ * 選ぶと、この端末のインターネットへの IPv4 は出口を通る（IPv6 は止める）。つながるまで外へは出ない。
+ */
+@Composable
+private fun ExitCard(st: NetworkStatus, live: Boolean, onChoose: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val chosen = st.exit
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { picking = true }) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.exit_node), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(chosen?.name ?: stringResource(R.string.none), color = MaterialTheme.colorScheme.primary)
+            }
+            when {
+                chosen != null && chosen.problem.isNotEmpty() -> ErrorText(stringResource(R.string.cant_use_exit), chosen.problem)
+                chosen != null && live && !chosen.connected -> Text(stringResource(R.string.exit_not_connected, chosen.name),
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF9500))
+                else -> Text(stringResource(R.string.exit_footer), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (picking) {
+        val names = buildList {
+            add("")
+            addAll(st.exits)
+            chosen?.name?.let { if (it !in st.exits) add(it) }
+        }
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text(stringResource(R.string.exit_node)) },
+            text = {
+                Column {
+                    names.forEach { n ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(selected = (chosen?.name ?: "") == n, role = Role.RadioButton) {
+                                picking = false
+                                if ((chosen?.name ?: "") != n) onChoose(n)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = (chosen?.name ?: "") == n, onClick = null)
+                            Text(n.ifEmpty { stringResource(R.string.none) }, Modifier.padding(start = 12.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 

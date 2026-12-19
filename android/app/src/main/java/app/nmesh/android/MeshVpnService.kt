@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * メッシュの VPN（DESIGN §27）。Go の core を packetflow モードで動かし、establish() の tun の fd を core に渡す。
- * - 経路はメッシュの範囲と名簿の経路だけ（既定の経路は入れない）。
+ * - 経路はメッシュの範囲と名簿の経路だけ。出口（§25）を使うときだけ、IPv4 と IPv6 の既定の経路もトンネルへ
+ *   （IPv4 は core が出口へ送り、IPv6 は core が捨てる。出口とつながっていなければ外へは出ない）。
  * - このアプリ自身の通信は VPN を通さない（addDisallowedApplication）。core の WireGuard の UDP・Nostr のリレー・STUN は
  *   このアプリの通信なので、tun へ戻ってくることはない（ソケットごとの protect は要らない）。
  * - 名簿が届く・ネットワークが増える・減るたびに、設定が変わっていれば establish() し直す（core は止めない）。
@@ -158,6 +159,10 @@ class MeshVpnService : VpnService() {
             .setConfigureIntent(openAppIntent())
         plan.addresses.forEach { b.addAddress(it, 32) }
         plan.routes.forEach { b.addRoute(it.address, it.prefix) }
+        if (plan.exit.isNotEmpty()) {
+            b.addAddress(TunnelPlan.EXIT_V6_ADDRESS, 128)
+            b.addRoute("::", 0)
+        }
         // DNS は core のトンネルの DNS だけ（全部の名前が来る）。メッシュの名前（<端末>.<ドメイン>）は core が答え、
         // ほかの名前は外へ出るネットワークの DNS へ渡す（mobile.SetUpstreamDNS、DESIGN §27）
         if (plan.dnsIP.isNotEmpty()) b.addDnsServer(plan.dnsIP)
@@ -183,7 +188,7 @@ class MeshVpnService : VpnService() {
         tun = fd
         applied = plan
         phaseFlow.value = Phase.On
-        Log.i(TAG, "vpn: settings ${plan.addresses} routes ${plan.routes} dns ${plan.dnsIP}")
+        Log.i(TAG, "vpn: settings ${plan.addresses} routes ${plan.routes} dns ${plan.dnsIP} exit ${plan.exit}")
     }
 
     private fun fail(why: String) {

@@ -65,4 +65,11 @@
     <string name="open_settings">Open Settings</string>
     <string name="couldnt_save">Couldn\'t save the certificate</string>
     <string name="back">Back</string>
+    <string name="exit_node">Exit node</string>
+    <string name="none">None</string>
+    <string name="exit_footer">Sends this device\'s internet traffic through that device.</string>
+    <string name="cant_use_exit">Can\'t use this exit node</string>
+    <string name="exit_not_connected">Not connected directly to %1$s. Internet traffic is blocked until it connects.</string>
+    <string name="exit_in_use">Exit node: %1$s</string>
+    <string name="exit_in_use_not_connected">Exit node: %1$s (not connected directly)</string>
 </resources>
