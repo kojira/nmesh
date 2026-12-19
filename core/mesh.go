@@ -1181,32 +1181,17 @@ func (m *Mesh) candidates() []string {
 		add(ap)
 	}
 	src6 := defaultSrc6()
-	ifaces, _ := net.Interfaces()
-	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+	for _, ia := range interfaceAddrs(true) {
+		ip := ia.Prefix.Addr()
+		if ip.IsLinkLocalUnicast() || ip.IsLoopback() || cgnat.Contains(ip) || tsv6.Contains(ip) || (meshPfx.IsValid() && meshPfx.Contains(ip)) {
 			continue
 		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			ipn, ok := a.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			ip, ok := netip.AddrFromSlice(ipn.IP)
-			if !ok {
-				continue
-			}
-			ip = ip.Unmap()
-			if ip.IsLinkLocalUnicast() || ip.IsLoopback() || cgnat.Contains(ip) || tsv6.Contains(ip) || (meshPfx.IsValid() && meshPfx.Contains(ip)) {
-				continue
-			}
-			if ip.Is6() && (!ip.IsGlobalUnicast() || (ip.IsGlobalUnicast() && !ip.IsPrivate() && ip != src6)) {
-				// IPv6 は「外へ出るときの送り元」だけを載せる。一時アドレスが多数あると、
-				// 受けたアドレスと返信の送り元が食い違い、相手側のルーターに捨てられるため。
-				continue
-			}
-			add(netip.AddrPortFrom(ip, port))
+		if ip.Is6() && (!ip.IsGlobalUnicast() || (ip.IsGlobalUnicast() && !ip.IsPrivate() && ip != src6)) {
+			// IPv6 は「外へ出るときの送り元」だけを載せる。一時アドレスが多数あると、
+			// 受けたアドレスと返信の送り元が食い違い、相手側のルーターに捨てられるため。
+			continue
 		}
+		add(netip.AddrPortFrom(ip, port))
 	}
 	return out
 }
@@ -1224,18 +1209,8 @@ func defaultSrc6() netip.Addr {
 
 func (m *Mesh) localPrefixes() []netip.Prefix {
 	var out []netip.Prefix
-	ifaces, _ := net.Interfaces()
-	for _, ifc := range ifaces {
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			if ipn, ok := a.(*net.IPNet); ok {
-				ip, ok1 := netip.AddrFromSlice(ipn.IP)
-				ones, _ := ipn.Mask.Size()
-				if ok1 {
-					out = append(out, netip.PrefixFrom(ip.Unmap(), ones).Masked())
-				}
-			}
-		}
+	for _, ia := range interfaceAddrs(false) {
+		out = append(out, ia.Prefix.Masked())
 	}
 	return out
 }

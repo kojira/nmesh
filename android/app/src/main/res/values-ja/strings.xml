@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="welcome">nmesh へようこそ</string>
+    <string name="tagline">中央サーバーなしの、自分たちだけのネットワーク</string>
+    <string name="join_with_invite">招待で参加する</string>
+    <string name="show_to_admin">1. 管理者に見せる</string>
+    <string name="this_device_id">この端末の ID</string>
+    <string name="enter_invite">2. 管理者からもらった招待を入れる</string>
+    <string name="paste">貼り付け</string>
+    <string name="copy">コピー</string>
+    <string name="copied">コピーしました</string>
+    <string name="not_valid_invite">招待として読めません</string>
+    <string name="join">参加</string>
+    <string name="cancel">キャンセル</string>
+    <string name="network">ネットワーク</string>
+    <string name="owner">持ち主</string>
+    <string name="this_device_name">この端末の名前</string>
+    <string name="for_different_device">この招待は別の端末向けです</string>
+    <string name="cant_add_network">このネットワークは、この端末に足せません</string>
+    <string name="couldnt_create_id">この端末の ID を作れませんでした</string>
+    <plurals name="added_but_off">
+        <item quantity="other">追加しましたが、オフです。同時にオンにできるのは %1$d 個までです。</item>
+    </plurals>
+    <string name="vpn_on">VPN オン</string>
+    <string name="vpn_off">VPN オフ</string>
+    <string name="connecting">接続中…</string>
+    <string name="turn_off">オフにする</string>
+    <plurals name="connected_count">
+        <item quantity="other">%2$d台中 %1$d台とつながっています</item>
+    </plurals>
+    <string name="couldnt_start_vpn">VPN を起動できません</string>
+    <string name="no_network">先にネットワークに参加してください。</string>
+    <string name="notification_channel">VPN</string>
+    <string name="devices">端末</string>
+    <string name="no_devices">ほかの端末はまだありません。</string>
+    <string name="this_device">この端末</string>
+    <string name="state_direct">直接</string>
+    <string name="state_relayed">中継（%1$s）</string>
+    <string name="state_unreachable">つながらない</string>
+    <string name="state_connecting">接続中…</string>
+    <string name="state_offline">オフライン</string>
+    <string name="leave_network">ネットワークから抜ける</string>
+    <string name="leave_network_q">ネットワークから抜けますか？</string>
+    <string name="leave_message">この端末からは使えなくなります。戻るには新しい招待が必要です。</string>
+    <string name="leave_admin_note">抜けると、このネットワークを管理できる人がいなくなります。</string>
+    <string name="leave">抜ける</string>
+    <string name="couldnt_leave">ネットワークから抜けられませんでした</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- 依存の版は固定する（新しい版が出たことは、ビルドのたびの警告にしない）。上げるときは手で -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <!-- targetSdk は 35 に決めている -->
+    <issue id="OldTargetApi" severity="ignore" />
+</lint>

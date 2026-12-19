@@ -12,6 +12,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
 - iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・ブラウザ向けの NIP-46 署名（§19）。
+- Android アプリ（VpnService、最初の段階）。招待で参加し、VPN のオン/オフと端末の一覧（§27）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
@@ -188,6 +189,16 @@ nmesh admin demote iphone           # ふつうのメンバーに戻す（最後
 iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`。招待での参加・ネットワークを作る・端末の一覧と ping・管理（追加、reach）・CA の案内・切れたときの通知・いくつものネットワークの一覧・Nostr のNIP-46 署名。`ios/build-app.sh` でシミュレータ用にビルドできる。VPN として動かすには、有料の Apple Developer Program が必要。署名なしでも、`ios/sim-test.sh` で、シミュレータのアプリの中で core を動かし、Mac の nmesh とつなげて試せる。DESIGN.md §16、§19、§21.13 を参照。アプリの版は `ios/Config.xcconfig`（`MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`）。配る前に `ios/bump-version.sh` で両方上げる。
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
+
+Android アプリは `android/`（最初の段階：招待での参加・VPN・端末の一覧。DESIGN.md §27）。Go、gomobile（`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`）、Android SDK と NDK、JDK 17（Android Studio に入っているものでよい）が必要：
+
+```sh
+android/build-core.sh                 # Go の core → android/app/libs/nmesh-core.aar
+android/build-app.sh                  # → android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+実機では、開発者向けオプション → USB デバッグをオンにしてつなぎ、`adb install` の行を実行する（または APK を端末に送って開き、そのアプリからのインストールを許可する）。あとは端末の ID を管理者に見せ（`nmesh admin add <npub> <名前>`）、招待を貼る（または `nmesh://invite/…` のリンクを開く）。Android ではメッシュの名前（`<端末>.<ドメイン>`）はまだ引けないので、メッシュの IP を使う。
 
 ### iPhone で NIP-46 署名（DESIGN §19）
 

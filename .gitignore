@@ -1,4 +1,4 @@
-nmesh
+/nmesh
 dist/
 ios/build/
 ios/*.xcodeproj/
