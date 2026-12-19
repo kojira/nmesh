@@ -12,7 +12,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
 - An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and browsers on the same iPhone (§19).
-- An Android app (VpnService): join with an invite, turn the VPN on and off, see the devices, mesh names, and routes; use an exit node; admin screens when this device is an admin (add and remove devices, reach, relay, exit, admins, routes); a step to trust the network certificate in the browser (§27).
+- An Android app (VpnService): join with an invite, turn the VPN on and off, see the devices, mesh names, and routes; use an exit node; admin screens when this device is an admin (add and remove devices, reach, relay, exit, admins, routes); Nostr keys (import only, kept in the Android Keystore) and a NIP-46 signer for other apps on the device; a step to trust the network certificate in the browser (§27).
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 

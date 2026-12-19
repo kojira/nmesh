@@ -123,6 +123,7 @@ class MeshVpnService : VpnService() {
             return
         }
         startedAt = System.currentTimeMillis()
+        Signer.sync(this) // VPN の間はプロセスが残るので、後ろでも署名できる
         handler.post(::tick)
     }
 

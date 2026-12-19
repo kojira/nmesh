@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Page { Home, CAGuide, Admin }
+enum class Page { Home, CAGuide, Admin, Keys }
 
 /** 画面の状態。core の呼び出しは IO のスレッドで（ディスクを読む・鍵を作る）。 */
 class AppState(private val context: Context) {
@@ -124,5 +124,69 @@ class AppState(private val context: Context) {
             else MeshVpnService.networksChanged(context)
             refresh()
         }
+    }
+
+    // ---- 本人の鍵と NIP-46 署名（DESIGN §19・§27） ----
+
+    var ownerKeys by mutableStateOf<List<OwnerKey>>(emptyList())
+        private set
+    var signerClients by mutableStateOf<List<SignerClient>>(emptyList())
+        private set
+    var keysLoaded by mutableStateOf(false)
+        private set
+
+    suspend fun loadKeys() = withContext(Dispatchers.IO) {
+        val k = OwnerKeyStore.keys(context)
+        val c = runCatching { SignerClient.parseList(Nmesh.signerClients(Core.stateDir(context))) }.getOrDefault(emptyList())
+        withContext(Dispatchers.Main) {
+            ownerKeys = k
+            signerClients = c
+            keysLoaded = true
+        }
+    }
+
+    /** 取り込む前に npub を見せる（保存しない）。 */
+    suspend fun previewOwner(secret: String, passphrase: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching { Core.npub(Nmesh.ownerPubkey(Nmesh.parseOwnerSecret(secret, passphrase))) }
+    }
+
+    suspend fun importOwner(secret: String, passphrase: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Signer.importOwner(context, secret, passphrase); Unit }.also { loadKeys() }
+    }
+
+    suspend fun renameOwner(pubkey: String, label: String) = withContext(Dispatchers.IO) {
+        OwnerKeyStore.rename(context, pubkey, label)
+        loadKeys()
+    }
+
+    suspend fun removeOwner(pubkey: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Signer.removeOwner(context, pubkey) }.also { loadKeys() }
+    }
+
+    /** bunker://（ws://127.0.0.1、10 分・1 回限り）。署名が動いていなければ始める。 */
+    suspend fun makeBunker(owner: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            Signer.sync(context)
+            Nmesh.localSignerBunker(Core.stateDir(context), owner, false)
+        }
+    }
+
+    suspend fun setClientPolicy(c: SignerClient, policy: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Nmesh.signerSetPolicy(Core.stateDir(context), c.owner, c.client, policy) }.also { loadKeys() }
+    }
+
+    suspend fun setClientPerms(c: SignerClient, perms: List<String>): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { Nmesh.signerSetPerms(Core.stateDir(context), c.owner, c.client, perms.joinToString(",")) }.also { loadKeys() }
+    }
+
+    suspend fun revokeClients(clients: List<SignerClient>): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { clients.forEach { Nmesh.signerRevoke(Core.stateDir(context), it.owner, it.client) } }.also { loadKeys() }
+    }
+
+    /** 承認の依頼に答える（期限が切れていれば、その旨のエラー）。 */
+    suspend fun answerSigner(req: SignerRequest, approve: Boolean, policy: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (approve) Signer.approve(req, policy) else Signer.deny(req)
+        }.recoverCatching { throw IllegalStateException(context.getString(R.string.request_expired)) }.also { loadKeys() }
     }
 }
