@@ -263,3 +263,102 @@ private fun JSONArray.strings(): List<String> = (0 until length()).map { optStri
 /** core に渡すインターフェースのアドレス（mobile.SetInterfaceAddrs の形："名前 アドレス/長さ" を改行で区切る）。 */
 fun interfaceAddrLines(addrs: List<Pair<String, String>>): String =
     addrs.filter { it.first.isNotEmpty() && it.second.isNotEmpty() }.joinToString("\n") { "${it.first} ${it.second}" }
+
+// ---- 管理（この端末が管理者のとき、iOS の AdminViews と同じ。DESIGN §20・§22〜§25） ----
+
+/** 名簿のメンバー（core.Member）：管理の画面で使う項目。 */
+data class RosterMember(
+    val name: String,
+    val ip: String,
+    val pubkey: String,
+    val reach: List<String>,
+    val relay: Boolean,
+    val exit: Boolean,
+)
+
+/** 名簿の経路（core.Route、§22）。 */
+data class RosterRoute(val via: String, val cidrs: List<String>, val dns: List<String>, val users: List<String>)
+
+/** 管理者の名簿（core.AdminResult の roster と invite）。 */
+data class AdminRoster(
+    val network: String,
+    val name: String,
+    val domain: String,
+    val admins: List<String>,
+    val members: List<RosterMember>,
+    val routes: List<RosterRoute>,
+    val hasCA: Boolean,
+    val caHolder: String,
+) {
+    fun fqdn(device: String): String = if (domain.isEmpty()) device else "$device.$domain"
+    fun isAdmin(m: RosterMember): Boolean = m.pubkey in admins
+
+    /** CA の鍵を持つ端末の名前（ca_holder がなければ、管理者が1人ならその端末。core の caHolder と同じ）。 */
+    val caHolderName: String?
+        get() {
+            val h = caHolder.ifEmpty { admins.singleOrNull() ?: return null }
+            return members.firstOrNull { it.pubkey == h }?.name
+        }
+
+    companion object {
+        /** core.AdminResult の JSON → 名簿と招待（招待は追加のときだけ）。 */
+        fun parseResult(json: String): Pair<AdminRoster, String> {
+            val o = JSONObject(json)
+            return parse(o.optJSONObject("roster") ?: JSONObject()) to o.optString("invite")
+        }
+
+        fun parse(r: JSONObject): AdminRoster = AdminRoster(
+            network = r.optString("network"),
+            name = r.optString("name"),
+            domain = r.optString("domain"),
+            admins = r.optJSONArray("admins")?.strings().orEmpty(),
+            members = r.optJSONArray("members")?.objects().orEmpty().map {
+                RosterMember(it.optString("name"), it.optString("ip"), it.optString("pubkey"),
+                    it.optJSONArray("reach")?.strings().orEmpty(), it.optBoolean("relay"), it.optBoolean("exit"))
+            },
+            routes = r.optJSONArray("routes")?.objects().orEmpty().map {
+                RosterRoute(it.optString("via"), it.optJSONArray("cidrs")?.strings().orEmpty(),
+                    it.optJSONArray("dns")?.strings().orEmpty(), it.optJSONArray("users")?.strings().orEmpty())
+            },
+            hasCA = r.optString("ca").isNotEmpty(),
+            caHolder = r.optString("ca_holder"),
+        )
+    }
+}
+
+/**
+ * 端末が話してよい相手（名簿の reach、§20）の選び方：すべて、または選んだ端末だけ（iOS の ReachSelection と同じ）。
+ * core へは名前をカンマで区切って渡す（空なら全員）。名前は大文字小文字を区別しない。
+ */
+data class ReachSelection(val all: Boolean, val selected: Set<String>) {
+    fun contains(name: String) = name.lowercase() in selected
+    fun toggle(name: String): ReachSelection {
+        val n = name.lowercase()
+        return copy(selected = if (n in selected) selected - n else selected + n)
+    }
+
+    /** 「すべて」でなく1つも選んでいなければ保存できない（core では空は全員になる）。 */
+    val isValid: Boolean get() = all || selected.isNotEmpty()
+
+    /** core に渡す値。candidates（名簿の端末の名前）の順で、選んだものだけ。 */
+    fun coreValue(candidates: List<String>): String = if (all) "" else candidates.filter { contains(it) }.joinToString(",")
+
+    companion object {
+        fun of(reach: List<String>) = ReachSelection(reach.isEmpty(), reach.map { it.lowercase() }.toSet())
+    }
+}
+
+/** 経路の入力（§22、iOS の RouteForm と同じ）。範囲と名前はカンマで区切って書く。users が空なら reach が全員の端末。 */
+data class RouteForm(val via: String, val cidrs: String, val dns: String, val users: List<String>) {
+    val isValid: Boolean get() = via.isNotEmpty() && split(cidrs).isNotEmpty()
+    val coreCIDRs: String get() = split(cidrs).joinToString(",")
+    val coreDNS: String get() = split(dns).joinToString(",")
+    val coreUsers: String get() = users.joinToString(",")
+
+    companion object {
+        fun of(r: RosterRoute) = RouteForm(r.via, r.cidrs.joinToString(", "), r.dns.joinToString(", "), r.users)
+
+        /** "a, b ," → [a, b]。 */
+        fun split(s: String): List<String> = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+}

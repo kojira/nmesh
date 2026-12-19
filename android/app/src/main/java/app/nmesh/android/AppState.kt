@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Page { Home, CAGuide }
+enum class Page { Home, CAGuide, Admin }
 
 /** 画面の状態。core の呼び出しは IO のスレッドで（ディスクを読む・鍵を作る）。 */
 class AppState(private val context: Context) {
@@ -82,6 +82,32 @@ class AppState(private val context: Context) {
             val disabled = Core.join(context, invite)
             if (disabled) notice = Nmesh.MaxEnabledNetworks.toInt().let { context.resources.getQuantityString(R.plurals.added_but_off, it, it) }
         }.also { refresh() }
+    }
+
+    // ---- 管理（この端末が管理者のとき） ----
+
+    /** 管理者の名簿（管理の画面を開いたとき・変えたあとに読む）。 */
+    var adminRoster by mutableStateOf<AdminRoster?>(null)
+        private set
+    var adminError by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun loadAdmin() = withContext(Dispatchers.IO) {
+        val id = current?.id ?: return@withContext
+        val r = runCatching { Core.adminShow(context, id) }
+        withContext(Dispatchers.Main) {
+            r.onSuccess { adminRoster = it; adminError = null }.onFailure { adminError = it.message ?: it.toString() }
+        }
+    }
+
+    /** 名簿を変える操作を走らせ、動いている core に読み直させてから、名簿を読み直す。 */
+    suspend fun <T> adminChange(op: (Context, String) -> T): Result<T> = withContext(Dispatchers.IO) {
+        val id = current?.id ?: return@withContext Result.failure(IllegalStateException())
+        runCatching { op(context, id) }.also {
+            if (it.isSuccess) Core.reload(id)
+            loadAdmin()
+            refresh()
+        }
     }
 
     /** 出口を使う・やめる（name が空ならやめる）。VPN の経路は MeshVpnService が次の見直しで変える（すぐ見直させる）。 */

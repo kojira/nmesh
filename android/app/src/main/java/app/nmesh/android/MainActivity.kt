@@ -20,6 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        const val PAGE = "page"
+    }
+
     private lateinit var state: AppState
 
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -31,12 +35,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         state = AppState(applicationContext)
+        // 画面の向き・言語・ダークモードで作り直されても、開いていた画面に戻す
+        savedInstanceState?.getString(PAGE)?.let { p -> Page.entries.firstOrNull { it.name == p } }?.let { state.page = it }
         takeInvite(intent)
         setContent {
             NmeshTheme {
                 AppScreen(state, onConnect = ::connect, onDisconnect = { MeshVpnService.stop(this) })
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(PAGE, state.page.name)
     }
 
     override fun onNewIntent(intent: Intent) {
