@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
         // 画面の向き・言語・ダークモードで作り直されても、開いていた画面に戻す
         savedInstanceState?.getString(PAGE)?.let { p -> Page.entries.firstOrNull { it.name == p } }?.let { state.page = it }
         takeInvite(intent)
+        // 本人の鍵があれば NIP-46 署名を始める（鍵を Keystore から読むので IO で）
+        Thread { Signer.sync(applicationContext) }.start()
         setContent {
             NmeshTheme {
                 AppScreen(state, onConnect = ::connect, onDisconnect = { MeshVpnService.stop(this) })

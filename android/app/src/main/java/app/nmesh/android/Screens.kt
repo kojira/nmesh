@@ -80,13 +80,16 @@ fun AppScreen(state: AppState, onConnect: () -> Unit, onDisconnect: () -> Unit) 
         return
     }
     val pending = state.pendingInvite
-    if (state.current == null || pending != null) {
+    if (state.page == Page.Keys && pending == null) {
+        KeysScreen(state) // ネットワークに入っていなくても使える
+    } else if (state.current == null || pending != null) {
         JoinScreen(state, canCancel = state.current != null, onJoined = onConnect)
     } else when (state.page) {
         Page.CAGuide -> CAGuideScreen(state)
         Page.Admin -> AdminScreen(state)
-        Page.Home -> HomeScreen(state, phase, onConnect, onDisconnect)
+        Page.Home, Page.Keys -> HomeScreen(state, phase, onConnect, onDisconnect)
     }
+    SignerApprovalDialog(state)
 }
 
 // ---- 参加 ----
@@ -156,6 +159,12 @@ fun JoinScreen(state: AppState, canCancel: Boolean, onJoined: () -> Unit) {
                 }
             }
             error?.let { ErrorText(stringResource(R.string.not_valid_invite), it) }
+            if (!canCancel) {
+                HorizontalDivider()
+                TextButton(onClick = { state.page = Page.Keys }) {
+                    Text(stringResource(R.string.nostr_keys) + " · " + stringResource(R.string.nip46_signer))
+                }
+            }
         }
     }
 
@@ -225,6 +234,7 @@ fun HomeScreen(state: AppState, phase: MeshVpnService.Phase, onConnect: () -> Un
             if (p.isNotEmpty()) item { Text(p, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
             if (state.ca != null) item { CACard(state.caTrusted) { state.page = Page.CAGuide } }
             if (net.isAdmin) item { AdminCard { state.page = Page.Admin } }
+            item { KeysCard { state.page = Page.Keys } }
             item {
                 SectionTitle(stringResource(R.string.this_device))
                 ListItem(
