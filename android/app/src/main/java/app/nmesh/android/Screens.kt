@@ -84,6 +84,7 @@ fun AppScreen(state: AppState, onConnect: () -> Unit, onDisconnect: () -> Unit) 
         JoinScreen(state, canCancel = state.current != null, onJoined = onConnect)
     } else when (state.page) {
         Page.CAGuide -> CAGuideScreen(state)
+        Page.Admin -> AdminScreen(state)
         Page.Home -> HomeScreen(state, phase, onConnect, onDisconnect)
     }
 }
@@ -223,6 +224,7 @@ fun HomeScreen(state: AppState, phase: MeshVpnService.Phase, onConnect: () -> Un
             val p = st?.conflict?.ifEmpty { st.error }.orEmpty()
             if (p.isNotEmpty()) item { Text(p, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
             if (state.ca != null) item { CACard(state.caTrusted) { state.page = Page.CAGuide } }
+            if (net.isAdmin) item { AdminCard { state.page = Page.Admin } }
             item {
                 SectionTitle(stringResource(R.string.this_device))
                 ListItem(
@@ -388,7 +390,7 @@ fun BackButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+fun SectionTitle(text: String) {
     Text(
         text, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
@@ -417,11 +419,11 @@ fun ErrorText(title: String, detail: String?, modifier: Modifier = Modifier) {
 /** npub1abcd…wxyz（画面に出す短い形）。 */
 fun shortKey(s: String): String = if (s.length > 20) s.take(12) + "…" + s.takeLast(6) else s
 
-private fun copy(ctx: Context, s: String) {
+fun copy(ctx: Context, s: String) {
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("nmesh", s))
     Toast.makeText(ctx, ctx.getString(R.string.copied), Toast.LENGTH_SHORT).show()
 }
 
-private fun paste(ctx: Context): String =
+fun paste(ctx: Context): String =
     ctx.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }
         ?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty()

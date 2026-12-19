@@ -12,7 +12,7 @@ Nostr で見つけ合い、WireGuard で直接つながるメッシュ VPN（試
 - Mac では root の常駐（LaunchDaemon、tun モード、DNS を OS に登録）にでき、メッシュの認証局と `nmesh serve` で HTTPS を出せる。常駐の更新は sudo なし（DESIGN §18）。
 - 端末ごとの届く先（reach、§20）、1台でいくつものネットワーク（§21）、メンバーを通して tailnet や LAN へ（経路、§22）。
 - iOS アプリ（NetworkExtension）。メッシュの VPN と、同じ iPhone のアプリ・ブラウザ向けの NIP-46 署名（§19）。
-- Android アプリ（VpnService）。招待で参加し、VPN のオン/オフ、端末の一覧、メッシュの名前と経路、出口、ブラウザでネットワークの証明書を信頼する手順（§27）。
+- Android アプリ（VpnService）。招待で参加し、VPN のオン/オフ、端末の一覧、メッシュの名前と経路、出口、管理者のときは管理の画面（端末の追加と削除、届く先、中継、出口、管理者、経路）、ブラウザでネットワークの証明書を信頼する手順（§27）。
 
 CLI とログは英語。`NMESH_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` が `ja` で始まれば日本語（`LANG` のない常駐は、その `config.json` に `"lang": "ja"`）。
 
@@ -190,7 +190,7 @@ iOS アプリ（Go の core を NetworkExtension の中で動かす）は `ios/`
 
 自分の ID でビルドするとき（fork した場合も）：`cp ios/Local.xcconfig.example ios/Local.xcconfig` して、`NMESH_BUNDLE_ID`（アプリの bundle ID。ほかの ID の前半にもなる）と `DEVELOPMENT_TEAM` を書く（このファイルは git に入れない）。Apple Developer で App Group `group.<NMESH_BUNDLE_ID>` を登録し、アプリ（`<id>`）と拡張（`<id>.tunnel`）の両方の ID に付ける。署名してビルドするのは `ios/build-app.sh device-signed`。
 
-Android アプリは `android/`（最初の段階：招待での参加・VPN・端末の一覧。DESIGN.md §27）。Go、gomobile（`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`）、Android SDK と NDK、JDK 17（Android Studio に入っているものでよい）が必要：
+Android アプリは `android/`（DESIGN.md §27）。Go、gomobile（`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`）、Android SDK と NDK、JDK 17（Android Studio に入っているものでよい）が必要：
 
 ```sh
 android/build-core.sh                 # Go の core → android/app/libs/nmesh-core.aar

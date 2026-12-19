@@ -158,4 +158,48 @@ class ModelTest {
         assertEquals("nmesh-home-lab-ca.crt", CAInfo.fileName("Home Lab"))
         assertEquals("nmesh-network-ca.crt", CAInfo.fileName("日本"))
     }
+
+    @Test
+    fun adminRosterParse() {
+        val (r, invite) = AdminRoster.parseResult("""{"gen":1,"invite":"nmesh-invite:x","roster":{"network":"n","name":"home","domain":"home.mesh",
+            "admins":["a0"],"ca":"PEM","members":[{"pubkey":"a0","name":"mac","ip":"10.77.0.1","exit":true},
+            {"pubkey":"p1","name":"phone","ip":"10.77.0.2","reach":["mac"],"relay":true}],
+            "routes":[{"via":"mac","cidrs":["100.64.0.0/10"],"dns":["ts.net"]}]}}""")
+        assertEquals("nmesh-invite:x", invite)
+        assertEquals("phone.home.mesh", r.fqdn("phone"))
+        assertTrue(r.isAdmin(r.members[0]))
+        assertFalse(r.isAdmin(r.members[1]))
+        assertEquals(listOf("mac"), r.members[1].reach)
+        assertTrue(r.members[0].exit && r.members[1].relay)
+        assertEquals(RosterRoute("mac", listOf("100.64.0.0/10"), listOf("ts.net"), emptyList()), r.routes[0])
+        // ca_holder がなく管理者が1人：その端末
+        assertEquals("mac", r.caHolderName)
+        assertTrue(r.hasCA)
+    }
+
+    @Test
+    fun reachSelection() {
+        val all = ReachSelection.of(emptyList())
+        assertTrue(all.all && all.isValid)
+        assertEquals("", all.coreValue(listOf("mac", "ipad")))
+        val none = all.copy(all = false)
+        assertFalse(none.isValid) // 1つも選ばなければ保存できない（core では空は全員）
+        val some = none.toggle("iPad").toggle("mac")
+        assertEquals("mac,ipad", some.coreValue(listOf("mac", "ipad", "linux"))) // 名簿の順
+        assertEquals("mac", some.toggle("ipad").coreValue(listOf("mac", "ipad")))
+        assertEquals(ReachSelection.of(listOf("Mac")), ReachSelection(false, setOf("mac")))
+    }
+
+    @Test
+    fun routeForm() {
+        val f = RouteForm("mac", " 100.64.0.0/10 , 192.168.1.0/24,", "ts.net, ", listOf("phone", "ipad"))
+        assertTrue(f.isValid)
+        assertEquals("100.64.0.0/10,192.168.1.0/24", f.coreCIDRs)
+        assertEquals("ts.net", f.coreDNS)
+        assertEquals("phone,ipad", f.coreUsers)
+        assertFalse(f.copy(cidrs = " , ").isValid)
+        assertFalse(f.copy(via = "").isValid)
+        assertEquals(RouteForm("mac", "10.0.0.0/8, 10.1.0.0/16", "", emptyList()),
+            RouteForm.of(RosterRoute("mac", listOf("10.0.0.0/8", "10.1.0.0/16"), emptyList(), emptyList())))
+    }
 }

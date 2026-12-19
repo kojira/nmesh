@@ -65,6 +65,39 @@ object Core {
 
     fun status(): NodeStatus = NodeStatus.parse(Nmesh.nodeStatus())
 
+    // ---- 管理（この端末が管理者のとき）。名簿を変えたら reload で、動いている core に読み直させ、メンバーへ合図を送る ----
+
+    private fun netDir(context: Context, id: String) = Nmesh.netDir(stateDir(context), id)
+
+    fun adminShow(context: Context, id: String): AdminRoster = AdminRoster.parseResult(Nmesh.adminShow(netDir(context, id))).first
+
+    /** 端末を足す。返すのは名簿と、相手に渡す招待。 */
+    fun adminAdd(context: Context, id: String, pubkey: String, name: String, reach: String, asAdmin: Boolean): Pair<AdminRoster, String> {
+        val d = netDir(context, id)
+        val out = if (asAdmin) Nmesh.adminAddAsAdmin(d, pubkey.trim(), name.trim(), reach) else Nmesh.adminAdd(d, pubkey.trim(), name.trim(), reach)
+        return AdminRoster.parseResult(out)
+    }
+
+    fun adminRemove(context: Context, id: String, name: String) { Nmesh.adminRemove(netDir(context, id), name) }
+    fun adminReach(context: Context, id: String, name: String, reach: String) { Nmesh.adminReach(netDir(context, id), name, reach) }
+    fun adminRelay(context: Context, id: String, name: String, on: Boolean) { Nmesh.adminRelay(netDir(context, id), name, on) }
+    fun adminExit(context: Context, id: String, name: String, on: Boolean) { Nmesh.adminExit(netDir(context, id), name, on) }
+    fun adminSetAdmin(context: Context, id: String, name: String, on: Boolean) {
+        if (on) Nmesh.adminPromote(netDir(context, id), name) else Nmesh.adminDemote(netDir(context, id), name)
+    }
+    fun adminRouteAdd(context: Context, id: String, f: RouteForm) {
+        Nmesh.adminRouteAdd(netDir(context, id), f.via, f.coreCIDRs, f.coreDNS, f.coreUsers)
+    }
+    fun adminRouteRemove(context: Context, id: String, via: String) { Nmesh.adminRouteRemove(netDir(context, id), via) }
+
+    /** 名簿を変えたあと：動いている core に読み直させる（数秒かかることがある。IO のスレッドで）。 */
+    fun reload(id: String) = Nmesh.reloadNetwork(id)
+
+    /** 招待のリンク（nmesh://invite/…）。作れなければ招待の文字列のまま。 */
+    fun inviteLink(invite: String): String = runCatching { Nmesh.inviteLink(invite) }.getOrDefault(invite)
+
+    fun npub(hex: String): String = Nmesh.npub(hex)
+
     /** この端末が使う出口を決める（空ならやめる、DESIGN §25）。動いていれば core は止めずに反映する。 */
     fun setExit(context: Context, id: String, name: String) = Nmesh.setExit(stateDir(context), id, name)
 

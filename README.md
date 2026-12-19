@@ -12,7 +12,7 @@ A mesh VPN whose devices find each other over Nostr and connect directly with Wi
 - On a Mac it can run as a root service (LaunchDaemon, tun mode, DNS registered with the OS), and serve HTTPS with the mesh's certificate authority and `nmesh serve`. The service is updated without sudo (DESIGN §18).
 - Per-device reach (whom each device can reach, §20), several networks on one device (§21), and reaching a tailnet or LAN through a member (routes, §22).
 - An iOS app (NetworkExtension): the mesh VPN, and a NIP-46 signer for apps and browsers on the same iPhone (§19).
-- An Android app (VpnService): join with an invite, turn the VPN on and off, see the devices, mesh names, and routes; use an exit node; a step to trust the network certificate in the browser (§27).
+- An Android app (VpnService): join with an invite, turn the VPN on and off, see the devices, mesh names, and routes; use an exit node; admin screens when this device is an admin (add and remove devices, reach, relay, exit, admins, routes); a step to trust the network certificate in the browser (§27).
 
 The CLI and logs are in English, or in Japanese when `NMESH_LANG`, `LC_ALL`, `LC_MESSAGES`, or `LANG` starts with `ja` (for the service, which has no `LANG`, set `"lang": "ja"` in its `config.json`).
 
@@ -190,7 +190,7 @@ The iOS app (runs the Go core inside a NetworkExtension) is in `ios/`: joining w
 
 To build with your own IDs (including forks): `cp ios/Local.xcconfig.example ios/Local.xcconfig`, and set `NMESH_BUNDLE_ID` (the app's bundle ID; it also prefixes the other IDs) and `DEVELOPMENT_TEAM` (this file is not committed to git). In Apple Developer, register the App Group `group.<NMESH_BUNDLE_ID>` and attach it to both the app (`<id>`) and the extension (`<id>.tunnel`) IDs. Build signed with `ios/build-app.sh device-signed`.
 
-The Android app is in `android/` (first stage: joining with an invite, the VPN, and the device list; see DESIGN.md §27). It needs Go, gomobile (`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`), the Android SDK and NDK, and JDK 17 (the one bundled with Android Studio works):
+The Android app is in `android/` (see DESIGN.md §27). It needs Go, gomobile (`go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init`), the Android SDK and NDK, and JDK 17 (the one bundled with Android Studio works):
 
 ```sh
 android/build-core.sh                 # Go core → android/app/libs/nmesh-core.aar
